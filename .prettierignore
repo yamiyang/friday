@@ -1,0 +1,6 @@
+dist
+node_modules
+coverage
+vendor
+pnpm-lock.yaml
+apps/pwa/src/styles.css

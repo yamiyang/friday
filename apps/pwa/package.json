@@ -1,0 +1,44 @@
+{
+  "name": "@friday/pwa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@dicebear/avataaars": "9.4.2",
+    "@dicebear/core": "9.4.2",
+    "@friday/core": "workspace:*",
+    "@friday/schema": "workspace:*",
+    "@friday/store-idb": "workspace:*",
+    "dexie": "^4.4.7",
+    "lucide": "^1.96.0",
+    "lucide-react": "^0.577.0",
+    "morphicons": "^2.0.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@friday/relay": "workspace:*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.1.2",
+    "fake-indexeddb": "^6.2.6",
+    "jsdom": "^30.1.3",
+    "vite": "^8.3.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "ws": "^8.22.0"
+  }
+}

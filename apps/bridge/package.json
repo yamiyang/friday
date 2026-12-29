@@ -1,0 +1,12 @@
+{
+  "name": "@friday/chat-bridge",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@friday/agent": "workspace:*",
+    "@friday/body": "workspace:*"
+  }
+}

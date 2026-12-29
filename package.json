@@ -1,0 +1,34 @@
+{
+  "name": "friday-chat",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs && pnpm --filter @friday/pwa build",
+    "test": "vitest run",
+    "typecheck": "pnpm -r --parallel typecheck && tsc -p tsconfig.json",
+    "coverage": "vitest run --coverage",
+    "dev": "pnpm --filter @friday/pwa dev",
+    "dev:relay": "pnpm --filter @friday/relay dev",
+    "start": "node dist/chat.mjs",
+    "agent": "node dist/server.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "^5.0.5",
+    "typescript": "^5.9.0",
+    "vitest": "^5.0.5",
+    "esbuild": "0.28.2",
+    "prettier": "3.6.2",
+    "@types/ws": "^8.18.2",
+    "playwright": "1.60.0",
+    "jsdom": "^30.1.3"
+  },
+  "dependencies": {
+    "ws": "^8.22.0"
+  }
+}

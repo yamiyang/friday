@@ -1,0 +1,37 @@
+services:
+  chat:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      FRIDAY_DB: ".data/messages.db"
+      FRIDAY_CHAT_ORIGIN: "${FRIDAY_CHAT_ORIGIN:-http://localhost:8080}"
+      FRIDAY_WITH_AGENT: "${FRIDAY_WITH_AGENT:-0}"
+      FRIDAY_CHAT_TOKEN: "${FRIDAY_CHAT_TOKEN:-}"
+      FRIDAY_BASE_URL: "${FRIDAY_BASE_URL:-}"
+      FRIDAY_MODEL: "${FRIDAY_MODEL:-}"
+      FRIDAY_API_KEY: "${FRIDAY_API_KEY:-}"
+    volumes:
+      - friday_data:/app/.data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/', {method:'HEAD'}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+volumes:
+  friday_data:

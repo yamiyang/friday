@@ -1,0 +1,271 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  chatInviteLink,
+  createIdentity,
+  parseChatInvite,
+  sealMessage,
+  shortKey,
+} from '@friday/core'
+import { SqliteEventStore, startRelay, type RunningRelay } from '@friday/relay'
+import { createDirect, restoreIdentity, type Direct, type DirectState } from '../src/direct'
+
+const devices = new Set<Direct>()
+let relay: RunningRelay
+let records: SqliteEventStore
+
+function newStorage() {
+  const values = new Map<string, string>()
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  }
+}
+
+function device(storage = newStorage()) {
+  vi.stubGlobal('localStorage', storage)
+  const client = createDirect()
+  devices.add(client)
+  return client
+}
+
+beforeEach(async () => {
+  records = new SqliteEventStore(':memory:')
+  relay = await startRelay({ host: '127.0.0.1', port: 0, store: records })
+  vi.stubGlobal('location', new URL(relay.url.replace('ws:', 'http:')))
+  vi.stubEnv('VITE_FRIDAY_RELAY', '')
+})
+
+afterEach(async () => {
+  for (const client of devices) client.stop()
+  devices.clear()
+  await relay.close()
+  await records.close()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+it('keeps a stable local recovery phrase and never puts the private key in the invite', async () => {
+  const storage = newStorage()
+  const alice = device(storage)
+  expect(alice.name).toBeTruthy()
+  expect(alice.backup().split(' ')).toHaveLength(12)
+  expect(Object.keys(alice.identity).sort()).toEqual(['npub', 'pubkey'])
+  await alice.setName(' Alice 王 ')
+  expect(alice.invite()).toMatch(/^http:\/\/127.0.0.1:\d+\/#\/add\?u=nprofile/)
+  expect(parseChatInvite(alice.invite())).toEqual({
+    inviter: { pubkey: alice.identity.pubkey, relays: [] },
+    name: 'Alice 王',
+  })
+  expect(alice.invite()).not.toContain(alice.backup())
+  const reloaded = device(storage)
+  expect(reloaded.identity).toEqual(alice.identity)
+  expect(reloaded.name).toBe('Alice 王')
+  await expect(reloaded.setName('  ')).rejects.toThrow()
+  expect(() => restoreIdentity('bad phrase')).toThrow()
+  expect(() => restoreIdentity(alice.identity.pubkey)).toThrow()
+  expect(device(storage).backup()).toEqual(alice.backup())
+
+  const bob = createIdentity()
+  restoreIdentity(bob.identity.nsec)
+  const imported = device(storage)
+  expect(imported.backup()).toEqual(bob.identity.nsec)
+  expect(imported.name).not.toBe(alice.name)
+  restoreIdentity('  ' + alice.backup().toUpperCase() + '\n')
+  expect(device(storage).identity).toEqual(alice.identity)
+  expect(device(storage).name).toBe('Alice 王')
+})
+
+it('uses only the configured relay even with an untrusted invite and rejects invalid contacts', async () => {
+  vi.stubEnv('VITE_FRIDAY_RELAY', relay.url + '/relay')
+  vi.stubGlobal('location', new URL('https://example.invalid'))
+  const alice = device()
+  const { pubkey } = createIdentity().identity
+  let state: DirectState
+  await alice.start((value) => {
+    state = value
+  })
+  const link = chatInviteLink(location.origin, pubkey, 'Malicious name', [
+    'wss://untrusted.invalid/',
+  ])
+  expect(await alice.add(link, ' Bob ')).toBe(pubkey)
+  await vi.waitFor(() =>
+    expect(state.peers).toMatchObject([{ pubkey, name: 'Bob', unread: 0, messages: [] }]),
+  )
+  expect(relay.connections).toBe(1)
+  await alice.add(link)
+  await alice.add(createIdentity().identity.npub)
+  await vi.waitFor(() => expect(state.peers).toHaveLength(2))
+  expect(state!.peers.find((peer) => peer.pubkey === pubkey)?.name).toBe('Bob')
+  await expect(alice.add(alice.identity.npub)).rejects.toThrow()
+  await expect(alice.add('input-with-a-secret')).rejects.toThrow(/^Invalid/)
+  await expect(alice.send(pubkey, ' ')).rejects.toThrow()
+  await alice.read(pubkey)
+  await alice.read('unknown')
+})
+
+it('exchanges genuine encrypted DMs, accepts requests, tracks reads and deduplicates on restart', async () => {
+  const alice = device()
+  const bobStorage = newStorage()
+  const bob = device(bobStorage)
+  const a = alice.identity.pubkey
+  const b = bob.identity.pubkey
+  let left: DirectState
+  let right: DirectState
+  await alice.setName('Alice')
+  await bob.setName('Bob')
+  await Promise.all([
+    alice.start((state) => {
+      left = state
+    }),
+    bob.start((state) => {
+      right = state
+    }),
+  ])
+  expect(await alice.add(bob.invite())).toBe(b)
+  const text = 'A secret in transit 你好'
+  await alice.send(b, text)
+  await vi.waitFor(() => {
+    expect(left).toMatchObject({
+      connected: true,
+      peers: [{ name: 'Bob', unread: 0, messages: [{ mine: true, text, pending: false }] }],
+    })
+    expect(right).toMatchObject({
+      connected: true,
+      peers: [
+        {
+          pubkey: a,
+          request: true,
+          unread: 1,
+          name: shortKey(a),
+          messages: [{ mine: false, text }],
+        },
+      ],
+    })
+  })
+  const messages = right!.peers[0]!.messages
+  expect(messages[0]!.time).toBeGreaterThan(Date.now() - 30_000)
+  expect(messages[0]!.id).toBe(left!.peers[0]!.messages[0]!.id)
+  const wire = await records.query([{}], 100)
+  expect(wire.map((event) => event.kind)).toEqual([1059, 1059])
+  for (const secret of [text, alice.backup(), bob.backup()]) {
+    expect(JSON.stringify(wire)).not.toContain(secret)
+  }
+  await expect(bob.send(a, 'premature reply')).rejects.toThrow()
+  await bob.read(a)
+  await bob.add(alice.identity.npub)
+  await bob.send(a, 'Thanks!', messages[0]!.id)
+  await vi.waitFor(() => expect(left.peers[0]).toMatchObject({ unread: 1 }))
+  expect(left!.peers[0]!.messages.some((m) => m.replyTo === messages[0]!.id)).toBe(true)
+  bob.stop()
+  await vi.waitFor(() => expect(relay.connections).toBe(1))
+  const fresh = device(bobStorage)
+  await fresh.start((value) => {
+    right = value
+  })
+  await vi.waitFor(() => {
+    expect(right.peers[0]).toMatchObject({ request: false, unread: 0 })
+    expect(right.peers[0]!.messages).toHaveLength(2)
+  })
+  await alice.send(b, 'Are you there?')
+  await vi.waitFor(() => expect(right.peers[0]!.unread).toBe(1))
+})
+
+it('restores encrypted relay history on another device without sharing its local address book', async () => {
+  const alice = device()
+  const bob = device()
+  await alice.start(vi.fn())
+  await alice.add(bob.identity.npub)
+  await alice.send(bob.identity.pubkey, 'Offline delivery')
+  const freshStorage = newStorage()
+  vi.stubGlobal('localStorage', freshStorage)
+  restoreIdentity(bob.backup())
+  const restored = device(freshStorage)
+  let state: DirectState
+  await restored.start((next) => {
+    state = next
+  })
+  await vi.waitFor(() =>
+    expect(state.peers).toMatchObject([
+      { request: true, messages: [{ text: 'Offline delivery' }] },
+    ]),
+  )
+})
+
+it('does not reconnect after unmount and can mount again on the same instance', async () => {
+  const alice = device()
+  const listener = vi.fn()
+  const first = alice.start(listener)
+  alice.stop()
+  await first
+  expect(listener).not.toHaveBeenCalled()
+  await alice.start(listener)
+  await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ connected: true, peers: [] }))
+  alice.stop()
+  await vi.waitFor(() => expect(relay.connections).toBe(0))
+})
+
+it('refuses non-WebSocket endpoints and refuses contact writes outside a running session', async () => {
+  vi.stubEnv('VITE_FRIDAY_RELAY', 'https://example.invalid')
+  expect(() => device()).toThrow('Invalid Friday relay URL')
+  vi.stubEnv('VITE_FRIDAY_RELAY', 'ws://secret@example.invalid')
+  expect(() => device()).toThrow('Invalid Friday relay URL')
+  vi.stubEnv('VITE_FRIDAY_RELAY', '')
+  const alice = device()
+  await expect(alice.add(createIdentity().identity.npub)).rejects.toThrow('not running')
+})
+
+it('never flattens a multi-recipient rumor into a private conversation', async () => {
+  const alice = device()
+  const bob = createIdentity().identity
+  const other = createIdentity().identity
+  const createdAt = Math.floor(Date.now() / 1000)
+  for (const targets of [[alice.identity.pubkey, other.pubkey], [alice.identity.pubkey]]) {
+    const { wraps } = sealMessage(
+      bob,
+      targets,
+      { text: targets.length === 1 ? 'For Alice' : 'For everyone' },
+      { createdAt },
+    )
+    for (const wrap of wraps) await records.save(wrap.event)
+  }
+  let state: DirectState
+  await alice.start((next) => {
+    state = next
+  })
+  await vi.waitFor(() =>
+    expect(state.peers).toMatchObject([{ pubkey: bob.pubkey, messages: [{ text: 'For Alice' }] }]),
+  )
+})
+
+it('keeps a failed send pending until both encrypted copies are accepted on restart', async () => {
+  const alice = device()
+  const bob = device()
+  let state: DirectState
+  await alice.start((value) => {
+    state = value
+  })
+  await alice.add(bob.identity.npub)
+  const outage = vi.spyOn(records, 'save').mockRejectedValue(new Error('relay disk unavailable'))
+  await alice.send(bob.identity.pubkey, 'Remember this')
+  await vi.waitFor(() => expect(state.peers[0]?.messages).toMatchObject([{ pending: true }]))
+  expect(await records.query([{}], 100)).toEqual([])
+  alice.stop()
+  outage.mockRestore()
+  await alice.start((value) => {
+    state = value
+  })
+  await vi.waitFor(() => expect(state.peers[0]?.messages).toMatchObject([{ pending: false }]))
+  expect(await records.query([{}], 100)).toHaveLength(2)
+})
+
+it('uses the original encrypted draft with a separate namespace per recipient', () => {
+  const storage = newStorage()
+  const me = device(storage),
+    peer = createIdentity().identity.pubkey
+  const d = me.draft(peer)
+  d.write('private input')
+  expect(storage.getItem(d.key)).not.toContain('private input')
+  expect(device(storage).draft(peer).read().text).toBe('private input')
+  expect(me.draft('agent').read().text).toBe('')
+})

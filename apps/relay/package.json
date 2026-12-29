@@ -1,0 +1,25 @@
+{
+  "name": "@friday/relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsup",
+    "dev": "tsup --silent && node dist/bin.js"
+  },
+  "dependencies": {
+    "@friday/schema": "workspace:*",
+    "nostr-tools": "^2.25.2",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@friday/core": "workspace:*",
+    "@types/ws": "^8.18.2",
+    "tsup": "^9.0.0"
+  }
+}

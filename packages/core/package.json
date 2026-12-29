@@ -1,0 +1,18 @@
+{
+  "name": "@friday/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/store-contract.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@friday/schema": "workspace:*",
+    "@noble/hashes": "^2.0.1",
+    "nostr-tools": "^2.25.2"
+  }
+}

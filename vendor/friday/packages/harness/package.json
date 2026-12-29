@@ -1,0 +1,13 @@
+{
+  "name": "@friday/harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@friday/kernel": "workspace:*",
+    "@friday/protocol": "workspace:*"
+  }
+}

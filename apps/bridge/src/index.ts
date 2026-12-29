@@ -1,0 +1,277 @@
+import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { realpathSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createFridaySession, type FridayOptions } from '@friday/agent'
+
+type Env = Record<string, string | undefined>
+interface BridgeOptions {
+  transport?: typeof fetch
+  turnMs?: number
+  idleMs?: number
+  maxSessions?: number
+  maxStreamBytes?: number
+  maxProviderBytes?: number
+}
+
+function settings(env: Env) {
+  const token = env.FRIDAY_CHAT_TOKEN ?? ''
+  if (!/^[!-~]{32,}$/.test(token) || token === env.FRIDAY_API_KEY)
+    throw Error('Invalid FRIDAY_CHAT_TOKEN')
+  const origin = env.FRIDAY_CHAT_ORIGIN ?? 'http://localhost:8080'
+  if (!/^https?:\/\//.test(origin) || URL.parse(origin)?.origin !== origin)
+    throw Error('Invalid FRIDAY_CHAT_ORIGIN')
+  const root = env.FRIDAY_WORKSPACE ? realpathSync(env.FRIDAY_WORKSPACE) : undefined
+  const directory = root && statSync(root)
+  // Each new session constructs its own LocalBody. Pin the original directory across sessions.
+  function available() {
+    if (!root || !directory) return true
+    const now = statSync(root, { throwIfNoEntry: false })
+    return now?.dev === directory.dev && now.ino === directory.ino
+  }
+  const tools = root ? ['fs.read', 'fs.write'] : []
+  const provider: FridayOptions = {
+    baseURL: env.FRIDAY_BASE_URL ?? '',
+    apiKey: env.FRIDAY_API_KEY ?? '',
+    model: env.FRIDAY_MODEL ?? '',
+    stream: true,
+    prompt: {},
+    root,
+    grants: tools,
+  }
+  // Have the SDK validate endpoint, credentials and the optional workspace before listening.
+  createFridaySession(provider)
+  if ([token, provider.apiKey].includes(provider.model)) throw Error('Invalid FRIDAY_MODEL')
+  return { provider, tools, origin, available, expected: Buffer.from('Bearer ' + token) }
+}
+
+const line = (event: object) => JSON.stringify(event) + '\n'
+type Review = { id: string; resolve: (allow: boolean) => void }
+
+// One SDK session preserves completed turns only. It can own at most one live response.
+function conversation(provider: FridayOptions, limits: Required<BridgeOptions>) {
+  let stream: ServerResponse | undefined
+  let controller: AbortController
+  let bytes: number
+  let upstreamBytes: number
+  let pending: Review | undefined
+  let actionId: string
+  function decide(id: string, allow: boolean) {
+    if (pending?.id !== id) return false
+    pending.resolve(allow)
+    pending = undefined
+    return true
+  }
+  function cancel(code: string) {
+    pending?.resolve(false)
+    pending = undefined
+    controller.abort(code)
+  }
+  function emit(event: object) {
+    controller.signal.throwIfAborted()
+    const data = line(event)
+    bytes += Buffer.byteLength(data)
+    if (bytes > limits.maxStreamBytes) {
+      cancel('OUTPUT_LIMIT')
+      controller.signal.throwIfAborted()
+    }
+    stream!.write(data)
+  }
+  const friday = createFridaySession({
+    ...provider,
+    async transport(url, init) {
+      const signal = AbortSignal.any([controller.signal, init!.signal!])
+      signal.throwIfAborted()
+      const response = await limits.transport(url, { ...init, signal })
+      if (!response.ok || !response.body) return response
+      // Bound even an unterminated SSE frame or a non-streaming JSON reply.
+      const limiter = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, sink) {
+          upstreamBytes += chunk.byteLength
+          if (upstreamBytes > limits.maxProviderBytes) {
+            cancel('OUTPUT_LIMIT')
+            sink.error(Error('Response too large'))
+          } else sink.enqueue(chunk)
+        },
+      })
+      return new Response(response.body.pipeThrough(limiter, { signal }), response)
+    },
+    onModelStart: () => emit({ type: 'thinking' }),
+    onEvent(event) {
+      if (event.type === 'reasoning.delta') emit({ type: 'reasoning', text: event.text })
+      if (event.type === 'text.delta') emit({ type: 'text', text: event.text })
+      if (event.type === 'completed' && event.reply.kind === 'tool') {
+        const { name, args } = event.reply.action
+        if (Object.values(args).some((value) => typeof value !== 'string'))
+          throw Error('Invalid tool arguments')
+        // Provider IDs may repeat. Approval IDs belong to this gateway.
+        actionId = randomUUID()
+        emit({ type: 'tool', id: actionId, name, args })
+      }
+    },
+    onToolResult: ({ name }, result) => emit({ type: 'result', id: actionId, name, result }),
+  })
+  async function run(message: string, res: ServerResponse) {
+    stream = res
+    controller = new AbortController()
+    bytes = 0
+    upstreamBytes = 0
+    const disconnected = () => cancel('DISCONNECTED')
+    const timer = setTimeout(() => cancel('TIMEOUT'), limits.turnMs)
+    res.once('close', disconnected)
+    res.writeHead(200, {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'x-accel-buffering': 'no',
+    })
+    let final: object = { type: 'error', code: 'RUN_FAILED' }
+    try {
+      const state = await friday.send(
+        message,
+        ({ name, args }) =>
+          new Promise<boolean>((resolve) => {
+            pending = { id: actionId, resolve }
+            emit({ type: 'approval', id: actionId, name, args })
+          }),
+      )
+      if (state.status === 'completed')
+        final = { type: 'done', used: state.used, steps: state.step }
+      else if (state.output === 'denied') final = { type: 'error', code: 'DENIED' }
+    } catch {
+      // Keep the generic error. SDK exceptions may contain sensitive configuration.
+    } finally {
+      clearTimeout(timer)
+      res.off('close', disconnected)
+      pending = undefined
+      stream = undefined
+    }
+    if (!res.destroyed)
+      res.end(
+        line(controller.signal.aborted ? { type: 'error', code: controller.signal.reason } : final),
+      )
+  }
+  return {
+    run,
+    decide,
+    get busy() {
+      return !!stream
+    },
+  }
+}
+
+function reply(res: ServerResponse, status: number, body: object) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+
+async function readBody(req: IncomingMessage) {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    length += chunk.length
+    if (length > 65536) {
+      req.resume()
+      return
+    }
+    chunks.push(chunk)
+  }
+  const value: unknown = JSON.parse(
+    new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)),
+  )
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
+  return value as Record<string, unknown>
+}
+
+function uuid(input: unknown): input is string {
+  return (
+    typeof input === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input)
+  )
+}
+
+export function createBridge(env: Env, options: BridgeOptions = {}) {
+  const { provider, tools, origin, available, expected } = settings(env)
+  const limits = {
+    transport: fetch,
+    turnMs: 180000,
+    idleMs: 1800000,
+    maxSessions: 16,
+    maxStreamBytes: 1048576,
+    maxProviderBytes: 4194304,
+    ...options,
+  }
+  const sessions = new Map<string, ReturnType<typeof conversation>>()
+  const timers = new Map<string, NodeJS.Timeout>()
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const fail = (status: number, error: string) => reply(res, status, { error })
+    res.setHeader('cache-control', 'no-store')
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('vary', 'Origin')
+    if (req.headers.origin !== undefined) {
+      if (req.headers.origin !== origin) return fail(403, 'ORIGIN')
+      res.setHeader('access-control-allow-origin', origin)
+      if (req.method === 'OPTIONS') {
+        res.setHeader('access-control-allow-methods', 'GET, POST')
+        res.setHeader('access-control-allow-headers', 'Authorization, Content-Type')
+        res.writeHead(204).end()
+        return
+      }
+    }
+    const actual = Buffer.from(req.headers.authorization ?? '')
+    if (
+      req.headersDistinct.authorization?.length !== 1 ||
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    )
+      return fail(401, 'UNAUTHORIZED')
+    if (req.method === 'GET' && req.url === '/v1/info')
+      return reply(res, 200, { name: 'Friday', model: provider.model, tools })
+    if (req.method !== 'POST' || (req.url !== '/v1/run' && req.url !== '/v1/approve'))
+      return fail(404, 'NOT_FOUND')
+    if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
+      return fail(415, 'EXPECTED_JSON')
+    const body = await readBody(req)
+    if (!body) return fail(413, 'TOO_LARGE')
+    const { session, message, id, allow } = body
+    if (!uuid(session)) return fail(400, 'INVALID_SESSION')
+    const current = sessions.get(session)
+    if (req.url === '/v1/approve') {
+      if (!uuid(id) || typeof allow !== 'boolean') return fail(400, 'INVALID_APPROVAL')
+      if (!current?.decide(id, allow)) return fail(409, 'NO_APPROVAL')
+      return reply(res, 200, { ok: true })
+    }
+    if (typeof message !== 'string' || !message.trim() || message.length > 12000)
+      return fail(400, 'INVALID_MESSAGE')
+    if (current?.busy) return fail(409, 'BUSY')
+    if (!current && sessions.size >= limits.maxSessions) return fail(429, 'SESSION_LIMIT')
+    if (!available()) return fail(503, 'WORKSPACE_UNAVAILABLE')
+    const entry = current ?? conversation(provider, limits)
+    clearTimeout(timers.get(session))
+    sessions.set(session, entry)
+    await entry.run(message, res)
+    timers.set(
+      session,
+      setTimeout(() => {
+        sessions.delete(session)
+        timers.delete(session)
+      }, limits.idleMs).unref(),
+    )
+  }
+
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
+    handle(req, res).catch(() => reply(res, 400, { error: 'BAD_REQUEST' }))
+  })
+  server.on('close', () => {
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
+    sessions.clear()
+  })
+  return server
+}
+
+export function bindAddress(env: Env) {
+  return { port: Number(env.PORT || 8788), host: env.HOST || '127.0.0.1' }
+}
+
+export function startBridge(env: Env) {
+  return createBridge(env).listen(bindAddress(env))
+}

@@ -1,0 +1,257 @@
+import {
+  FridayClient,
+  chatInviteLink,
+  conversationId,
+  createIdentity,
+  importIdentity,
+  normalizeMnemonic,
+  parseChatInvite,
+  parsePubkey,
+  shortKey,
+  type Identity,
+} from '@friday/core'
+import { IdbChatStore } from '@friday/store-idb'
+import { LocalDraft } from './lib/drafts'
+import { liveQuery } from 'dexie'
+
+type Message = {
+  id: string
+  text: string
+  mine: boolean
+  time: number
+  pending?: boolean
+  replyTo?: string
+}
+type Peer = { pubkey: string; name: string; request: boolean; unread: number; messages: Message[] }
+export type DirectState = { connected: boolean; peers: Peer[] }
+
+const accountKey = 'friday.chat.identity.v1'
+const historySize = 500
+
+/** Restore only unambiguous private material. Pasting a hex contact ID must not replace the account. */
+export function restoreIdentity(input: string): void {
+  const value = input.trim()
+  if (!value.startsWith('nsec1') && !/\s/.test(value))
+    throw new Error('Expected recovery words or an nsec')
+  const identity = importIdentity(value)
+  localStorage.setItem(
+    accountKey,
+    value.startsWith('nsec1') ? identity.nsec : normalizeMnemonic(value),
+  )
+}
+
+function relayAddress(): string {
+  const configured = import.meta.env.VITE_FRIDAY_RELAY?.trim()
+  const url = new URL(configured || location.origin.replace(/^http/, 'ws') + '/relay')
+  if (
+    !['ws:', 'wss:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search
+  ) {
+    throw new Error('Invalid Friday relay URL')
+  }
+  return url.href
+}
+
+/** The direct-message client neither publishes a public name nor subscribes to its address book. */
+class PrivateClient extends FridayClient {
+  override watchProfiles(): void {}
+}
+
+function contact(input: string) {
+  try {
+    const invite = parseChatInvite(input.trim())
+    const { pubkey } = invite?.inviter ?? parsePubkey(input)
+    return { pubkey, name: invite?.name.trim() }
+  } catch {
+    // Never reflect pasted material (which may include a private key) in an error.
+    throw new Error('Invalid contact or invite')
+  }
+}
+
+/** Derive the UI atomically from IndexedDB. This also observes retries, relay replays and other tabs. */
+async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
+  const [contacts, conversations, outbox] = await Promise.all([
+    store.listContacts(),
+    store.listConversations(),
+    store.getMeta('friday:outbox:v1:' + owner),
+  ])
+  const pending = new Set<string>()
+  if (outbox) for (const send of JSON.parse(outbox).sends) pending.add(send.id)
+  const names = new Map(contacts.map((c) => [c.pubkey, c.name]))
+  const peers = new Set<string>()
+  for (const conversation of conversations) {
+    const others = conversation.participants.filter((p) => p !== owner)
+    if (others.length === 1) peers.add(others[0]!)
+  }
+  for (const pubkey of names.keys()) peers.add(pubkey)
+  return Promise.all(
+    [...peers].map(async (pubkey) => {
+      const [rows, read] = await Promise.all([
+        store.listMessages(conversationId([owner, pubkey]), { limit: historySize }),
+        store.getMeta('read:' + pubkey),
+      ])
+      const seen = new Set<string>(read && JSON.parse(read))
+      const messages = rows.map((row) => ({
+        id: row.id,
+        replyTo: row.replyTo,
+        text: row.text,
+        mine: row.author === owner,
+        time: row.createdAt * 1000,
+        pending: pending.has(row.id),
+      }))
+      const unread = messages.filter((m) => !m.mine && !seen.has(m.id)).length
+      return {
+        pubkey,
+        name: names.get(pubkey) ?? shortKey(pubkey),
+        request: !names.has(pubkey),
+        unread,
+        messages,
+      }
+    }),
+  )
+}
+
+export class Direct {
+  readonly identity: Pick<Identity, 'pubkey' | 'npub'>
+  readonly #privateIdentity: Identity
+  readonly #backup: string
+  readonly #storage: Storage
+  readonly #nameKey: string
+  readonly #relay: string
+  #client?: PrivateClient
+  #dispose?: () => void
+  #peers: Peer[] = []
+
+  constructor() {
+    this.#storage = localStorage
+    const saved = this.#storage.getItem(accountKey)
+    if (saved === null) {
+      const fresh = createIdentity()
+      this.#privateIdentity = fresh.identity
+      this.#backup = fresh.mnemonic
+      this.#storage.setItem(accountKey, fresh.mnemonic)
+    } else {
+      this.#privateIdentity = importIdentity(saved)
+      this.#backup = saved
+    }
+    const { pubkey, npub } = this.#privateIdentity
+    this.identity = { pubkey, npub }
+    this.#nameKey = 'friday.chat.name.' + pubkey
+    this.#relay = relayAddress()
+  }
+
+  get name(): string {
+    return (
+      this.#storage.getItem(this.#nameKey) ??
+      'Nova ' + this.identity.pubkey.slice(0, 4).toUpperCase()
+    )
+  }
+
+  async setName(name: string): Promise<void> {
+    const trimmed = name.trim().slice(0, 64)
+    if (!trimmed) throw new Error('Name cannot be empty')
+    this.#storage.setItem(this.#nameKey, trimmed)
+  }
+
+  backup(): string {
+    return this.#backup
+  }
+
+  invite(): string {
+    return chatInviteLink(location.origin, this.identity.pubkey, this.name, [])
+  }
+
+  async start(onChange: (state: DirectState) => void): Promise<void> {
+    this.stop()
+    const store = new IdbChatStore('friday-chat-' + this.identity.pubkey)
+    const client = new PrivateClient({
+      identity: this.#privateIdentity,
+      store,
+      relays: [this.#relay],
+      syncTimeoutMs: 1500,
+    })
+    this.#client = client
+    const relay = client.pool.relays[0]!
+    const emit = () => onChange({ connected: relay.status === 'open', peers: this.#peers })
+    const off = relay.on('status', emit)
+    const subscription = liveQuery(() =>
+      store.db.transaction('r', store.db.tables, () => listPeers(store, client.pubkey)),
+    ).subscribe((peers) => {
+      this.#peers = peers
+      emit()
+    })
+    this.#dispose = () => {
+      off()
+      subscription.unsubscribe()
+      client.stop()
+    }
+    try {
+      await store.db.open()
+      if (this.#client === client) await client.start()
+    } finally {
+      // A remount can interrupt startup while the core is still wiring subscriptions and timers.
+      if (this.#client !== client) {
+        client.stop()
+        await store.close()
+      } else {
+        const dispose = this.#dispose
+        this.#dispose = () => {
+          dispose()
+          void store.close()
+        }
+      }
+    }
+  }
+
+  stop(): void {
+    this.#client = undefined
+    this.#dispose?.()
+    this.#dispose = undefined
+  }
+
+  get #active(): PrivateClient {
+    if (!this.#client) throw new Error('Direct messages are not running')
+    return this.#client
+  }
+
+  async add(input: string, name?: string): Promise<string> {
+    const target = contact(input)
+    // Discard all relay hints. Only the operator-configured relay may receive a signed AUTH.
+    const client = this.#active
+    const existing = await client.store.getContact(target.pubkey)
+    const label = name?.trim().slice(0, 64) || existing?.name || target.name || undefined
+    await client.addContact(target.pubkey, label)
+    return target.pubkey
+  }
+
+  draft(peer: string) {
+    const id = peer === 'agent' ? 'friday-agent' : conversationId([this.identity.pubkey, peer])
+    return new LocalDraft(this.#storage, this.#privateIdentity, id)
+  }
+
+  async send(pubkey: string, text: string, replyTo?: string): Promise<void> {
+    if (!text.trim()) throw new Error('Message cannot be empty')
+    const client = this.#active
+    if (!(await client.store.getContact(pubkey)))
+      throw new Error('Accept this request before replying')
+    await client.send(pubkey, text, { replyTo })
+  }
+
+  async read(pubkey: string): Promise<void> {
+    const peer = this.#peers.find((p) => p.pubkey === pubkey)
+    if (!peer?.unread) return
+    // Record only displayed messages. Same-second or delayed deliveries remain unread.
+    const ids = peer.messages.filter((m) => !m.mine).map((m) => m.id)
+    await this.#active.store.transactMeta!('read:' + pubkey, (current) => {
+      const merged = new Set<string>([...JSON.parse(current ?? '[]'), ...ids])
+      return JSON.stringify([...merged].slice(-historySize))
+    })
+  }
+}
+
+export function createDirect(): Direct {
+  return new Direct()
+}
