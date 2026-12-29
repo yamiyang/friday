@@ -1,7 +1,14 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus, UsersRound } from 'lucide-react'
 import { Avatar } from './components/Avatar'
-import { resetModel, saveFriends, saveModel, type Friend, type PersonalState } from './personal'
+import {
+  inheritModel,
+  resetModel,
+  saveFriends,
+  saveModel,
+  type Friend,
+  type PersonalState,
+} from './personal'
 import './settings.css'
 
 type Props = {
@@ -28,11 +35,12 @@ function validEndpoint(value: string) {
 
 type ActionsProps = {
   model?: boolean
+  onManual?: () => void
   busy: boolean
   onRemove?: () => void
   error: string
 }
-function Actions({ model, busy, onRemove, error }: ActionsProps) {
+function Actions({ model, busy, onManual, onRemove, error }: ActionsProps) {
   const [confirm, setConfirm] = useState(false)
   return (
     <>
@@ -45,7 +53,7 @@ function Actions({ model, busy, onRemove, error }: ActionsProps) {
         <div className="personal-confirm">
           <p>
             {model
-              ? '清除模型配置和 API Key 后，需重新配置才能继续使用模型。'
+              ? '仅断开 Chat 的模型连接并清除 Chat 单独保存的密钥。不会修改本机 Friday Agent 的配置。'
               : '删除这位虚拟好友和角色设定？此操作无法撤销。'}
           </p>
           <div className="row-end">
@@ -64,14 +72,20 @@ function Actions({ model, busy, onRemove, error }: ActionsProps) {
               {model ? '清除配置' : '删除好友'}
             </button>
           )}
-          <button
-            type="submit"
-            className="btn primary"
-            data-testid={model ? 'save-model' : 'save-friend'}
-            disabled={busy}
-          >
-            {busy ? '保存中…' : model ? '保存并启用' : '保存并聊天'}
-          </button>
+          {onManual ? (
+            <button type="button" className="btn primary" onClick={onManual}>
+              手动配置
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="btn primary"
+              data-testid={model ? 'save-model' : 'save-friend'}
+              disabled={busy}
+            >
+              {busy ? '保存中…' : model ? '保存并启用' : '保存并聊天'}
+            </button>
+          )}
         </div>
       )}
     </>
@@ -139,7 +153,9 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
   const current = screen === 'model' ? 'model' : 'friends'
-  const needsKey = url.trim() !== model?.baseURL
+  const [manual, setManual] = useState(false)
+  const linked = state.agent === 'linked' && model
+  const needsKey = !!linked || url.trim() !== model?.baseURL
   function open(next: Screen) {
     setError('')
     setScreen(next)
@@ -225,9 +241,64 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
         ))}
       </div>
       <div role="tabpanel" id={id} aria-labelledby={id + current}>
-        {screen === 'model' ? (
+        {screen === 'model' && linked && !manual ? (
+          <section className="personal-form">
+            <p className="personal-linked">
+              <Link2 size={16} aria-hidden />
+              正在使用本机 Friday Agent 的模型配置
+            </p>
+            <label className="field">
+              Base URL
+              <input type="url" value={linked.baseURL} readOnly data-testid="base-url" />
+            </label>
+            <label className="field">
+              模型名称
+              <input name="model" value={linked.model} readOnly data-testid="model-name" />
+            </label>
+            <p className="personal-note">
+              <LockKeyhole size={14} aria-hidden />
+              此处仅显示模型信息。手动配置只对 Chat 生效。
+            </p>
+            <Actions
+              model
+              busy={busy}
+              error={error}
+              onRemove={() => void save(resetModel)}
+              onManual={() => {
+                setError('')
+                setManual(true)
+              }}
+            />
+          </section>
+        ) : screen === 'model' ? (
           <form className="personal-form" method="post" onSubmit={submitModel} noValidate>
-            <p>支持 OpenAI 兼容接口。Friday Agent 和虚拟好友共用此模型。</p>
+            {linked ? (
+              <div className="personal-choice">
+                <p>为 Chat 单独设置模型时，请填写新的 API Key。</p>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setError('')
+                    setUrl(linked.baseURL)
+                    setManual(false)
+                  }}
+                >
+                  取消手动配置
+                </button>
+              </div>
+            ) : (
+              <p>支持 OpenAI 兼容接口。Friday Agent 和虚拟好友共用此模型。</p>
+            )}
+            {state.agent === 'available' && (
+              <div className="personal-choice">
+                {model && <p>切换后将清除 Chat 单独保存的模型配置和密钥。</p>}
+                <button className="btn" type="button" onClick={() => void save(inheritModel)}>
+                  <Link2 size={15} aria-hidden />
+                  使用本机 Friday Agent 配置
+                </button>
+              </div>
+            )}
             <label className="field">
               Base URL
               <input

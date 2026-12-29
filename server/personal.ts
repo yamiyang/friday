@@ -24,12 +24,16 @@ import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bri
 
 type Friend = { id: string; name: string; gender: string; persona: string }
 type Model = { baseURL: string; model: string; apiKey: string }
-type Profile = { model: Model | null; friends: Friend[] }
+type Profile = { model: Model | null; friends: Friend[]; detached?: boolean }
+type LinkedAgent = Readonly<Model> & {
+  readonly owner: string
+  pair?(owner: string, ticket: string): void
+}
 type Launch = { host: string; port: number; origin: string; db: string; managed: boolean }
-export type PersonalOptions = { transport?: typeof fetch; maxBridges?: number }
+export type PersonalOptions = { transport?: typeof fetch; maxBridges?: number; agent?: LinkedAgent }
 const maxBody = 256 * 1024
 
-// Never inherit operator credentials, a configured workspace, or host tools.
+// Forward just the selected model. Never inherit the Agent workspace or host tools.
 function environment(model: Model, token: string, origin: string) {
   return {
     FRIDAY_BASE_URL: model.baseURL,
@@ -91,7 +95,13 @@ function change(
     return { ...profile, friends: parseFriends(input.friends) }
   }
   fields(input, [])
-  return action === 'reset' ? { ...profile, model: null } : profile
+  if (action === 'state') return profile
+  return { model: null, friends: profile.friends, detached: action === 'reset' }
+}
+
+// Resolve a read-only fallback separately from the profile used for edits and storage.
+function activeModel(profile: Profile, agent: LinkedAgent | undefined): Model | null {
+  return profile.model ?? (profile.detached ? null : (agent ?? null))
 }
 
 function directoryFor(db: string) {
@@ -154,6 +164,7 @@ function storage(directory: string, token: string) {
 type Entry = {
   owner: string
   id: string
+  linked: boolean
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
 }
@@ -171,7 +182,7 @@ function persona(friend: Friend) {
 
 export function createPersonal(
   launch: Launch,
-  { transport = fetch, maxBridges = 64 }: PersonalOptions,
+  { transport = fetch, maxBridges = 64, agent }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
   if (
@@ -190,8 +201,18 @@ export function createPersonal(
     for (const res of entry.live) res.destroy()
     entry.bridge.close()
   }
+  function authorizedAgent(owner: string) {
+    // Ownership can change while the desktop process is running. Revoke only inherited streams.
+    const bound = agent?.owner
+    for (const [key, entry] of cache) {
+      if (entry.linked && entry.owner !== bound) evict(key, entry)
+    }
+    return bound === owner ? agent : undefined
+  }
   function invalidate(owner: string, before: Profile, after: Profile) {
-    const newModel = JSON.stringify(before.model) !== JSON.stringify(after.model)
+    const newModel =
+      !!before.detached !== !!after.detached ||
+      JSON.stringify(before.model) !== JSON.stringify(after.model)
     for (const [key, entry] of cache) {
       if (entry.owner !== owner) continue
       const previous = before.friends.find((f) => f.id === entry.id)
@@ -210,9 +231,11 @@ export function createPersonal(
   ) {
     const store = storage(directory, token)
     const profile = store.load()
+    const available = authorizedAgent(store.owner)
+    const model = activeModel(profile, available)
     const friend = profile.friends.find((f) => f.id === id)
     if (id !== 'default' && !friend) return reply(res, 404, { error: 'NOT_FOUND' })
-    if (!profile.model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
+    if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
     const key = store.owner + ':' + id
     let entry = cache.get(key)
     if (!entry) {
@@ -221,11 +244,11 @@ export function createPersonal(
         if (!idle) return reply(res, 429, { error: 'AGENT_LIMIT' })
         evict(...idle)
       }
-      const bridge = createBridge(environment(profile.model, token, origin), {
+      const bridge = createBridge(environment(model, token, origin), {
         transport,
         persona: friend && persona(friend),
       })
-      entry = { owner: store.owner, id, bridge, live: new Set() }
+      entry = { owner: store.owner, id, linked: model === available, bridge, live: new Set() }
     }
     cache.delete(key)
     cache.set(key, entry)
@@ -258,7 +281,7 @@ export function createPersonal(
 
     const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
     if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|friends|reset)$/.exec(req.url!)?.[1]
+    const action = /^\/local\/v1\/(state|model|friends|reset|inherit)$/.exec(req.url!)?.[1]
     if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -275,15 +298,25 @@ export function createPersonal(
     let next: Profile
     try {
       next = change(previous, action, body, token, origin)
+      const tickets = req.headersDistinct['x-friday-link']
+      if (action === 'state' && tickets?.length === 1) agent?.pair?.(store.owner, tickets[0]!)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
+    const available = authorizedAgent(store.owner)
+    if (action === 'inherit' && !available) return reply(res, 404, { error: 'NOT_FOUND' })
+    const model = activeModel(next, available)
+    // Validate linked metadata before exposing it, just as we validate a manually saved model.
+    if (model === available) bridgeSettings(environment(model, token, origin))
     if (previous !== next) {
       store.save(next)
       invalidate(store.owner, previous, next)
     }
-    const { model, friends } = next
-    reply(res, 200, { model: model && { baseURL: model.baseURL, model: model.model }, friends })
+    reply(res, 200, {
+      model: model && { baseURL: model.baseURL, model: model.model },
+      friends: next.friends,
+      ...(available && { agent: model === available ? 'linked' : 'available' }),
+    })
   }
   return {
     handle(req: IncomingMessage, res: ServerResponse) {

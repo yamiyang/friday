@@ -8,6 +8,7 @@ import {
   waitFor,
   cleanup,
 } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { createIdentity } from '@friday/core'
 import { App } from '../src/App'
 import type { Direct } from '../src/direct'
@@ -190,4 +191,20 @@ it('keeps another friend active when updating one profile and cancels all live c
   await send('unmount')
   view.unmount()
   expect(run.mock.calls[2]![4].aborted).toBe(true)
+})
+
+it('binds a browser once despite a StrictMode mount replay', async () => {
+  const ticket = crypto.randomUUID()
+  history.replaceState(null, '', '/?lang=zh#/link?ticket=' + ticket)
+  request.mockResolvedValue(Response.json({ ...configured, agent: 'linked' }))
+  render(
+    <StrictMode>
+      <App direct={direct as unknown as Direct} reload={vi.fn()} />
+    </StrictMode>,
+  )
+  await s.findByTestId('agent')
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0]![1]!.headers).toMatchObject({ 'X-Friday-Link': ticket })
+  expect(location.hash).toBe('')
+  expect(location.search).toBe('?lang=zh')
 })

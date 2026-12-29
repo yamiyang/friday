@@ -1,10 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { desktopLink } from '../server/agent-link'
 import { startChat } from '../server/host'
 import { spawn } from 'node:child_process'
 import runtime from 'node:process'
 
+vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn() }))
 vi.mock('../server/host', () => ({ startChat: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 vi.mock('node:os', () => ({ homedir: () => resolve('../../work/desktop-home') }))
@@ -64,6 +66,7 @@ it('launches only the local personal server and opens the original workspace-ind
       FRIDAY_DB: join(home, '.friday-chat', 'messages.db'),
     },
     resolve('apps/pwa/dist'),
+    undefined,
   )
   expect(console.log).toHaveBeenCalledWith(expect.stringContaining('http://localhost:8080'))
   expect(spawn).toHaveBeenCalledWith(
@@ -92,6 +95,7 @@ it('supports a custom home, environment port, --no-open and SIGTERM', async () =
       FRIDAY_DB: join(home, 'messages.db'),
     }),
     expect.any(String),
+    undefined,
   )
   expect(spawn).not.toHaveBeenCalled()
   runtime.emit('SIGTERM')
@@ -111,6 +115,7 @@ it.each([
     expect(startChat).toHaveBeenCalledWith(
       expect.objectContaining({ PORT: '9988' }),
       expect.any(String),
+      undefined,
     )
     expect(spawn).toHaveBeenCalledWith(command, args, expect.objectContaining({ shell: false }))
   },
@@ -199,6 +204,39 @@ it('uses canonical browser origin for the HTTP default port', async () => {
   expect(startChat).toHaveBeenCalledWith(
     expect.objectContaining({ PORT: '80', FRIDAY_CHAT_ORIGIN: 'http://localhost' }),
     expect.any(String),
+    undefined,
   )
   expect(spawn).toHaveBeenCalledWith('xdg-open', ['http://localhost'], expect.any(Object))
 })
+
+it.each([true, false])(
+  'gives a single browser a local pairing link with --no-open=%s',
+  async (noOpen) => {
+    const agent = {
+      baseURL: 'https://provider.invalid',
+      model: 'fixture',
+      apiKey: 'sensitive-key',
+      owner: '',
+      pair: vi.fn(),
+    }
+    const ticket = crypto.randomUUID()
+    vi.mocked(desktopLink).mockReturnValueOnce({ agent, ticket })
+    runtime.env.FRIDAY_API_KEY = agent.apiKey
+    if (noOpen) runtime.argv.push('--no-open')
+    await launch()
+    expect(desktopLink).toHaveBeenCalledWith(home, join(home, '.friday-chat'), runtime.env, 'linux')
+    expect(startChat).toHaveBeenCalledWith(expect.any(Object), expect.any(String), { agent })
+    const url = 'http://localhost:8080/#/link?ticket=' + ticket
+    if (noOpen) {
+      expect(spawn).not.toHaveBeenCalled()
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining(url))
+    } else {
+      expect(spawn).toHaveBeenCalledWith('xdg-open', [url], expect.anything())
+      expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining(ticket))
+    }
+    expect(
+      JSON.stringify([vi.mocked(console.log).mock.calls, vi.mocked(spawn).mock.calls]),
+    ).not.toContain(agent.apiKey)
+    runtime.emit('SIGTERM')
+  },
+)

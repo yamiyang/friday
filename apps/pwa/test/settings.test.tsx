@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { PersonalSettings } from '../src/PersonalSettings'
 import {
   resetModel,
+  inheritModel,
   saveFriends,
   saveModel,
   type Friend,
@@ -15,6 +16,7 @@ vi.mock('../src/personal', () => ({
   saveModel: vi.fn(),
   saveFriends: vi.fn(),
   resetModel: vi.fn(),
+  inheritModel: vi.fn(),
 }))
 
 const model = { baseURL: 'https://models.example/v1', model: 'example-model' }
@@ -287,3 +289,68 @@ it('uses a POST form and caps provider inputs at the private settings service bo
   expect(field('model-key').maxLength).toBe(8192)
   expect(field('model-name').maxLength).toBe(256)
 })
+
+const linked: PersonalState = { ...configured, agent: 'linked' }
+it('shows read-only local Agent details without a key field or save action', () => {
+  open('model', linked)
+  expect(screen.getByText('正在使用本机 Friday Agent 的模型配置')).toBeTruthy()
+  expect(field('base-url').readOnly).toBe(true)
+  expect(field('model-name').readOnly).toBe(true)
+  expect(field('base-url').value).toBe(model.baseURL)
+  expect(field('model-name').value).toBe(model.model)
+  expect(screen.queryByTestId('model-key')).toBeNull()
+  expect(screen.queryByTestId('save-model')).toBeNull()
+  expect(saveModel).not.toHaveBeenCalled()
+})
+
+it('requires a separate key to override even the same Agent endpoint, with a reversible edit', async () => {
+  open('model', linked)
+  click('手动配置')
+  edit('base-url', 'https://new.example/v1')
+  edit('model-name', 'temporary')
+  edit('model-key', 'temporary-secret')
+  click('取消手动配置')
+  expect(field('base-url').value).toBe(model.baseURL)
+  expect(field('model-name').value).toBe(model.model)
+  expect(saveModel).not.toHaveBeenCalled()
+  click('手动配置')
+  expect(field('model-key').value).toBe('')
+  expect(field('model-key').required).toBe(true)
+  edit('model-name', 'override')
+  click('保存并启用')
+  expect(screen.getByRole('alert').textContent).toContain('API Key')
+  expect(saveModel).not.toHaveBeenCalled()
+  edit('model-key', 'chat-only-key')
+  click('保存并启用')
+  await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(configured))
+  expect(saveModel).toHaveBeenCalledExactlyOnceWith({
+    ...model,
+    model: 'override',
+    apiKey: 'chat-only-key',
+  })
+})
+
+it('disconnects Chat only after confirmation and makes the scope of reset explicit', async () => {
+  const disconnected: PersonalState = { ...blank, agent: 'available' }
+  vi.mocked(resetModel).mockResolvedValue(disconnected)
+  open('model', linked)
+  click('清除配置')
+  expect(screen.getByText(/不会修改本机 Friday Agent 的配置/).textContent).toContain('Chat')
+  click('确认清除')
+  await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(disconnected))
+  expect(resetModel).toHaveBeenCalledOnce()
+  expect(saveModel).not.toHaveBeenCalled()
+})
+
+it.each([blank, configured])(
+  'reconnects an available Agent without submitting manual fields %#',
+  async (state) => {
+    vi.mocked(inheritModel).mockResolvedValue(linked)
+    open('model', { ...state, agent: 'available' })
+    edit('model-key', 'unused-key')
+    click('使用本机 Friday Agent 配置')
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(linked))
+    expect(inheritModel).toHaveBeenCalledOnce()
+    expect(saveModel).not.toHaveBeenCalled()
+  },
+)

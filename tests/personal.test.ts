@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
   mkdir,
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
+import type { PersonalOptions } from '../server/personal'
 
 const owner = randomUUID()
 const other = randomUUID()
@@ -61,10 +62,14 @@ function answer(content = 'hello') {
   })
 }
 
-async function fixture(prepared?: Awaited<ReturnType<typeof prepare>>, capacity = 64) {
+async function fixture(
+  prepared?: Awaited<ReturnType<typeof prepare>>,
+  capacity = 64,
+  agent?: PersonalOptions['agent'],
+) {
   const files = prepared ?? (await prepare())
   const transport = vi.fn<typeof fetch>().mockImplementation(async () => answer())
-  const host = await startChat(files.env, files.dist, { transport, maxBridges: capacity })
+  const host = await startChat(files.env, files.dist, { transport, maxBridges: capacity, agent })
   servers.add(host)
   const base = 'http://127.0.0.1:' + host.port
   function request(path: string, init?: RequestInit) {
@@ -395,5 +400,195 @@ test('stored profiles reject tampering and symlinks without returning filesystem
     const result = await post(home + 'state')
     expect(result.status).toBe(503)
     expect(await result.text()).not.toContain(directory)
+  }
+})
+
+const digest = (token: string) => createHash('sha256').update(token).digest('hex')
+const inherited = { model: 'agent-fixture', baseURL: 'https://agent.invalid/v1' }
+const linkedState = { agent: 'linked', model: inherited, friends: [] }
+function mockAgent() {
+  return { ...inherited, apiKey: randomUUID(), owner: digest(owner) }
+}
+test('a linked Agent is a read-only fallback only for the bound browser', async () => {
+  const agent = mockAgent()
+  const f = await fixture(undefined, 64, agent)
+  expect(await (await f.post(home + 'state')).json()).toEqual(linkedState)
+  expect(await (await f.info()).json()).toEqual({ name: 'Friday', model: agent.model, tools: [] })
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+  expect((await f.info('default', other)).status).toBe(409)
+  expect((await f.post(home + 'inherit', {}, other)).status).toBe(404)
+  expect((await f.save(inherited, other)).status).toBe(400)
+  for (const payload of [inherited, { ...inherited, apiKey: '' }, { ...inherited, apiKey: ' ' }])
+    expect((await f.save(payload)).status).toBe(400)
+  expect(f.transport).not.toHaveBeenCalled()
+  expect(await readdir(f.files.directory)).toEqual([])
+  expect(await (await f.friends([friend])).json()).toEqual({ ...linkedState, friends: [friend] })
+  const first = await f.send(friend.id, 'first')
+  expect(first.model).toBe(inherited.model)
+  expect(first.tools).toBeUndefined()
+  const [url, init] = f.transport.mock.calls[0]!
+  expect(url).toBe(inherited.baseURL + '/chat/completions')
+  expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + agent.apiKey)
+  expect(String(init!.body)).not.toContain(agent.apiKey)
+  expect(await (await f.post(home + 'inherit')).json()).toEqual({
+    ...linkedState,
+    friends: [friend],
+  })
+  expect((await f.send(friend.id)).messages[1].content).toBe('first')
+  await f.stop()
+  const unlinked = await fixture(f.files)
+  expect(await (await unlinked.post(home + 'state')).json()).toEqual({
+    model: null,
+    friends: [friend],
+  })
+  expect((await unlinked.info(friend.id)).status).toBe(409)
+  expect((await unlinked.save(inherited)).status).toBe(400)
+  expect((await unlinked.post(home + 'inherit')).status).toBe(404)
+})
+
+test('manual override, reset and reconnect keep a separate key and invalidate obsolete sessions', async () => {
+  const agent = mockAgent()
+  const f = await fixture(undefined, 64, agent)
+  await f.send('default', 'inherited')
+  const custom = { ...inherited, apiKey: randomUUID() }
+  expect(await (await f.save(custom)).json()).toEqual({ ...linkedState, agent: 'available' })
+  expect((await f.send('default', 'custom')).messages).toHaveLength(2)
+  expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
+    'Bearer ' + custom.apiKey,
+  )
+  expect((await f.save(inherited)).status).toBe(200)
+  expect((await f.send()).messages[1].content).toBe('custom')
+  expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
+  expect(await (await f.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect((await f.send()).messages).toHaveLength(2)
+  expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
+    'Bearer ' + agent.apiKey,
+  )
+  expect(await (await f.post(home + 'reset')).json()).toEqual({ ...empty, agent: 'available' })
+  expect((await f.info()).status).toBe(409)
+  expect(await (await f.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect((await f.send()).messages).toHaveLength(2)
+  await f.post(home + 'reset')
+  await f.stop()
+  const restarted = await fixture(f.files, 64, agent)
+  expect(await (await restarted.post(home + 'state')).json()).toEqual({
+    ...empty,
+    agent: 'available',
+  })
+  expect((await restarted.save(inherited)).status).toBe(400)
+  expect((await restarted.run()).status).toBe(409)
+  expect(await (await restarted.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect((await restarted.info()).status).toBe(200)
+})
+
+test('a preexisting custom model wins over a newly available Agent and reset persists without it', async () => {
+  const standalone = await fixture()
+  await standalone.save()
+  await standalone.post(home + 'reset', {}, other)
+  await standalone.stop()
+  const f = await fixture(standalone.files, 64, mockAgent())
+  expect(await (await f.post(home + 'state')).json()).toEqual({
+    model: publicModel,
+    agent: 'available',
+    friends: [],
+  })
+  expect((await f.send()).model).toBe(model.model)
+  expect(await (await f.post(home + 'reset', {}, other)).json()).toEqual(empty)
+  await f.stop()
+  const bound = await fixture(f.files, 64, { ...mockAgent(), owner: digest(other) })
+  expect(await (await bound.post(home + 'state', {}, other)).json()).toEqual({
+    ...empty,
+    agent: 'available',
+  })
+  expect((await bound.post(home + 'inherit', {}, other)).status).toBe(200)
+})
+
+test('only an authenticated empty state POST can present a single binding ticket; live linked sessions are revoked on transfer', async () => {
+  let authorized = digest(owner)
+  const ticket = randomUUID()
+  const pair = vi.fn((hash: string, candidate: string) => {
+    if (candidate !== ticket) throw Error('Rejected ticket')
+    authorized = hash
+  })
+  const f = await fixture(undefined, 64, {
+    ...mockAgent(),
+    get owner() {
+      return authorized
+    },
+    pair,
+  })
+  function link(
+    action: string,
+    body: object = {},
+    token: string = other,
+    origin = f.base,
+    proof = ticket,
+  ) {
+    return f.request(home + action, {
+      method: 'POST',
+      headers: {
+        ...f.auth(token),
+        origin,
+        'content-type': 'application/json',
+        'x-friday-link': proof,
+      },
+      body: JSON.stringify(body),
+    })
+  }
+  expect((await link('state', { ticket })).status).toBe(400)
+  expect((await link('state', {}, 'bad')).status).toBe(401)
+  expect((await link('state', {}, other, 'https://foreign.invalid')).status).toBe(403)
+  expect((await link('friends', { friends: [] })).status).toBe(200)
+  expect((await link('inherit')).status).toBe(404)
+  await new Promise<void>((resolve, reject) => {
+    const req = httpRequest(
+      f.base + home + 'state',
+      {
+        method: 'POST',
+        headers: { ...f.auth(other), origin: f.base, 'content-type': 'application/json' },
+      },
+      (res) => {
+        res.resume()
+        res.on('end', resolve)
+      },
+    )
+    req.setHeader('x-friday-link', [ticket, ticket])
+    req.on('error', reject).end('{}')
+  })
+  expect(pair).not.toHaveBeenCalled()
+  expect((await link('state', {}, other, f.base, randomUUID())).status).toBe(400)
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+  const stopped = vi.fn()
+  f.transport.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((_, reject) =>
+        init!.signal!.addEventListener('abort', () => {
+          stopped()
+          reject(Error('revoked'))
+        }),
+      ),
+  )
+  const live = await f.run()
+  expect(await (await link('state')).json()).toEqual(linkedState)
+  expect(pair).toHaveBeenLastCalledWith(digest(other), ticket)
+  await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
+  await live.body!.cancel().catch(() => undefined)
+  expect((await f.info()).status).toBe(409)
+  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
+  expect((await f.send('default', 'new browser', other)).messages).toHaveLength(2)
+})
+
+test('a misconfigured Agent cannot expose a secret through public model metadata', async () => {
+  const agent = mockAgent()
+  for (const invalid of [
+    { ...agent, model: agent.apiKey },
+    { ...agent, baseURL: 'https://' + agent.apiKey + '@provider.invalid/v1' },
+  ]) {
+    const f = await fixture(undefined, 64, invalid)
+    const response = await f.post(home + 'state')
+    expect(response.status).toBe(503)
+    expect(await response.text()).not.toContain(agent.apiKey)
+    expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+    expect(f.transport).not.toHaveBeenCalled()
   }
 })

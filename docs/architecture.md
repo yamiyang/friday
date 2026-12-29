@@ -21,12 +21,15 @@ The desktop entry point starts a loopback-only host with FRIDAY_PERSONAL enabled
 
 The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a local encrypted profile. The profile includes one compatible provider and up to twenty virtual friends. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active character. Model changes invalidate all affected bridges, and character changes invalidate the corresponding friend bridge. A private conversation never enters those histories.
 
+Only the personal launcher can supply an inherited provider to the host. It generates a single-use ticket valid for two minutes and opens a URL with the ticket in the fragment. The PWA removes the fragment and sends the ticket in `X-Friday-Link` on the initial state request. The host stores a hash of the authorized browser credential in `agent-browser` and evicts inherited sessions on a browser transfer. Other profiles cannot use the linked provider. A saved override takes priority over inheritance, and reset persists a disconnected state. Friend edits never serialize the inherited key.
+
 | Personal endpoint | Purpose |
 | --- | --- |
 | POST /local/v1/state | Fetch provider metadata and current character profiles |
 | POST /local/v1/model | Validate and persist provider settings |
 | POST /local/v1/friends | Replace the validated character list |
-| POST /local/v1/reset | Remove the active provider and leave friends in place |
+| POST /local/v1/reset | Disconnect the provider and leave friends in place |
+| POST /local/v1/inherit | Remove the override and resume the paired Agent provider |
 | /local/{default or character UUID}/v1/* | Run the Agent protocol below with that character's preferences |
 
 ## Privacy and storage

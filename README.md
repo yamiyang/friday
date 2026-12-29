@@ -24,7 +24,9 @@ npm install --global --offline --ignore-scripts ./friday-chat.tgz
 friday-chat
 ```
 
-Enter a trusted OpenAI-compatible base URL, API key and model name in the browser. Choose **保存并启用**, then **+ → 新建虚拟好友** to create a named character. Each character gets its own conversation. [Personal setup, screenshots and data locations](docs/personal.md)
+Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday Agent** and start chatting. A model you saved separately in Chat still takes precedence.
+
+For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Choose **+ → 新建虚拟好友** to create a character with its own conversation. [Personal setup, screenshots and data locations](docs/personal.md)
 
 ## Run a shared server
 

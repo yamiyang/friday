@@ -155,3 +155,22 @@
     font-size: 16px;
   }
 }
+.personal-form .personal-linked {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ok);
+  font-weight: 500;
+}
+.personal-form .personal-linked svg {
+  flex-shrink: 0;
+}
+.personal-form .field input:read-only {
+  border-color: var(--line);
+  background: var(--bg);
+}
+.personal-choice {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}

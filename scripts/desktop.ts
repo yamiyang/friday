@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { desktopLink } from '../server/agent-link'
 import { startChat } from '../server/host'
 
 const help = `用法：friday-chat [--port 端口] [--no-open] [--help]
@@ -84,6 +85,8 @@ async function main() {
   const home = process.env.FRIDAY_CHAT_HOME || resolve(homedir(), '.friday-chat')
   const assets = fileURLToPath(new URL('../apps/pwa/dist', import.meta.url))
   try {
+    const link = desktopLink(homedir(), home, process.env, process.platform)
+    const url = link ? origin + '/#/link?ticket=' + link.ticket : origin
     const host = await startChat(
       {
         HOST: '127.0.0.1',
@@ -93,6 +96,7 @@ async function main() {
         FRIDAY_DB: resolve(home, 'messages.db'),
       },
       assets,
+      link ? { agent: link.agent } : undefined,
     )
     function stop() {
       process.off('SIGINT', stop)
@@ -104,8 +108,10 @@ async function main() {
     }
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    console.log(`Friday Chat 已启动，访问 ${origin}，按 Ctrl+C 停止服务。`)
-    if (!noOpen) openBrowser(origin)
+    if (link && noOpen)
+      console.log(`请在两分钟内打开本机配对链接，请勿分享。\n${url}\n按 Ctrl+C 停止服务。`)
+    else console.log(`Friday Chat 已启动，访问 ${origin}，按 Ctrl+C 停止服务。`)
+    if (!noOpen) openBrowser(url)
   } catch (error) {
     console.error(
       (error as NodeJS.ErrnoException)?.code === 'EADDRINUSE'
