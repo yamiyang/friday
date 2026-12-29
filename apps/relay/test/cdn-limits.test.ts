@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 import { createCdn, type CdnOptions } from '../src/cdn'
 
-const faults = vi.hoisted(() => ({ stage: '' }))
+const faults = vi.hoisted(() => ({ stage: '', beforeWrite: undefined as (() => Promise<void>) | undefined }))
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return { ...actual,
@@ -23,9 +23,10 @@ vi.mock('node:fs/promises', async importOriginal => {
       const file = await actual.open(...args)
       if (String(args[0]).endsWith('.tmp')) {
         if (faults.stage.startsWith('write')) file.writeFile = async () => { await actual.writeFile(String(args[0]), 'partial'); throw new Error('disk full') }
-        if (faults.stage === 'slow-write') {
+        const beforeWrite = faults.beforeWrite
+        if (beforeWrite) {
           const write = file.writeFile.bind(file)
-          file.writeFile = async (...args: Parameters<typeof file.writeFile>) => { await new Promise(resolve => setTimeout(resolve, 160)); return write(...args) }
+          file.writeFile = async (...args: Parameters<typeof file.writeFile>) => { await beforeWrite(); return write(...args) }
         }
         if (faults.stage === 'sync') file.sync = async () => { throw new Error('disk sync failed') }
       }
@@ -142,11 +143,21 @@ it('startup accounts fresh owned tmp bytes/inodes and safely reaps only stale re
   expect(await readdir(directory)).not.toContain(fresh)
 })
 it('deadline also covers a completed body waiting for disk; no late object publication', async () => {
-  const f = await fixture({ totalTimeoutMs: 60 }); faults.stage = 'slow-write'
-  await expect(upload(f)).rejects.toThrow()
-  await new Promise(resolve => setTimeout(resolve, 220))
-  expect(await readdir(f.directory)).toEqual([])
-  faults.stage = ''; expect((await upload(f)).status).toBe(201)
+  const f = await fixture({ totalTimeoutMs: 1000 })
+  let release!: () => void
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  faults.beforeWrite = vi.fn(() => blocked)
+  try {
+    // The rejection must occur inside a fully received upload, before the disk write can finish.
+    await expect(upload(f)).rejects.toThrow()
+    expect(faults.beforeWrite).toHaveBeenCalledOnce()
+    expect(await readdir(f.directory)).toEqual([expect.stringMatching(/\.tmp$/)])
+  } finally {
+    faults.beforeWrite = undefined
+    release()
+  }
+  await vi.waitFor(async () => expect(await readdir(f.directory)).toEqual([]), { timeout: 3000 })
+  expect((await upload(f)).status).toBe(201)
 })
 it('failed tmp cleanup stays charged against capacity until TTL recovery', async () => {
   const f = await fixture({ capacityBytes: 20, temporaryTtlSeconds: 1 })
