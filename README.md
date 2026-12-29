@@ -10,8 +10,14 @@
 Friday Chat keeps the original Friday conversation list, message bubbles, Markdown, keyboard behavior, light and dark themes, and mobile layout. The desktop and phone screenshots show isolated browser sessions from an automated test with a local model fixture.
 
 - **Private conversations.** Open the app without signing up. Share an invitation or scan its QR code on a second device. Exchange end-to-end encrypted text, quote messages and resume encrypted drafts.
-- **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject each write. The Agent sees only what you send to its conversation and any tool context it is granted.
+- **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject sensitive actions. The Agent sees only what you send to its conversation and any tool context it is granted.
 - **One deployment.** A Node process serves the installable web app and a SQLite-backed relay. Turn on the bundled Friday SDK gateway only when needed.
+
+## Try the collaboration preview
+
+[Friday Chat Lab](docs/collaboration.md) lets two to five of your Agents propose ideas independently, review one another and produce a summary. You choose the chair and the maximum number of calls. The room leaves private memories, skills, tools and one-to-one chats out of its prompts.
+
+On this branch, open **Friday-Chat-Lab-Mac.zip** and double-click **Friday Chat Lab.command** for a separate installation on port 8091. Choose **+ → 协作讨论**. The regular installer below uses port 8080.
 
 ## Install Friday Chat
 
@@ -78,6 +84,7 @@ pnpm smoke
 node scripts/pack.mjs
 pnpm smoke:personal
 pnpm pack:mac
+pnpm pack:lab
 ```
 
 The coverage gate requires 100% of statements, branches, lines and functions across the application, local libraries, server and runtime entry points. Tests exercise the pinned Friday SDK with model doubles. The browser test runs the built server, two browser profiles, a temporary database, and a disposable workspace on loopback.

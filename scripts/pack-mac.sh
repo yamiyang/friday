@@ -6,9 +6,11 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 tar -xzf "$root/.release/friday-chat.tgz"
-mkdir "Friday Chat"
-mv package "Friday Chat/app"
-cp "$root/scripts/Friday Chat.command" "Friday Chat/Friday Chat.command"
-chmod 755 "Friday Chat/Friday Chat.command"
-zip -qr -X client.zip 'Friday Chat'
-mv client.zip "$root/.release/Friday-Chat-Mac.zip"
+title="Friday Chat"
+if [[ "${1:-}" == "--lab" ]]; then title="Friday Chat Lab"; fi
+mkdir "$title"
+mv package "$title/app"
+cp "$root/scripts/Friday Chat.command" "$title/$title.command"
+chmod 755 "$title/$title.command"
+zip -qr -X client.zip "$title"
+mv client.zip "$root/.release/${title// /-}-Mac.zip"

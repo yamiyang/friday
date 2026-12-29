@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { collaborationSmoke } from './smoke-collaboration.mjs'
 
 const tarball = fileURLToPath(new URL('../.release/friday-chat.tgz', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'friday-personal-'))
@@ -30,7 +31,7 @@ const skills = [
   { id: 'flags', name: 'Signal flags', instructions: 'Tag every maritime report with FLAGS-766.' },
 ]
 const primary = {
-  name: 'Aster-Q7',
+  name: '林夏',
   gender: 'they/them',
   persona: 'Explain observatory reports in plain language.',
   memory: 'My telescope is named Vega-471.',
@@ -38,7 +39,7 @@ const primary = {
   mcp: [],
 }
 const companion = {
-  name: 'Milo-K2',
+  name: '小舟',
   gender: 'he/him',
   persona: 'Describe semaphore with cliffside examples.',
   memory: 'Our harbor code is BAY-882.',
@@ -50,14 +51,29 @@ const sessions = []
 const failures = []
 const approvals = []
 const commands = new Map([
-  ['Show the working directory', 'pwd'],
-  ['Print a test message', 'printf approved'],
+  ['查看当前工作目录', 'pwd'],
+  ['先试一条欢迎消息', 'printf approved'],
 ])
+
+const collaboration = collaborationSmoke({
+  profiles: [primary, companion],
+  model: linkedModel,
+  key: linkedKey,
+  calls,
+  secrets: [
+    providerKey,
+    scratch,
+    ...commands.values(),
+    ...skills.flatMap((s) => [s.name, s.instructions]),
+  ],
+})
 
 const provider = createServer(async (req, res) => {
   let body = ''
+  req.setEncoding('utf8')
   for await (const chunk of req) body += chunk
   calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) })
+  if (collaboration.respond(calls.at(-1).body, res)) return
   res.writeHead(200, { 'content-type': 'text/event-stream' })
   const last = calls.at(-1).body.messages.at(-1)
   const command = last.role === 'user' && commands.get(last.content)
@@ -330,11 +346,12 @@ async function verifyProfiles(page) {
     const row = page.getByTestId(testId)
     assert.equal(await row.locator('.conv-title').textContent(), profile.name)
     await row.click()
-    await send(page, 'Read my notes, ' + profile.name, { linked: true, profile })
+    await send(page, profile.name + '，周六要准备些什么？', { linked: true, profile })
   }
   assert.notEqual(sessions[first].id, sessions[first + 1].id)
   assert.equal(sessions[first].path, '/local/default/v1/run')
   assert.equal(sessions[first + 1].path, '/local/' + restored.friends[0].id + '/v1/run')
+  return restored.friends[0].id
 }
 
 async function verifyTerminal(page) {
@@ -420,10 +437,13 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   }
   assert.equal(await page.getByTestId('model-key').count(), 0)
   await page.getByRole('button', { name: '关闭', exact: true }).click()
-  await verifyProfiles(page)
+  const friendId = await verifyProfiles(page)
   assert.equal(calls.length, 6)
   await verifyTerminal(page)
-  await verifyBrowserStorage(page, ticket, ...skills.map((skill) => skill.instructions))
+  assert.equal(calls.length, 10)
+  const cleared = await collaboration.exercise(page, friendId, ticket)
+  const total = calls.length
+  await verifyBrowserStorage(page, ticket, ...skills.map((skill) => skill.instructions), ...cleared)
 
   // A spent ticket is ignored. The second browser gets its ordinary, empty profile.
   const guest = await openUnconfigured(browser, origin, link)
@@ -431,7 +451,7 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   const unlinked = await stateAfter(guest, 'state', () => guest.reload())
   assert.deepEqual(unlinked, { model: null, friends: [] })
   await verifyBrowserStorage(guest, ticket)
-  assert.equal(calls.length, 10)
+  assert.equal(calls.length, total)
   assert.deepEqual(failures, [])
 }
 
@@ -507,7 +527,7 @@ try {
     await exerciseLinked(browser, origin, baseURL, link)
   })
   console.log(
-    'PASS  Offline install, manual setup, isolated profiles, memories and skills, automatic Agent setup, single-use links and terminal approvals',
+    'PASS  Offline install, manual setup, isolated profiles, memories and skills, automatic Agent setup, single-use links, terminal approvals and private collaboration',
   )
 } finally {
   await browser?.close()

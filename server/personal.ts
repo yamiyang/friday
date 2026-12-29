@@ -22,6 +22,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, join } from 'node:path'
 import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 
+import { meetings } from './meetings'
+import type { Meeting } from '../apps/bridge/src/roundtable'
 import type { Catalog } from '../apps/bridge/src/capabilities'
 
 type Friend = {
@@ -52,6 +54,7 @@ export type PersonalOptions = {
   catalog?: Catalog
   local?: Local
   mcpTransport?: typeof fetch
+  meetingMs?: number
 }
 const maxBody = 256 * 1024
 const maxProfile = 1024 * 1024
@@ -106,6 +109,30 @@ function parseBrain(value: unknown, primary: boolean, catalog: Catalog): Friend 
 
 function brain(profile: Profile, id: string) {
   return id === 'default' ? (profile.primary ?? friday) : profile.friends.find((f) => f.id === id)
+}
+
+// Only a public name and a room-specific role may cross the collaboration boundary.
+function publicMeeting(body: Record<string, unknown>, profile: Profile): Meeting {
+  fields(body, ['id', 'topic', 'members', 'budget'])
+  const { id, members, budget } = body
+  check(uuid(id) && id[14] === '4')
+  const topic = text(body.topic, 3000).trim()
+  check(topic && Array.isArray(members) && members.length >= 2 && members.length <= 5)
+  check(
+    typeof budget === 'number' &&
+      Number.isInteger(budget) &&
+      budget >= members.length + 1 &&
+      budget <= 2 * members.length + 1,
+  )
+  const seen = new Set<string>()
+  const names = members.map((item) => {
+    fields(item, ['id', 'role'])
+    const member = brain(profile, text(item.id, 36))
+    check(member && !seen.has(member.id))
+    seen.add(member.id)
+    return { id: member.id, name: member.name, role: text(item.role, 240).trim() }
+  })
+  return { id: id.toLowerCase(), topic, members: names, budget }
 }
 
 function workspace(db: string, owner: string, id: string) {
@@ -241,6 +268,7 @@ export function createPersonal(
     catalog = emptyCatalog,
     local,
     mcpTransport,
+    meetingMs = 180000,
   }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
@@ -254,6 +282,7 @@ export function createPersonal(
     throw Error('FRIDAY_PERSONAL requires a dedicated loopback origin')
   const directory = directoryFor(launch.db)
   const cache = new Map<string, Entry>()
+  const rooms = meetings(transport, Math.min(8, maxBridges), meetingMs)
 
   function evict(key: string, entry: Entry) {
     cache.delete(key)
@@ -262,6 +291,7 @@ export function createPersonal(
   }
   function paired(owner: string) {
     const bound = binding?.owner
+    rooms.sync(bound)
     // Drop stale host grants and sessions when a ticket changes browser ownership.
     for (const [key, entry] of cache) {
       if (entry.paired !== (entry.owner === bound)) evict(key, entry)
@@ -269,6 +299,7 @@ export function createPersonal(
     return bound === owner
   }
   function invalidate(owner: string, before: Profile, after: Profile) {
+    rooms.invalidate(owner)
     const newModel =
       !!before.detached !== !!after.detached ||
       JSON.stringify(before.model) !== JSON.stringify(after.model)
@@ -352,7 +383,9 @@ export function createPersonal(
 
     const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
     if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|friends|reset|inherit)$/.exec(req.url!)?.[1]
+    const action = /^\/local\/v1\/(state|model|friends|reset|inherit|collaborate)$/.exec(
+      req.url!,
+    )?.[1]
     if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -366,6 +399,18 @@ export function createPersonal(
     // No await in this bounded read-modify-replace transaction, so concurrent updates cannot lose data.
     const store = storage(directory, token)
     const previous = store.load()
+    if (action === 'collaborate') {
+      const authorized = paired(store.owner)
+      const provider = activeModel(previous, authorized ? agent : undefined)
+      if (!provider) return reply(res, 409, { error: 'MODEL_REQUIRED' })
+      let meeting: Meeting
+      try {
+        meeting = publicMeeting(body, previous)
+      } catch {
+        return reply(res, 400, { error: 'INVALID_MEETING' })
+      }
+      return rooms.run(store.owner, authorized, meeting, provider, res)
+    }
     let next: Profile
     try {
       next = change(
@@ -408,6 +453,7 @@ export function createPersonal(
       handle(req, res).catch(() => reply(res, 503, { error: 'PROFILE_UNAVAILABLE' }))
     },
     close() {
+      rooms.close()
       for (const [key, entry] of cache) evict(key, entry)
     },
   }

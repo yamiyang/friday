@@ -845,3 +845,210 @@ test('trusted local commands do not bypass separate approval for granted MCP act
   expect(JSON.stringify(init)).not.toContain(primary.memory)
   expect(new Headers(init!.headers).has('authorization')).toBe(false)
 })
+
+const meetingPath = home + 'collaborate'
+const seats = [
+  { id: 'default', role: 'Coordinator' },
+  { id: friend.id, role: 'Critic' },
+]
+const meeting = () => ({ id: randomUUID(), topic: 'Plan our visit', members: seats, budget: 5 })
+const readEvents = async (response: Response) =>
+  (await response.text())
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+async function meetingHost(options: PersonalOptions = {}, capacity = 64) {
+  const f = await fixture(undefined, capacity, mockAgent(), { catalog, local, ...options })
+  await f.post(home + 'friends', { primary, friends: [peer] })
+  let sequence = 0
+  f.transport.mockImplementation(async () => answer('Public statement ' + ++sequence))
+  return f
+}
+function stall(f: Awaited<ReturnType<typeof fixture>>) {
+  const stopped = vi.fn()
+  f.transport.mockImplementation(
+    (_url, init) =>
+      new Promise((_, reject) => {
+        init!.signal!.addEventListener(
+          'abort',
+          () => {
+            stopped()
+            reject(Error('private'))
+          },
+          { once: true },
+        )
+      }),
+  )
+  return stopped
+}
+
+test('public meetings redact private data, stay out of one-to-one sessions and reject replay', async () => {
+  const f = await meetingHost()
+  await f.send('default', 'private-turn')
+  f.transport.mockClear()
+  const input = meeting()
+  const response = await f.post(meetingPath, input)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toContain('application/x-ndjson')
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  const events = await readEvents(response)
+  expect(events[0]).toEqual({ type: 'start', id: input.id, budget: 5 })
+  expect(events.at(-1)).toMatchObject({ type: 'done', calls: 5 })
+  expect(events.filter((e) => e.type === 'post').map((e) => e.stage)).toEqual([
+    'proposal',
+    'proposal',
+    'review',
+    'review',
+    'summary',
+  ])
+  expect(f.transport).toHaveBeenCalledTimes(5)
+  const wire = f.transport.mock.calls.map(([, init]) => JSON.parse(String(init!.body)))
+  for (const call of wire) expect(call).not.toHaveProperty('tools')
+  const publicView = JSON.stringify({ events, wire })
+  for (const privateInfo of [
+    'private-turn',
+    primary.memory,
+    peer.memory,
+    primary.gender,
+    peer.gender,
+    primary.persona,
+    peer.persona,
+    owner,
+    'sandbox_exec',
+    catalog.skills[0]!.instructions,
+    catalog.mcp[0]!.url,
+  ])
+    expect(publicView).not.toContain(privateInfo)
+  expect(publicView).toContain(primary.name)
+  expect(publicView).toContain(peer.name)
+  expect((await f.post(meetingPath, input)).status).toBe(409)
+  expect((await f.post(meetingPath, { ...input, id: input.id.toUpperCase() })).status).toBe(409)
+  expect(f.transport).toHaveBeenCalledTimes(5)
+  expect((await f.send()).messages).toHaveLength(4)
+  await f.save(model, other)
+  expect((await f.post(meetingPath, input, other)).status).toBe(400)
+  await f.friends([friend], other)
+  expect((await f.post(meetingPath, input, other)).status).toBe(200)
+})
+test('meetings validate each seat against the requesting profile before spending any model calls', async () => {
+  const f = await meetingHost()
+  const base = meeting()
+  for (const invalid of [
+    { id: 'bad' },
+    { id: base.id.slice(0, 14) + '1' + base.id.slice(15) },
+    { topic: '' },
+    { topic: '    ' },
+    { topic: 'x'.repeat(3001) },
+    { topic: 3 },
+    { agent: 'ignored' },
+    { members: null },
+    { members: [] },
+    { members: [seats[0]] },
+    { members: [...seats, ...seats, ...seats] },
+    { members: [seats[0], seats[0]] },
+    { members: [seats[0], null] },
+    { members: [seats[0], { id: friend.id, role: 9 }] },
+    { members: [seats[0], { id: friend.id, role: 'x'.repeat(241) }] },
+    { members: [seats[0], { id: friend.id, role: '', name: 'altered' }] },
+    { members: [seats[0], { id: 1, role: '' }] },
+    { members: [seats[0], { id: randomUUID(), role: '' }] },
+    { budget: '5' },
+    { budget: 4.5 },
+    { budget: 2 },
+    { budget: 6 },
+  ])
+    expect((await f.post(meetingPath, { ...base, ...invalid })).status).toBe(400)
+  expect((await f.post(meetingPath, base, other)).status).toBe(409)
+  expect(f.transport).not.toHaveBeenCalled()
+})
+test('stopping a room aborts active requests, prevents duplicate starts and releases capacity', async () => {
+  const f = await meetingHost({}, 1)
+  await f.save(model, other)
+  await f.friends([friend], other)
+  const stopped = stall(f)
+  const active = await f.post(meetingPath, meeting())
+  expect(active.status).toBe(200)
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(2))
+  expect((await f.post(meetingPath, meeting())).status).toBe(409)
+  expect((await f.post(meetingPath, meeting(), other)).status).toBe(429)
+  await active.body!.cancel()
+  await vi.waitFor(() => expect(stopped).toHaveBeenCalledTimes(2))
+  f.transport.mockImplementation(async () => answer(randomUUID()))
+  const turns = await readEvents(await f.post(meetingPath, meeting()))
+  expect(turns.at(-1).type).toBe('done')
+})
+test.each(['timeout', 'reset', 'transfer', 'shutdown'] as const)(
+  'a %s cancels public work and releases the stream',
+  async (kind) => {
+    const agent = mockAgent()
+    const f = await meetingHost({ agent, meetingMs: kind === 'timeout' ? 180 : 5000 })
+    const stopped = stall(f)
+    const live = await f.post(meetingPath, meeting())
+    expect(live.status).toBe(200)
+    const result = readEvents(live)
+    await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(2))
+    if (kind === 'reset') await f.post(home + 'reset')
+    if (kind === 'transfer') {
+      agent.owner = digest(other)
+      await f.post(home + 'state', {}, other)
+    }
+    if (kind === 'shutdown') await f.stop()
+    expect((await result).at(-1)).toEqual({
+      type: 'error',
+      code: kind === 'timeout' ? 'TIMEOUT' : 'REVOKED',
+    })
+    expect(stopped).toHaveBeenCalledTimes(2)
+  },
+)
+test('provider failures stay private and do not poison a later room', async () => {
+  const f = await meetingHost()
+  f.transport.mockRejectedValueOnce(Error(model.apiKey))
+  const events = await readEvents(await f.post(meetingPath, meeting()))
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'FAILED' })
+  expect(JSON.stringify(events)).not.toContain(model.apiKey)
+  expect((await readEvents(await f.post(meetingPath, meeting()))).at(-1).type).toBe('done')
+})
+
+test('two browsers can reuse the same IDs without sharing a speaker, provider or cancellation', async () => {
+  const agent = mockAgent()
+  const f = await meetingHost({ agent })
+  await f.save(model, other)
+  await f.friends([{ ...friend, name: 'Birch' }], other)
+  const otherProfile = join(f.files.directory, digest(other) + '.bin')
+  const before = await readFile(otherProfile)
+  const input = meeting()
+  const waiting = stall(f)
+  const first = readEvents(await f.post(meetingPath, input))
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(2))
+  const releases: (() => void)[] = []
+  let seq = 0
+  f.transport.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        const n = ++seq
+        const reply = () => resolve(answer('Other post ' + n))
+        if (n <= 2) releases.push(reply)
+        else reply()
+      }),
+  )
+  const secondResponse = await f.post(meetingPath, { ...input, topic: 'Second topic' }, other)
+  expect(secondResponse.status).toBe(200)
+  await vi.waitFor(() => expect(releases).toHaveLength(2))
+  await f.friends([])
+  expect((await first).at(-1)).toEqual({ type: 'error', code: 'REVOKED' })
+  expect(waiting).toHaveBeenCalledTimes(2)
+  for (const release of releases) release()
+  const events = await readEvents(secondResponse)
+  expect(events.at(-1)).toMatchObject({ type: 'done', calls: 5 })
+  expect(JSON.stringify(events)).not.toContain(input.topic)
+  expect(f.transport).toHaveBeenCalledTimes(7)
+  for (const [i, [url, init]] of f.transport.mock.calls.entries()) {
+    const settings = i < 2 ? agent : model
+    expect(url).toBe(settings.baseURL + '/chat/completions')
+    expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + settings.apiKey)
+    expect(String(init!.body)).toContain(i < 2 ? input.topic : 'Second topic')
+    expect(String(init!.body)).not.toContain(i < 2 ? 'Birch' : primary.name)
+  }
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Birch')
+  expect(await readFile(otherProfile)).toEqual(before)
+})

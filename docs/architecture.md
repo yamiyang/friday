@@ -28,6 +28,7 @@ Only the personal launcher can supply an inherited provider to the host. It gene
 | POST /local/v1/state | Fetch provider metadata and current character profiles |
 | POST /local/v1/model | Validate and persist provider settings |
 | POST /local/v1/friends | Update the primary profile, the list of peers or both atomically |
+| POST /local/v1/collaborate | Start a bounded [discussion](collaboration.md) and stream public events |
 | POST /local/v1/reset | Disconnect the provider and leave friends in place |
 | POST /local/v1/inherit | Remove the override and resume the paired Agent provider |
 | /local/{default or character UUID}/v1/* | Run the Agent protocol below with that character's preferences |
@@ -37,6 +38,10 @@ Only the personal launcher can supply an inherited provider to the host. It gene
 A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one brain evicts only that Agent.
 
 The personal host gives the paired owner a LocalBody per session, with a private workspace per Agent by default. Local and MCP actions share a routing adapter. A tool alias has a fixed delegate and each execution receipt stays with that delegate. The shared server does not load the desktop catalog or inherit these permissions. See the [capability catalog](capabilities.md).
+
+### Experimental discussions
+
+The personal host resolves the room's roster under the requesting profile and projects each member to a name, ID and temporary role. A separate coordinator controls concurrency, cancellation and duplicate requests. The [roundtable engine](../apps/bridge/src/roundtable.ts) opens a new tool-free session per call. Its input never includes the encrypted profile or a private session handle. It passes only attributed public answers between stages. Browser-visible events reference local member IDs. Model messages use display names.
 
 ## Privacy and storage
 

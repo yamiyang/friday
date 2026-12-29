@@ -157,7 +157,7 @@ export async function approve(
   })
 }
 
-async function* chunks(response: Response, signal: AbortSignal, remaining: number) {
+export async function* chunks(response: Response, signal: AbortSignal, remaining: number) {
   if (!response.body) invalid()
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })

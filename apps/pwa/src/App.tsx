@@ -7,9 +7,11 @@ import { Add, Connect, Invite, Modal, Profile, type Connection } from './Dialogs
 import { CopyButton } from './Thread'
 import { Sidebar } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
+import { Collaboration } from './Room'
 
 type Panel =
   | '新建聊天'
+  | '协作讨论'
   | '我的邀请链接'
   | '我的资料与设置'
   | '连接 Agent'
@@ -200,13 +202,32 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
           </div>
         )}
       </main>
-      {panel && (
+      {personal && (
+        <Collaboration
+          visible={panel === '协作讨论'}
+          state={personal}
+          onCreate={() => preferences('new')}
+          onConfigure={() => preferences('model')}
+          onClose={close}
+        />
+      )}
+      {panel && panel !== '协作讨论' && (
         <Modal title={panel} close={close}>
           {panel === '新建聊天' && (
             <>
               {personal && (
                 <button className="btn" data-testid="new-friend" onClick={() => preferences('new')}>
                   新建虚拟好友
+                </button>
+              )}
+              {personal && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="collaborate"
+                  onClick={() => show('协作讨论')}
+                >
+                  协作讨论
                 </button>
               )}
               <Add direct={direct} invite={invite} open={open} />

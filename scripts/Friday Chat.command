@@ -2,6 +2,9 @@
 # Launch the packaged personal client without changing the global npm installation.
 set -eu
 cd "$(dirname "$0")"
+if [[ "${0##*/}" == "Friday Chat Lab.command" ]]; then
+  export PORT=8091 FRIDAY_CHAT_HOME="$PWD/.data"
+fi
 export FRIDAY_CHAT_HOME="${FRIDAY_CHAT_HOME:-$PWD/.data}"
 port=${PORT:-8080}
 if [[ $# = 0 && "$port" =~ ^[0-9]+$ ]] &&

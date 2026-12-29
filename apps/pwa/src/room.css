@@ -1,0 +1,236 @@
+.room {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+  font-size: 13px;
+}
+.room small,
+.room-privacy {
+  color: var(--muted);
+  font-size: 12px;
+}
+.room .field,
+.room legend,
+.room-roles > span {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.room .field > :is(input, textarea, select) {
+  font-weight: 400;
+}
+.room-members {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.room-members legend {
+  padding: 0;
+  margin-bottom: 7px;
+}
+.room-members small,
+.room-roles small {
+  font-weight: 400;
+  margin-inline-start: 5px;
+}
+.room-members > div {
+  max-height: 130px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+  gap: 6px;
+  padding: 1px;
+}
+.room-members label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.room-members input {
+  margin: 0;
+  flex-shrink: 0;
+}
+.room-members label:hover {
+  background: var(--hover);
+}
+.room-members label:has(:checked) {
+  background: var(--mine);
+  border-color: var(--line-strong);
+}
+.room-members label:has(:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.room-members label > span:last-child,
+.room-roles label > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-roles {
+  display: grid;
+  gap: 6px;
+}
+.room-roles label {
+  display: grid;
+  grid-template-columns: minmax(68px, 21%) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.room-roles input:not([type='checkbox']) {
+  padding-block: 6px;
+}
+.room-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.room-options select {
+  min-width: 0;
+  font: inherit;
+  padding: 7px 9px;
+  height: 36px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+.room-options input[type='range'] {
+  padding: 0;
+  height: 36px;
+  margin: 0;
+  accent-color: var(--primary);
+  border: 0;
+  cursor: pointer;
+}
+.room-options input[type='range']:focus-visible {
+  outline: 2px solid var(--muted);
+}
+.room-options + small {
+  margin-top: -9px;
+}
+.room-privacy {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px;
+  color: var(--fg);
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+}
+.room-privacy svg {
+  margin-top: 1px;
+  flex-shrink: 0;
+  color: var(--ok);
+}
+.room-actions,
+.room-row,
+.room-speaker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.room-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.room-actions small {
+  margin-right: auto;
+}
+.room-record {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.room-record > * {
+  flex-shrink: 0;
+}
+@media (min-height: 420px) {
+  .room-output {
+    flex-shrink: 1;
+    min-height: 0;
+  }
+  .room-record {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+.room-progress progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  accent-color: var(--ok);
+  margin-top: 9px;
+}
+.room-row {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.room-topic {
+  align-self: flex-end;
+  background: var(--mine);
+  color: var(--on-mine);
+  padding: 8px 12px;
+  max-width: 90%;
+  max-height: 9em;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius);
+}
+.room-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.room-timeline li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-timeline .room-final {
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.room-post,
+.room-timeline li > p {
+  margin: 5px 0 0 36px;
+}
+.room-post .md {
+  font-size: 14px;
+}
+.room-post .btn {
+  margin-top: 12px;
+}
+@media (max-width: 480px) {
+  .room-members > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .room-members label {
+    padding-inline: 5px;
+    gap: 5px;
+  }
+  .room-roles input,
+  .room .field > :is(textarea, select) {
+    font-size: 16px;
+  }
+  .room-options {
+    gap: 10px;
+  }
+  .room-post {
+    margin-left: 0;
+  }
+}
