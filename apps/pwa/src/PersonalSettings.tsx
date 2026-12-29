@@ -1,8 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus, UsersRound } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus } from 'lucide-react'
 import { Avatar } from './components/Avatar'
 import {
+  availableGrants,
+  defaultProfile,
   inheritModel,
+  savePrimary,
   resetModel,
   saveFriends,
   saveModel,
@@ -54,7 +57,7 @@ function Actions({ model, busy, onManual, onRemove, error }: ActionsProps) {
           <p>
             {model
               ? '仅断开 Chat 的模型连接并清除 Chat 单独保存的密钥。不会修改本机 Friday Agent 的配置。'
-              : '删除这位虚拟好友和角色设定？此操作无法撤销。'}
+              : '删除这位虚拟好友、角色设定和长期记忆？此操作无法撤销。'}
           </p>
           <div className="row-end">
             <button type="button" className="btn" onClick={() => setConfirm(false)}>
@@ -92,7 +95,17 @@ function Actions({ model, busy, onManual, onRemove, error }: ActionsProps) {
   )
 }
 
-function Friends({ friends, open }: { friends: Friend[]; open: (friend: Friend) => void }) {
+const avatarSeed = (id: string) => (id === 'default' ? 'friday-agent' : id)
+
+function Friends({
+  primary,
+  friends,
+  open,
+}: {
+  primary: Friend
+  friends: Friend[]
+  open: (friend: Friend) => void
+}) {
   return (
     <section className="personal-list">
       <div className="personal-heading">
@@ -109,43 +122,105 @@ function Friends({ friends, open }: { friends: Friend[]; open: (friend: Friend) 
           新建虚拟好友
         </button>
       </div>
-      {friends.length === 0 ? (
-        <div className="personal-empty">
-          <UsersRound size={26} aria-hidden />
-          <strong>创建第一位虚拟好友</strong>
-          <p>给好友起个名字，写下你希望对方如何与你交流。所有好友共用你的模型配置。</p>
-        </div>
-      ) : (
-        <ul>
-          {friends.map((friend) => (
-            <li key={friend.id}>
-              <button
-                type="button"
-                className="personal-contact"
-                aria-label={'编辑 ' + friend.name}
-                onClick={() => open(friend)}
-              >
-                <Avatar seed={friend.id} size={36} />
-                <span>
-                  <strong>{friend.name}</strong>
-                  <small>{friend.persona || '未填写角色设定'}</small>
-                </span>
-                <ChevronRight size={16} aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="muted small">每位好友都有自己的角色设定、长期记忆和工具权限。</p>
+      <ul>
+        {[primary, ...friends].map((friend) => (
+          <li key={friend.id}>
+            <button
+              type="button"
+              className="personal-contact"
+              aria-label={'编辑 ' + friend.name}
+              onClick={() => open(friend)}
+            >
+              <Avatar seed={avatarSeed(friend.id)} size={36} />
+              <span>
+                <strong>{friend.name}</strong>
+                <small>
+                  {friend.id === 'default' ? '默认好友' : friend.persona || '未填写角色设定'}
+                </small>
+              </span>
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
+  )
+}
+
+function ProfileAccess({
+  state,
+  draft,
+  update,
+}: {
+  state: PersonalState
+  draft: Friend
+  update: (next: Friend) => void
+}) {
+  const { catalog, local } = state
+  return (
+    <div className="profile-access">
+      {local && (
+        <div className="profile-host">
+          <strong>本机工具</strong>
+          <p>
+            {local.workspace
+              ? '共享工作区 · ' + local.workspace
+              : '每位好友使用独立工作区，可读取和写入文件。'}
+          </p>
+          <p>{local.exec ? '本机终端可访问工作区之外的文件。' : '终端已关闭。'}</p>
+          <p>{local.trust ? '已开启完全信任，本机操作无需确认。' : '敏感操作需要确认。'}</p>
+        </div>
+      )}
+      {(['skills', 'mcp'] as const).map((kind) => {
+        const label = kind === 'skills' ? 'Skills' : 'MCP'
+        const items = catalog?.[kind] ?? []
+        const selected = draft[kind] ?? []
+        return (
+          <fieldset className="profile-grants" key={kind}>
+            <legend>{label}</legend>
+            {items.length === 0 ? (
+              <p className="muted small">暂无可用的 {label}</p>
+            ) : (
+              <>
+                <p className="muted small">
+                  {kind === 'skills'
+                    ? '仅加载为这位好友勾选的技能。'
+                    : '每次调用 MCP 工具都需要你确认。'}
+                </p>
+                <div>
+                  {items.map((item) => (
+                    <label key={item.id}>
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(item.id)}
+                        onChange={(event) => {
+                          const ids = event.target.checked
+                            ? [...selected, item.id]
+                            : selected.filter((id) => id !== item.id)
+                          update({ ...draft, [kind]: ids })
+                        }}
+                      />
+                      <span>{item.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+          </fieldset>
+        )
+      })}
+    </div>
   )
 }
 
 export function PersonalSettings({ state, initial, friendId, onChange, onRemote }: Props) {
   const id = useId()
-  const { model, friends } = state
+  const { model, friends, primary = defaultProfile } = state
   const [screen, setScreen] = useState<Screen>(() => {
     if (initial === 'model') return 'model'
-    if (initial === 'new' && friends.length < limit) return createFriend()
+    if (initial === 'new') return friends.length < limit ? createFriend() : 'friends'
+    if (friendId === 'default') return primary
     return friends.find((friend) => friend.id === friendId) ?? 'friends'
   })
   const [url, setUrl] = useState(model?.baseURL ?? '')
@@ -198,11 +273,19 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
       name: draft.name.trim(),
       gender: draft.gender.trim(),
       persona: draft.persona.trim(),
+      ...(draft.memory !== undefined && { memory: draft.memory.trim() }),
+      ...(draft.skills && { skills: availableGrants(state.catalog, 'skills', draft.skills) }),
+      ...(draft.mcp && { mcp: availableGrants(state.catalog, 'mcp', draft.mcp) }),
     }
     if (!friend.name || friend.name.length > 40)
       return setError('请填写好友的名字，最多 40 个字符。')
     if (friend.gender.length > 20 || friend.persona.length > 2000)
       return setError('性别最多 20 个字符，角色设定最多 2000 个字符。')
+    if ((friend.memory?.length ?? 0) > 4000) return setError('长期记忆最多 4000 个字符。')
+    if (friend.id === 'default') {
+      void save(() => savePrimary(friend), friend.id)
+      return
+    }
     const next = friends.some((f) => f.id === friend.id)
       ? friends.map((f) => (f.id === friend.id ? friend : f))
       : [...friends, friend]
@@ -351,17 +434,23 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
             />
           </form>
         ) : screen === 'friends' ? (
-          <Friends friends={friends} open={open} />
+          <Friends primary={primary} friends={friends} open={open} />
         ) : (
           <form
-            className="personal-form"
+            className="personal-form personal-editor"
             onSubmit={(event) => submitFriend(event, screen)}
             noValidate
           >
             <div className="personal-heading">
               <div className="personal-preview">
-                <Avatar seed={screen.id} size={44} />
-                <strong>{editing ? '编辑虚拟好友' : '新建虚拟好友'}</strong>
+                <Avatar seed={avatarSeed(screen.id)} size={44} />
+                <strong>
+                  {screen.id === 'default'
+                    ? '编辑默认好友'
+                    : editing
+                      ? '编辑虚拟好友'
+                      : '新建虚拟好友'}
+                </strong>
               </div>
               <button type="button" className="btn ghost small" onClick={() => open('friends')}>
                 <ArrowLeft size={14} aria-hidden />
@@ -394,7 +483,7 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
             <label className="field">
               角色设定
               <textarea
-                rows={5}
+                rows={3}
                 maxLength={2000}
                 placeholder="选填。例如，喜欢科幻小说的插画师，聊天时常用电影里的场景举例。"
                 value={screen.persona}
@@ -403,6 +492,24 @@ export function PersonalSettings({ state, initial, friendId, onChange, onRemote 
               />
             </label>
             <div className="personal-counter muted small">{screen.persona.length} / 2000</div>
+            <label className="field">
+              长期记忆
+              <textarea
+                rows={3}
+                maxLength={4000}
+                data-testid="friend-memory"
+                autoComplete="off"
+                placeholder="选填。例如，我偏好简短回答，每周六练习法语。"
+                value={screen.memory ?? ''}
+                onChange={(event) => setScreen({ ...screen, memory: event.target.value })}
+              />
+            </label>
+            <div className="profile-note muted small">
+              <span>手动填写，仅在与这位好友对话时发给模型。请勿填写密钥。</span>
+              <span>{screen.memory?.length ?? 0} / 4000</span>
+            </div>
+            <ProfileAccess state={state} draft={screen} update={setScreen} />
+
             <Actions
               busy={busy}
               error={error}

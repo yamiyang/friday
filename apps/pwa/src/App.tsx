@@ -68,6 +68,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const [toast, notify] = useState('')
   const peer = snapshot.peers.find((p) => p.pubkey === selected)
   const friend = personal?.friends.find((f) => f.id === selected)
+  const agentName = remote?.info.name ?? personal?.primary?.name
   const room = friend?.id ?? 'agent'
   const current = threads[room]
   const link = remote && !friend ? remote : personal ? localConnection(personal, friend) : undefined
@@ -81,6 +82,10 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
     if (select === undefined) {
       reset()
       linkTo(undefined)
+    } else if (select === 'default') {
+      reset('agent')
+      linkTo(undefined)
+      select = 'agent'
     } else {
       for (const previous of personal!.friends) {
         if (previous.id === select || !next.friends.some((f) => f.id === previous.id))
@@ -98,7 +103,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   function settings() {
     if (peer) show('联系人信息')
     else if (remote && !friend) show('Agent 设置')
-    else if (personal) preferences(friend && personal.model ? 'friends' : 'model')
+    else if (personal) preferences(personal.model ? 'friends' : 'model')
     else show('连接 Agent')
   }
   useEffect(() => {
@@ -149,6 +154,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
         onSelect={open}
         onNew={add}
         onSettings={() => show('我的资料与设置')}
+        agentName={agentName}
         connected={!!remote || !!personal?.model}
         busy={!!threads.agent?.busy}
         lastPrompt={threads.agent?.turns.at(-1)?.message}
@@ -168,6 +174,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
             now={now}
             link={link}
             friend={friend}
+            agentName={agentName}
             personal={!!personal}
             turns={current?.turns ?? []}
             notify={notify}
@@ -233,7 +240,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
             <PersonalSettings
               state={personal!}
               initial={tab}
-              friendId={friend?.id}
+              friendId={friend?.id ?? 'default'}
               onChange={update}
               onRemote={() => show('连接 Agent')}
             />

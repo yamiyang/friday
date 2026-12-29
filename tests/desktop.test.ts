@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { desktopLink } from '../server/agent-link'
+import { desktopLink, browserLink } from '../server/agent-link'
 import { startChat } from '../server/host'
 import { spawn } from 'node:child_process'
 import runtime from 'node:process'
 
-vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn() }))
+vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn(), browserLink: vi.fn() }))
 vi.mock('../server/host', () => ({ startChat: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 vi.mock('node:os', () => ({ homedir: () => resolve('../../work/desktop-home') }))
@@ -22,6 +22,14 @@ vi.mock('node:process', async () => {
   }
 })
 
+const browserTicket = crypto.randomUUID()
+const binding = { owner: '', pair: vi.fn() }
+const basicOptions = {
+  agent: undefined,
+  binding,
+  local: { exec: true, trust: false, workspace: undefined },
+  catalog: { skills: [], mcp: [] },
+}
 const launch = () => import('../scripts/desktop')
 const home = resolve('../../work/desktop-home')
 const close = vi.fn(async () => {})
@@ -36,6 +44,7 @@ beforeEach(() => {
     env: {},
     exitCode: undefined,
   })
+  vi.mocked(browserLink).mockReturnValue({ ticket: browserTicket, binding })
   vi.mocked(startChat).mockResolvedValue({ port: 8080, close })
   vi.mocked(spawn).mockReturnValue(shell as unknown as ReturnType<typeof spawn>)
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -66,12 +75,12 @@ it('launches only the local personal server and opens the original workspace-ind
       FRIDAY_DB: join(home, '.friday-chat', 'messages.db'),
     },
     resolve('apps/pwa/dist'),
-    undefined,
+    basicOptions,
   )
   expect(console.log).toHaveBeenCalledWith(expect.stringContaining('http://localhost:8080'))
   expect(spawn).toHaveBeenCalledWith(
     'xdg-open',
-    ['http://localhost:8080'],
+    ['http://localhost:8080/#/link?ticket=' + browserTicket],
     expect.objectContaining({ shell: false, detached: true, stdio: 'ignore' }),
   )
   expect(shell.unref).toHaveBeenCalledOnce()
@@ -95,7 +104,7 @@ it('supports a custom home, environment port, --no-open and SIGTERM', async () =
       FRIDAY_DB: join(home, 'messages.db'),
     }),
     expect.any(String),
-    undefined,
+    basicOptions,
   )
   expect(spawn).not.toHaveBeenCalled()
   runtime.emit('SIGTERM')
@@ -103,8 +112,12 @@ it('supports a custom home, environment port, --no-open and SIGTERM', async () =
 })
 
 it.each([
-  ['darwin', 'open', ['http://localhost:9988']],
-  ['win32', 'rundll32.exe', ['url.dll,FileProtocolHandler', 'http://localhost:9988']],
+  ['darwin', 'open', ['http://localhost:9988/#/link?ticket=' + browserTicket]],
+  [
+    'win32',
+    'rundll32.exe',
+    ['url.dll,FileProtocolHandler', 'http://localhost:9988/#/link?ticket=' + browserTicket],
+  ],
 ] as const)(
   'passes the chosen port to the native launcher on %s',
   async (platform, command, args) => {
@@ -115,7 +128,7 @@ it.each([
     expect(startChat).toHaveBeenCalledWith(
       expect.objectContaining({ PORT: '9988' }),
       expect.any(String),
-      undefined,
+      basicOptions,
     )
     expect(spawn).toHaveBeenCalledWith(command, args, expect.objectContaining({ shell: false }))
   },
@@ -204,9 +217,13 @@ it('uses canonical browser origin for the HTTP default port', async () => {
   expect(startChat).toHaveBeenCalledWith(
     expect.objectContaining({ PORT: '80', FRIDAY_CHAT_ORIGIN: 'http://localhost' }),
     expect.any(String),
-    undefined,
+    basicOptions,
   )
-  expect(spawn).toHaveBeenCalledWith('xdg-open', ['http://localhost'], expect.any(Object))
+  expect(spawn).toHaveBeenCalledWith(
+    'xdg-open',
+    ['http://localhost/#/link?ticket=' + browserTicket],
+    expect.any(Object),
+  )
 })
 
 it.each([true, false])(
@@ -225,7 +242,11 @@ it.each([true, false])(
     if (noOpen) runtime.argv.push('--no-open')
     await launch()
     expect(desktopLink).toHaveBeenCalledWith(home, join(home, '.friday-chat'), runtime.env, 'linux')
-    expect(startChat).toHaveBeenCalledWith(expect.any(Object), expect.any(String), { agent })
+    expect(startChat).toHaveBeenCalledWith(expect.any(Object), expect.any(String), {
+      ...basicOptions,
+      agent,
+      binding: agent,
+    })
     const url = 'http://localhost:8080/#/link?ticket=' + ticket
     if (noOpen) {
       expect(spawn).not.toHaveBeenCalled()
@@ -238,5 +259,39 @@ it.each([true, false])(
       JSON.stringify([vi.mocked(console.log).mock.calls, vi.mocked(spawn).mock.calls]),
     ).not.toContain(agent.apiKey)
     runtime.emit('SIGTERM')
+  },
+)
+
+it('pairs local tools without an existing provider, with private workspaces by default', async () => {
+  await launch()
+  expect(startChat).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({
+      binding: expect.objectContaining({ pair: expect.any(Function) }),
+      local: { trust: false, exec: true },
+    }),
+  )
+})
+it('links an explicit project and applies CLI terminal and trust settings only for this process', async () => {
+  runtime.argv.push('--workspace', 'apps/pwa', '--trust')
+  runtime.env.FRIDAY_LOCAL_EXEC = '0'
+  await launch()
+  expect(startChat).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({
+      local: { workspace: resolve('apps/pwa'), trust: true, exec: false },
+    }),
+  )
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining('完全信任'))
+})
+it.each(['/', 'README.md', './not-a-project'])(
+  'rejects unsafe or missing workspace %s',
+  async (path) => {
+    runtime.argv.push('--workspace', path)
+    await launch()
+    expect(startChat).not.toHaveBeenCalled()
+    expect(runtime.exitCode).toBe(1)
   },
 )

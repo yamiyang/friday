@@ -6,13 +6,16 @@ import {
   resetModel,
   inheritModel,
   saveFriends,
+  savePrimary,
   saveModel,
   type Friend,
   type PersonalState,
 } from '../src/personal'
 import { avatarUrl } from '../src/components/Avatar'
 
-vi.mock('../src/personal', () => ({
+vi.mock('../src/personal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/personal')>()),
+  savePrimary: vi.fn(),
   saveModel: vi.fn(),
   saveFriends: vi.fn(),
   resetModel: vi.fn(),
@@ -352,5 +355,135 @@ it.each([blank, configured])(
     await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(linked))
     expect(inheritModel).toHaveBeenCalledOnce()
     expect(saveModel).not.toHaveBeenCalled()
+  },
+)
+
+const catalog = {
+  skills: [
+    { id: 'write', name: '写作助手' },
+    { id: 'research', name: '文献检索' },
+  ],
+  mcp: [
+    { id: 'papers', name: '论文库' },
+    { id: 'notes', name: '便签' },
+  ],
+}
+const primary = {
+  id: 'default' as const,
+  name: '暖阳',
+  gender: '',
+  persona: '旅行作家',
+  memory: 'Private memory',
+  skills: ['write'],
+  mcp: ['papers'],
+}
+const profiles = { ...configured, primary, catalog }
+const choice = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+it('offers the same private memory and capability controls for the default and additional profiles', async () => {
+  open('friends', profiles)
+  expect(document.body.textContent).not.toContain(primary.memory)
+  click('编辑 暖阳')
+  expect(screen.queryByRole('button', { name: '删除好友' })).toBeNull()
+  expect(field('friend-memory').value).toBe(primary.memory)
+  expect(field('friend-memory').maxLength).toBe(4000)
+  expect(choice('写作助手').checked).toBe(true)
+  expect(choice('文献检索').checked).toBe(false)
+  expect(choice('论文库').checked).toBe(true)
+  expect(choice('便签').checked).toBe(false)
+  expect(screen.getByText(/MCP.*确认/)).toBeTruthy()
+  edit('friend-name', '冬日')
+  edit('friend-gender', '女')
+  edit('friend-persona', '写作者')
+  edit('friend-memory', '  喜欢下雪  ')
+  fireEvent.click(choice('写作助手'))
+  fireEvent.click(choice('文献检索'))
+  fireEvent.click(choice('论文库'))
+  fireEvent.click(choice('便签'))
+  const next = {
+    ...primary,
+    name: '冬日',
+    gender: '女',
+    persona: '写作者',
+    memory: '喜欢下雪',
+    skills: ['research'],
+    mcp: ['notes'],
+  }
+  vi.mocked(savePrimary).mockResolvedValue({ ...profiles, primary: next })
+  click('保存并聊天')
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...profiles, primary: next }, 'default'),
+  )
+  expect(savePrimary).toHaveBeenCalledExactlyOnceWith(next)
+  expect(saveFriends).not.toHaveBeenCalled()
+})
+
+it('uses a safe editable default even when a legacy server omitted the primary profile and catalog', () => {
+  open('friends', configured, 'default')
+  expect(field('friend-name').value).toBe('Friday Agent')
+  expect(field('friend-memory').value).toBe('')
+  expect(document.querySelector('img')!.getAttribute('src')).toBe(avatarUrl('friday-agent'))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  edit('friend-memory', 'A'.repeat(4001))
+  click('保存并聊天')
+  expect(screen.getByRole('alert').textContent).toContain('4000')
+  expect(savePrimary).not.toHaveBeenCalled()
+})
+
+it('starts new profiles without grants or copied memories, then saves only checked IDs', async () => {
+  open('new', profiles)
+  expect(field('friend-memory').value).toBe('')
+  for (const item of screen.getAllByRole('checkbox'))
+    expect((item as HTMLInputElement).checked).toBe(false)
+  edit('friend-name', '独立角色')
+  edit('friend-memory', '  本角色的记忆  ')
+  fireEvent.click(choice('便签'))
+  fireEvent.click(choice('写作助手'))
+  click('保存并聊天')
+  await waitFor(() => expect(saveFriends).toHaveBeenCalledOnce())
+  expect(saveFriends).toHaveBeenCalledWith([
+    ...profiles.friends,
+    {
+      id: expect.any(String),
+      name: '独立角色',
+      gender: '',
+      persona: '',
+      memory: '本角色的记忆',
+      skills: ['write'],
+      mcp: ['notes'],
+    },
+  ])
+  expect(savePrimary).not.toHaveBeenCalled()
+})
+
+it('keeps other profiles intact when clearing memory and unavailable permissions on one friend', async () => {
+  const edited = { ...friend, skills: ['write', 'retired'], mcp: ['notes'], memory: 'a note' }
+  open('friends', { ...profiles, friends: [edited, second] }, edited.id)
+  edit('friend-memory', '')
+  fireEvent.click(choice('便签'))
+  click('保存并聊天')
+  await waitFor(() =>
+    expect(saveFriends).toHaveBeenCalledWith([
+      { ...edited, memory: '', skills: ['write'], mcp: [] },
+      second,
+    ]),
+  )
+  expect(savePrimary).not.toHaveBeenCalled()
+})
+
+it.each([
+  [{ exec: true, trust: false }, /独立工作区/, /本机终端/, /敏感操作需要确认/],
+  [
+    { exec: false, trust: true, workspace: '/projects/shared' },
+    /共享工作区.*\/projects\/shared/,
+    /终端已关闭/,
+    /完全信任/,
+  ],
+] as const)(
+  'explains paired host permissions in the same editor %#',
+  (local, workspace, terminal, trust) => {
+    open('friends', { ...profiles, local }, 'default')
+    expect(screen.getByText(workspace)).toBeTruthy()
+    expect(screen.getByText(terminal)).toBeTruthy()
+    expect(screen.getByText(trust)).toBeTruthy()
   },
 )

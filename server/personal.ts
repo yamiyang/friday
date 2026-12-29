@@ -22,16 +22,39 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, join } from 'node:path'
 import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 
-type Friend = { id: string; name: string; gender: string; persona: string }
+import type { Catalog } from '../apps/bridge/src/capabilities'
+
+type Friend = {
+  id: string
+  name: string
+  gender: string
+  persona: string
+  memory?: string
+  skills?: string[]
+  mcp?: string[]
+}
+const friday: Friend = { id: 'default', name: 'Friday', gender: '', persona: '' }
+type Local = { workspace?: string; exec: boolean; trust: boolean }
+const emptyCatalog: Catalog = { skills: [], mcp: [] }
 type Model = { baseURL: string; model: string; apiKey: string }
-type Profile = { model: Model | null; friends: Friend[]; detached?: boolean }
-type LinkedAgent = Readonly<Model> & {
+type Profile = { model: Model | null; friends: Friend[]; primary?: Friend; detached?: boolean }
+type LinkedAgent = Readonly<Model> & Binding
+type Binding = {
   readonly owner: string
   pair?(owner: string, ticket: string): void
 }
 type Launch = { host: string; port: number; origin: string; db: string; managed: boolean }
-export type PersonalOptions = { transport?: typeof fetch; maxBridges?: number; agent?: LinkedAgent }
+export type PersonalOptions = {
+  transport?: typeof fetch
+  maxBridges?: number
+  agent?: LinkedAgent
+  binding?: Binding
+  catalog?: Catalog
+  local?: Local
+  mcpTransport?: typeof fetch
+}
 const maxBody = 256 * 1024
+const maxProfile = 1024 * 1024
 
 // Forward just the selected model. Never inherit the Agent workspace or host tools.
 function environment(model: Model, token: string, origin: string) {
@@ -55,25 +78,53 @@ function text(value: unknown, limit: number): string {
   check(typeof value === 'string' && value.length <= limit)
   return value
 }
-function parseFriends(input: unknown): Friend[] {
-  check(Array.isArray(input) && input.length <= 20)
-  const seen = new Set<string>()
-  return input.map((value) => {
-    fields(value, ['id', 'name', 'gender', 'persona'])
-    check(uuid(value.id))
-    const id = value.id.toLowerCase()
-    const name = text(value.name, 40).trim()
-    check(name && !seen.has(id))
-    seen.add(id)
-    return { id, name, gender: text(value.gender, 20), persona: text(value.persona, 2000) }
+function selection(input: unknown, resources: { id: string }[]) {
+  check(Array.isArray(input) && input.length <= 12 && new Set(input).size === input.length)
+  const allowed = new Set(resources.map((r) => r.id))
+  return input.map((id) => {
+    check(allowed.has(id))
+    return id as string
   })
 }
+
+function parseBrain(value: unknown, primary: boolean, catalog: Catalog): Friend {
+  fields(value, ['id', 'name', 'gender', 'persona', 'memory', 'skills', 'mcp'])
+  const id = text(value.id, 36).toLowerCase()
+  check(primary ? id === 'default' : uuid(id))
+  const name = text(value.name, 40).trim()
+  check(name)
+  return {
+    id,
+    name,
+    gender: text(value.gender, 20),
+    persona: text(value.persona, 2000),
+    ...('memory' in value && { memory: text(value.memory, 4000) }),
+    ...('skills' in value && { skills: selection(value.skills, catalog.skills) }),
+    ...('mcp' in value && { mcp: selection(value.mcp, catalog.mcp) }),
+  }
+}
+
+function brain(profile: Profile, id: string) {
+  return id === 'default' ? (profile.primary ?? friday) : profile.friends.find((f) => f.id === id)
+}
+
+function workspace(db: string, owner: string, id: string) {
+  let root = dirname(db)
+  for (const part of ['workspaces', owner, id]) {
+    root = join(root, part)
+    mkdirSync(root, { recursive: true, mode: 0o700 })
+    if (!lstatSync(root).isDirectory()) throw Error('Invalid workspace')
+  }
+  return root
+}
+
 function change(
   profile: Profile,
   action: string,
   input: Record<string, unknown>,
   token: string,
   origin: string,
+  catalog: Catalog,
 ): Profile {
   if (action === 'model') {
     fields(input, ['model', 'baseURL', 'apiKey'])
@@ -91,12 +142,20 @@ function change(
     return { ...profile, model: next }
   }
   if (action === 'friends') {
-    fields(input, ['friends'])
-    return { ...profile, friends: parseFriends(input.friends) }
+    fields(input, ['friends', 'primary'])
+    check('primary' in input || 'friends' in input)
+    const next = { ...profile }
+    if ('primary' in input) next.primary = parseBrain(input.primary, true, catalog)
+    if ('friends' in input) {
+      check(Array.isArray(input.friends) && input.friends.length <= 20)
+      next.friends = input.friends.map((v) => parseBrain(v, false, catalog))
+      check(new Set(next.friends.map((f) => f.id)).size === next.friends.length)
+    }
+    return next
   }
   fields(input, [])
   if (action === 'state') return profile
-  return { model: null, friends: profile.friends, detached: action === 'reset' }
+  return { ...profile, model: null, detached: action === 'reset' }
 }
 
 // Resolve a read-only fallback separately from the profile used for edits and storage.
@@ -120,7 +179,7 @@ function storage(directory: string, token: string) {
   function load(): Profile {
     const file = lstatSync(path, { throwIfNoEntry: false })
     if (!file) return { model: null, friends: [] }
-    if (!file.isFile() || file.nlink !== 1 || file.size > maxBody * 2)
+    if (!file.isFile() || file.nlink !== 1 || file.size > maxProfile * 2)
       throw Error('Invalid profile file')
     const descriptor = openSync(
       path,
@@ -164,25 +223,25 @@ function storage(directory: string, token: string) {
 type Entry = {
   owner: string
   id: string
-  linked: boolean
+  paired: boolean
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
 }
-function persona(friend: Friend) {
-  return {
-    name: friend.name,
-    preferences: [
-      'You are a personal chat companion. Use this character profile in your replies.',
-      'Name: ' + friend.name,
-      'Gender: ' + friend.gender,
-      'Persona: ' + friend.persona,
-    ].join('\n'),
-  }
+function labels({ id, name }: { id: string; name: string }) {
+  return { id, name }
 }
 
 export function createPersonal(
   launch: Launch,
-  { transport = fetch, maxBridges = 64, agent }: PersonalOptions,
+  {
+    transport = fetch,
+    maxBridges = 64,
+    agent,
+    binding = agent,
+    catalog = emptyCatalog,
+    local,
+    mcpTransport,
+  }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
   if (
@@ -201,13 +260,13 @@ export function createPersonal(
     for (const res of entry.live) res.destroy()
     entry.bridge.close()
   }
-  function authorizedAgent(owner: string) {
-    // Ownership can change while the desktop process is running. Revoke only inherited streams.
-    const bound = agent?.owner
+  function paired(owner: string) {
+    const bound = binding?.owner
+    // Drop stale host grants and sessions when a ticket changes browser ownership.
     for (const [key, entry] of cache) {
-      if (entry.linked && entry.owner !== bound) evict(key, entry)
+      if (entry.paired !== (entry.owner === bound)) evict(key, entry)
     }
-    return bound === owner ? agent : undefined
+    return bound === owner
   }
   function invalidate(owner: string, before: Profile, after: Profile) {
     const newModel =
@@ -215,8 +274,8 @@ export function createPersonal(
       JSON.stringify(before.model) !== JSON.stringify(after.model)
     for (const [key, entry] of cache) {
       if (entry.owner !== owner) continue
-      const previous = before.friends.find((f) => f.id === entry.id)
-      const current = after.friends.find((f) => f.id === entry.id)
+      const previous = brain(before, entry.id)
+      const current = brain(after, entry.id)
       if (newModel || JSON.stringify(previous) !== JSON.stringify(current)) evict(key, entry)
     }
   }
@@ -231,10 +290,11 @@ export function createPersonal(
   ) {
     const store = storage(directory, token)
     const profile = store.load()
-    const available = authorizedAgent(store.owner)
+    const authorized = paired(store.owner)
+    const available = authorized ? agent : undefined
     const model = activeModel(profile, available)
-    const friend = profile.friends.find((f) => f.id === id)
-    if (id !== 'default' && !friend) return reply(res, 404, { error: 'NOT_FOUND' })
+    const friend = brain(profile, id)
+    if (!friend) return reply(res, 404, { error: 'NOT_FOUND' })
     if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
     const key = store.owner + ':' + id
     let entry = cache.get(key)
@@ -244,11 +304,22 @@ export function createPersonal(
         if (!idle) return reply(res, 429, { error: 'AGENT_LIMIT' })
         evict(...idle)
       }
+      const resources = authorized ? catalog : emptyCatalog
       const bridge = createBridge(environment(model, token, origin), {
         transport,
-        persona: friend && persona(friend),
+        mcpTransport,
+        brain: {
+          identity: { name: friend.name, gender: friend.gender, persona: friend.persona },
+          memory: friend.memory,
+          skills: resources.skills.filter((s) => friend.skills?.includes(s.id)),
+          mcp: resources.mcp.filter((m) => friend.mcp?.includes(m.id)),
+        },
+        local:
+          authorized && local
+            ? { ...local, root: local.workspace ?? workspace(launch.db, store.owner, id) }
+            : undefined,
       })
-      entry = { owner: store.owner, id, linked: model === available, bridge, live: new Set() }
+      entry = { owner: store.owner, id, paired: authorized, bridge, live: new Set() }
     }
     cache.delete(key)
     cache.set(key, entry)
@@ -287,7 +358,7 @@ export function createPersonal(
       return reply(res, 415, { error: 'EXPECTED_JSON' })
     let body
     try {
-      body = await readBody(req, maxBody)
+      body = await readBody(req, action === 'friends' ? maxProfile : maxBody)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
@@ -297,13 +368,21 @@ export function createPersonal(
     const previous = store.load()
     let next: Profile
     try {
-      next = change(previous, action, body, token, origin)
+      next = change(
+        previous,
+        action,
+        body,
+        token,
+        origin,
+        binding?.owner === store.owner ? catalog : emptyCatalog,
+      )
       const tickets = req.headersDistinct['x-friday-link']
-      if (action === 'state' && tickets?.length === 1) agent?.pair?.(store.owner, tickets[0]!)
+      if (action === 'state' && tickets?.length === 1) binding?.pair?.(store.owner, tickets[0]!)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    const available = authorizedAgent(store.owner)
+    const authorized = paired(store.owner)
+    const available = authorized ? agent : undefined
     if (action === 'inherit' && !available) return reply(res, 404, { error: 'NOT_FOUND' })
     const model = activeModel(next, available)
     // Validate linked metadata before exposing it, just as we validate a manually saved model.
@@ -315,6 +394,12 @@ export function createPersonal(
     reply(res, 200, {
       model: model && { baseURL: model.baseURL, model: model.model },
       friends: next.friends,
+      primary: next.primary,
+      ...(authorized && local && { local }),
+      ...(authorized &&
+        (catalog.skills.length || catalog.mcp.length) && {
+          catalog: { skills: catalog.skills.map(labels), mcp: catalog.mcp.map(labels) },
+        }),
       ...(available && { agent: model === available ? 'linked' : 'available' }),
     })
   }

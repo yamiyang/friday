@@ -3,8 +3,20 @@ import { realpathSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createFridaySession, type FridayOptions } from '@friday/agent'
 
+import { needsReview } from '@friday/body'
+import type { Catalog } from './capabilities'
+import { execution } from './execution'
+
 type Env = Record<string, string | undefined>
 interface BridgeOptions {
+  brain?: {
+    identity: { name: string; gender: string; persona: string }
+    memory?: string
+    skills: Catalog['skills']
+    mcp: Catalog['mcp']
+  }
+  local?: { root: string; exec: boolean; trust: boolean }
+  mcpTransport?: typeof fetch
   transport?: typeof fetch
   turnMs?: number
   idleMs?: number
@@ -61,7 +73,16 @@ const providerErrors = new Map([
 ])
 
 // One SDK session preserves completed turns only. It can own at most one live response.
-function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptions, 'persona'>>) {
+function conversation(
+  provider: FridayOptions,
+  limits: Required<
+    Pick<
+      BridgeOptions,
+      'transport' | 'turnMs' | 'idleMs' | 'maxSessions' | 'maxStreamBytes' | 'maxProviderBytes'
+    >
+  > &
+    BridgeOptions,
+) {
   let stream: ServerResponse | undefined
   let controller: AbortController
   let bytes: number
@@ -90,8 +111,19 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
     }
     stream!.write(data)
   }
+  const { brain, local } = limits
+  const adapter = brain
+    ? execution(
+        local?.root,
+        local?.exec ?? false,
+        brain.mcp,
+        () => controller.signal,
+        limits.mcpTransport,
+      )
+    : {}
   const friday = createFridaySession({
     ...provider,
+    ...adapter,
     async transport(url, init) {
       const signal = AbortSignal.any([controller.signal, init!.signal!])
       signal.throwIfAborted()
@@ -144,14 +176,14 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
     failure = 'RUN_FAILED'
     let final: object | undefined
     try {
-      const state = await friday.send(
-        message,
-        ({ name, args }) =>
-          new Promise<boolean>((resolve) => {
-            pending = { id: actionId, resolve }
-            emit({ type: 'approval', id: actionId, name, args })
-          }),
-      )
+      const state = await friday.send(message, async ({ name, args }) => {
+        if (local && !name.startsWith('mcp.') && (local.trust || !needsReview({ name, args })))
+          return true
+        return new Promise<boolean>((resolve) => {
+          pending = { id: actionId, resolve }
+          emit({ type: 'approval', id: actionId, name, args })
+        })
+      })
       if (state.status === 'completed')
         final = { type: 'done', used: state.used, steps: state.step }
       else if (state.output === 'denied') failure = 'DENIED'
@@ -212,9 +244,34 @@ export function uuid(input: unknown): input is string {
 }
 
 export function createBridge(env: Env, options: BridgeOptions = {}) {
-  const { provider, tools, origin, available, expected } = bridgeSettings(env)
+  const { provider, tools, origin, available, expected } = bridgeSettings(
+    options.brain ? { ...env, FRIDAY_WORKSPACE: undefined } : env,
+  )
   const { persona, ...overrides } = options
-  if (persona) provider.prompt = { preferences: persona.preferences }
+  const { brain, local } = options
+  if (brain) {
+    provider.prompt = {
+      identity: brain.identity,
+      memory: brain.memory,
+      skills: brain.skills,
+      projectRules: [
+        local &&
+          'LocalBody uses real files under your workspace. Use relative paths. Writes persist. Friday handles confirmation.',
+        local?.exec &&
+          'Terminal commands run on the host without a sandbox. Use one command at a time.',
+        ...brain.mcp.map(
+          (m) => 'MCP tool mcp_' + m.id + ': ' + m.name + '. Request approval for each call.',
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }
+    if (local) {
+      tools.push('fs.read', 'fs.write')
+      if (local.exec) tools.push('sandbox.exec')
+    }
+    tools.push(...brain.mcp.map((m) => 'mcp.' + m.id))
+  } else if (persona) provider.prompt = { preferences: persona.preferences }
   const limits = {
     transport: fetch,
     turnMs: 180000,
@@ -250,7 +307,11 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
     )
       return fail(401, 'UNAUTHORIZED')
     if (req.method === 'GET' && req.url === '/v1/info')
-      return reply(res, 200, { name: persona?.name ?? 'Friday', model: provider.model, tools })
+      return reply(res, 200, {
+        name: brain?.identity.name ?? persona?.name ?? 'Friday',
+        model: provider.model,
+        tools,
+      })
     if (req.method !== 'POST' || (req.url !== '/v1/run' && req.url !== '/v1/approve'))
       return fail(404, 'NOT_FOUND')
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')

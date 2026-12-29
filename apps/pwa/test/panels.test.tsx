@@ -305,3 +305,13 @@ it.each([true, false])(
     }
   },
 )
+
+it('warns before approving an unsandboxed host terminal command', () => {
+  const { update } = turnView()
+  const shell = { ...tool, name: 'sandbox.exec', args: { command: 'pwd' } }
+  update({ parts: [shell] })
+  expect(screen.getByText('本机终端，命令可访问工作区之外的文件')).toBeTruthy()
+  expect(button('允许一次')).toBeTruthy()
+  update({ parts: [tool] })
+  expect(screen.queryByText(/本机终端/)).toBeNull()
+})

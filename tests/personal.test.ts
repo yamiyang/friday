@@ -66,10 +66,16 @@ async function fixture(
   prepared?: Awaited<ReturnType<typeof prepare>>,
   capacity = 64,
   agent?: PersonalOptions['agent'],
+  options: PersonalOptions = {},
 ) {
   const files = prepared ?? (await prepare())
   const transport = vi.fn<typeof fetch>().mockImplementation(async () => answer())
-  const host = await startChat(files.env, files.dist, { transport, maxBridges: capacity, agent })
+  const host = await startChat(files.env, files.dist, {
+    transport,
+    maxBridges: capacity,
+    agent,
+    ...options,
+  })
   servers.add(host)
   const base = 'http://127.0.0.1:' + host.port
   function request(path: string, init?: RequestInit) {
@@ -591,4 +597,251 @@ test('a misconfigured Agent cannot expose a secret through public model metadata
     expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
     expect(f.transport).not.toHaveBeenCalled()
   }
+})
+
+const primary = {
+  id: 'default',
+  name: 'Rowan',
+  gender: 'nonbinary',
+  persona: 'Design editor',
+  memory: 'private-blue-memo',
+  skills: ['edit'],
+  mcp: ['dictionary'],
+}
+const peer = { ...friend, memory: 'private-amber-memo', skills: ['plan'], mcp: [] }
+const catalog = {
+  skills: [
+    { id: 'edit', name: 'Editing', instructions: 'Prefer short words.' },
+    { id: 'plan', name: 'Planning', instructions: 'Review the calendar.' },
+  ],
+  mcp: [
+    {
+      id: 'dictionary',
+      name: 'Dictionary',
+      url: 'https://tools.invalid/mcp',
+      tool: 'define',
+      fields: ['word'],
+    },
+  ],
+}
+
+test('primary and peer brains use isolated identities, memories and explicitly selected skills across restarts', async () => {
+  const agent = mockAgent()
+  const f = await fixture(undefined, 64, agent, { catalog })
+  expect((await f.post(home + 'friends', { primary })).status).toBe(200)
+  const state = await (await f.friends([peer])).json()
+  expect(state).toMatchObject({
+    primary,
+    friends: [peer],
+    catalog: {
+      skills: [
+        { id: 'edit', name: 'Editing' },
+        { id: 'plan', name: 'Planning' },
+      ],
+      mcp: [{ id: 'dictionary', name: 'Dictionary' }],
+    },
+  })
+  expect(JSON.stringify(state)).not.toMatch(/tools.invalid|Prefer short words/)
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+  expect((await f.friends([peer], other)).status).toBe(400)
+  expect(
+    (await f.post(home + 'friends', { primary: { ...primary, id: randomUUID() } })).status,
+  ).toBe(400)
+  for (const patch of [
+    { memory: 'x'.repeat(4001) },
+    { mcp: ['phantom'] },
+    { skills: ['edit', 'edit'] },
+    { skills: 'edit' },
+    { mcp: [null] },
+    { mcp: Array(13).fill('dictionary') },
+  ])
+    expect((await f.friends([{ ...peer, ...patch }])).status).toBe(400)
+  expect((await f.post(home + 'friends', {})).status).toBe(400)
+  const persisted = await readFile(join(f.files.directory, digest(owner) + '.bin'))
+  for (const note of [primary.memory, peer.memory]) expect(persisted.includes(note)).toBe(false)
+  await f.stop()
+  const next = await fixture(f.files, 64, agent, { catalog })
+  expect(await (await next.post(home + 'state')).json()).toEqual(state)
+  const a = await next.send('default', 'intro-primary')
+  const b = await next.send(friend.id, 'intro-peer')
+  expect(a.tools.map((t: any) => t.function.name)).toEqual(['mcp_dictionary'])
+  expect(b.tools).toBeUndefined()
+  for (const [self, another, current, foreign] of [
+    [a, b, primary, peer],
+    [b, a, peer, primary],
+  ] as const) {
+    const system = self.messages[0].content
+    for (const value of [
+      current.name,
+      current.gender,
+      current.persona,
+      current.memory,
+      catalog.skills.find((s) => s.id === current.skills[0])!.instructions,
+    ]) {
+      expect(system).toContain(value)
+      expect(another.messages[0].content).not.toContain(value)
+    }
+    expect(system).not.toContain(foreign.memory)
+    expect(system).not.toContain('FridAI, a coding agent')
+    expect(system).not.toContain('tools.invalid')
+  }
+  expect(
+    (await next.post(home + 'friends', { primary: { ...primary, memory: 'revised' } })).status,
+  ).toBe(200)
+  expect((await next.send()).messages).toHaveLength(2)
+  expect((await next.send(friend.id)).messages[1].content).toBe('intro-peer')
+  expect((await next.post(home + 'reset')).status).toBe(200)
+  expect(await (await next.post(home + 'inherit')).json()).toMatchObject({
+    primary: { ...primary, memory: 'revised' },
+    friends: [peer],
+  })
+  await next.stop()
+  const removed = await fixture(f.files, 64, agent)
+  const after = await removed.send()
+  expect(after.tools).toBeUndefined()
+  expect(after.messages[0].content).not.toContain(catalog.skills[0]!.instructions)
+  expect((await removed.send(friend.id)).messages[0].content).toContain(peer.memory)
+})
+
+function toolResponse(name: string, args: object) {
+  return Response.json({
+    choices: [
+      {
+        finish_reason: 'tool_calls',
+        message: {
+          tool_calls: [
+            {
+              id: randomUUID(),
+              type: 'function',
+              function: { name, arguments: JSON.stringify(args) },
+            },
+          ],
+        },
+      },
+    ],
+    usage: { prompt_tokens: 5, completion_tokens: 2 },
+  })
+}
+const local = { exec: true, trust: false }
+test('the paired desktop exposes real CLI tools only to its owner, isolated across identities', async () => {
+  const binding = { owner: digest(owner) }
+  const f = await fixture(undefined, 64, undefined, { binding, local })
+  await f.save()
+  await f.save(model, other)
+  await f.friends([friend])
+  expect(await (await f.post(home + 'state')).json()).toMatchObject({ local })
+  expect(await (await f.post(home + 'state', {}, other)).json()).not.toHaveProperty('local')
+  expect(await (await f.info()).json()).toMatchObject({
+    tools: ['fs.read', 'fs.write', 'sandbox.exec'],
+  })
+  expect((await f.send('default', 'guest', other)).tools).toBeUndefined()
+  for (const [id, name, args, expected] of [
+    ['default', 'fs_write', { path: 'a.txt', content: 'primary-only' }, 'written'],
+    [friend.id, 'fs_read', { path: 'a.txt' }, 'NOT_FOUND'],
+    ['default', 'fs_read', { path: 'a.txt' }, 'primary-only'],
+    [friend.id, 'sandbox_exec', { command: 'pwd' }, friend.id],
+  ] as const) {
+    f.transport.mockResolvedValueOnce(toolResponse(name, args))
+    const result = await f.send(id)
+    expect(result.messages.at(-1).content).toContain(expected)
+    expect(result.messages[0].content).toContain('sandbox_exec')
+  }
+  binding.owner = digest(other)
+  expect((await f.send()).tools).toBeUndefined()
+  expect((await f.send('default', 'transfer', other)).tools).toHaveLength(3)
+})
+
+test('sensitive writes request approval until explicitly trusted, and terminal access can be switched off', async () => {
+  const files = await prepare()
+  const root = files.root
+  const agent = mockAgent()
+  const options = { local: { workspace: root, trust: false, exec: false } }
+  const f = await fixture(files, 64, agent, options)
+  expect(await (await f.info()).json()).toMatchObject({ tools: ['fs.read', 'fs.write'] })
+  const write = () => toolResponse('fs_write', { path: 'package.json', content: '{}' })
+  f.transport.mockResolvedValueOnce(write())
+  const res = await f.run()
+  const reader = res.body!.getReader()
+  let out = ''
+  while (!out.includes('"approval"')) {
+    const part = await reader.read()
+    if (part.done) break
+    out += Buffer.from(part.value).toString()
+  }
+  const approval = out
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+    .find((event) => event.type === 'approval')
+  expect(approval).toMatchObject({ name: 'fs.write' })
+  expect(
+    (await f.post('/local/default/v1/approve', { session, id: approval.id, allow: false })).status,
+  ).toBe(200)
+  while (!(await reader.read()).done) {}
+  await expect(stat(join(root, 'package.json'))).rejects.toThrow()
+  await f.stop()
+  const trusted = await fixture(files, 64, agent, { local: { ...options.local, trust: true } })
+  trusted.transport.mockResolvedValueOnce(write())
+  await trusted.send()
+  expect(await readFile(join(root, 'package.json'), 'utf8')).toBe('{}')
+})
+
+test('large Unicode profiles fit the declared bounds and symlinked automatic workspaces are refused', async () => {
+  const f = await fixture(undefined, 64, mockAgent(), { local })
+  const profiles = Array.from({ length: 20 }, () => ({
+    ...friend,
+    id: randomUUID(),
+    memory: '界'.repeat(4000),
+    persona: '好'.repeat(2000),
+  }))
+  expect((await f.friends(profiles)).status).toBe(200)
+  await symlink(f.files.root, join(f.files.root, 'data', 'workspaces'), 'dir')
+  expect((await f.info()).status).toBe(503)
+})
+
+test('trusted local commands do not bypass separate approval for granted MCP actions', async () => {
+  const mcpTransport = vi.fn<typeof fetch>(async (_url, init) => {
+    const { id } = JSON.parse(String(init!.body))
+    return Response.json({
+      jsonrpc: '2.0',
+      id,
+      result: { content: [{ type: 'text', text: 'a glossary item' }] },
+    })
+  })
+  const f = await fixture(undefined, 64, mockAgent(), {
+    local: { ...local, trust: true },
+    catalog,
+    mcpTransport,
+  })
+  await f.post(home + 'friends', { primary, friends: [peer] })
+  f.transport.mockResolvedValueOnce(toolResponse('mcp_dictionary', { word: 'sample' }))
+  const reader = (await f.run()).body!.getReader()
+  let out = ''
+  while (!out.includes('"approval"')) {
+    const part = await reader.read()
+    if (part.done) break
+    out += Buffer.from(part.value).toString()
+  }
+  const approval = out
+    .trim()
+    .split('\n')
+    .map((s) => JSON.parse(s))
+    .find((e) => e.type === 'approval')
+  expect(approval).toMatchObject({ name: 'mcp.dictionary', args: { word: 'sample' } })
+  expect(mcpTransport).not.toHaveBeenCalled()
+  const permit = { session, id: approval.id, allow: true }
+  expect((await f.post('/local/' + peer.id + '/v1/approve', permit)).status).toBe(409)
+  expect((await f.post('/local/default/v1/approve', permit)).status).toBe(200)
+  for (;;) {
+    const part = await reader.read()
+    if (part.done) break
+    out += Buffer.from(part.value).toString()
+  }
+  expect(out).toContain('a glossary item')
+  expect(out).toContain('"done"')
+  expect(mcpTransport).toHaveBeenCalledOnce()
+  const [url, init] = mcpTransport.mock.calls[0]!
+  expect(url).toBe(catalog.mcp[0]!.url)
+  expect(JSON.stringify(init)).not.toContain(primary.memory)
+  expect(new Headers(init!.headers).has('authorization')).toBe(false)
 })

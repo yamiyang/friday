@@ -22,6 +22,7 @@ export interface SidebarProps {
   onSelect(id: string): void
   onNew(): void
   onSettings(): void
+  agentName?: string
   connected: boolean
   busy: boolean
   friends?: { id: string; name: string; busy: boolean; lastPrompt?: string }[]
@@ -36,6 +37,7 @@ export function Sidebar({
   onSelect,
   onNew,
   onSettings,
+  agentName = 'Friday Agent',
   connected,
   busy,
   lastPrompt,
@@ -49,7 +51,7 @@ export function Sidebar({
     {
       type: 'agent',
       id: 'agent',
-      title: 'Friday Agent',
+      title: agentName,
       seed: 'friday-agent',
       time: '',
       isRequest: false,

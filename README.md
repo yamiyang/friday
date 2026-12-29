@@ -26,7 +26,9 @@ friday-chat
 
 Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday Agent** and start chatting. A model you saved separately in Chat still takes precedence.
 
-For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Choose **+ → 新建虚拟好友** to create a character with its own conversation. [Personal setup, screenshots and data locations](docs/personal.md)
+For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Choose **+ → 新建虚拟好友** to add another Agent. Friday and every friend have an independent identity, pinned memory, conversation, skill selection and MCP permissions. Edit them through **Agent 设置**.
+
+**Local access.** The paired browser gets real file tools and a host terminal. Agents start in separate workspaces. Use `friday-chat --workspace ./project` for a shared project. Ordinary edits and safe inspections run directly, sensitive operations require approval. An approved shell command can reach beyond the workspace. See [local tools and permissions](docs/personal.md#local-files-and-terminal) and [skills and MCP](docs/capabilities.md). [Personal setup, screenshots and data locations](docs/personal.md)
 
 ## Run a shared server
 

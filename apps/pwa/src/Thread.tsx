@@ -92,6 +92,9 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
       </details>
       {waiting && choice === undefined && (
         <div className="vote">
+          {tool.name === 'sandbox.exec' && (
+            <p className="host-warning">本机终端，命令可访问工作区之外的文件</p>
+          )}
           {failed && <span role="alert">{failed}</span>}
           <button className="btn small" onClick={() => submit(false)}>
             拒绝

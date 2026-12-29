@@ -160,3 +160,9 @@
     }
   }
 }
+
+.agent-turn .host-warning {
+  flex: 1 0 100%;
+  color: var(--warn);
+  font-size: 12px;
+}

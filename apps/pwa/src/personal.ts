@@ -1,20 +1,43 @@
 import { z } from 'zod'
 import type { Connection } from './Dialogs'
 
+const capabilityId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
+const grants = z
+  .array(capabilityId)
+  .max(12)
+  .refine((ids) => new Set(ids).size === ids.length)
+const resources = z
+  .array(z.object({ id: capabilityId, name: z.string().min(1).max(80) }))
+  .max(12)
+  .refine((items) => new Set(items.map((item) => item.id)).size === items.length)
 const friend = z.object({
   id: z.uuid(),
   name: z.string().min(1).max(40),
   gender: z.string().max(20),
   persona: z.string().max(2000),
+  memory: z.string().max(4000).optional(),
+  skills: grants.optional(),
+  mcp: grants.optional(),
 })
 const provider = z.object({ baseURL: z.string(), model: z.string() })
 const state = z.object({
   model: provider.nullable(),
   friends: z.array(friend).max(20),
+  primary: friend.extend({ id: z.literal('default') }).optional(),
+  catalog: z.object({ skills: resources, mcp: resources }).optional(),
+  local: z
+    .object({ exec: z.boolean(), trust: z.boolean(), workspace: z.string().optional() })
+    .optional(),
   agent: z.enum(['linked', 'available']).optional(),
 })
 export type PersonalState = z.infer<typeof state>
 export type Friend = z.infer<typeof friend>
+export const defaultProfile: Friend = {
+  id: 'default',
+  name: 'Friday Agent',
+  gender: '',
+  persona: '',
+}
 
 function token(): string {
   const key = 'friday.personal.v1'
@@ -66,18 +89,40 @@ export function saveModel(config: z.infer<typeof provider> & { apiKey?: string }
 export function saveFriends(friends: Friend[]) {
   return local('friends', { friends })
 }
+export function savePrimary(primary: Friend) {
+  return local('friends', { primary })
+}
 export function resetModel() {
   return local('reset', {})
 }
 
-export function localConnection(settings: PersonalState, profile?: Friend): Connection | undefined {
+// IDs from a previous configuration do not grant access to unavailable resources.
+export function availableGrants(
+  catalog: PersonalState['catalog'],
+  kind: 'skills' | 'mcp',
+  ids: string[],
+) {
+  return ids.filter((id) => catalog?.[kind].some((item) => item.id === id))
+}
+
+export function localConnection(
+  settings: PersonalState,
+  profile: Friend = settings.primary ?? defaultProfile,
+): Connection | undefined {
   if (!settings.model) return
+  const tools: string[] = []
+  if (settings.local) {
+    tools.push('fs.read', 'fs.write')
+    if (settings.local.exec) tools.push('sandbox.exec')
+  }
+  for (const id of availableGrants(settings.catalog, 'mcp', profile.mcp ?? []))
+    tools.push('mcp.' + id)
   return {
     config: {
-      url: location.origin + '/local/' + (profile?.id ?? 'default'),
+      url: location.origin + '/local/' + profile.id,
       token: token(),
       personal: true,
     },
-    info: { name: profile?.name ?? 'Friday Agent', model: settings.model.model, tools: [] },
+    info: { name: profile.name, model: settings.model.model, tools },
   }
 }

@@ -6,6 +6,7 @@ import {
   saveModel,
   resetModel,
   saveFriends,
+  savePrimary,
   localConnection,
   type Friend,
 } from '../src/personal'
@@ -153,4 +154,81 @@ it.each([
   await loadPersonal()
   expect(location.hash).toBe(hash)
   expect(new Headers(request.mock.calls[0]![1]!.headers).has('X-Friday-Link')).toBe(false)
+})
+
+const primary = {
+  id: 'default',
+  name: 'Nimbus',
+  gender: '',
+  persona: 'Tutor',
+  memory: 'private note',
+  skills: ['write'],
+  mcp: ['library'],
+}
+const catalog = {
+  skills: [{ id: 'write', name: 'Write' }],
+  mcp: [{ id: 'library', name: 'Library' }],
+}
+it('round-trips the default profile independently and exposes only public connection details', async () => {
+  vi.stubGlobal('fetch', request)
+  const full = { ...state, primary, catalog }
+  request.mockResolvedValueOnce(Response.json(full))
+  const saved = await savePrimary(primary)
+  expect(saved).toEqual(full)
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    '/local/v1/friends',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ primary }),
+    }),
+  )
+  const local = localConnection(saved)!
+  expect(local.info).toEqual({ name: 'Nimbus', model: model.model, tools: ['mcp.library'] })
+  expect(local.config.url).toBe(location.origin + '/local/default')
+  expect(JSON.stringify(local)).not.toContain(primary.memory)
+  expect(localConnection(saved, friend)!.info.name).toBe(friend.name)
+  expect(localConnection(state)!.info.name).toBe('Friday Agent')
+})
+
+it('rejects invalid default ids, oversized memory, malformed catalog entries and duplicate grants', async () => {
+  vi.stubGlobal('fetch', request)
+  for (const extra of [
+    { primary: friend },
+    { friends: [primary] },
+    { primary: { ...primary, memory: 'm'.repeat(4001) } },
+    { friends: [{ ...friend, mcp: ['a', 'a'] }] },
+    { primary: { ...primary, skills: ['../bad'] } },
+    { catalog: { ...catalog, skills: [{ id: 'invalid id', name: 'Read' }] } },
+    { catalog: { ...catalog, mcp: [...catalog.mcp, ...catalog.mcp] } },
+  ]) {
+    request.mockResolvedValueOnce(Response.json({ ...state, ...extra }))
+    await expect(loadPersonal()).rejects.toThrow()
+  }
+})
+
+it('projects a local tool list for each profile using only present capabilities', async () => {
+  vi.stubGlobal('fetch', request)
+  const local = { exec: true, trust: false, workspace: '/work/shared' }
+  request.mockResolvedValueOnce(Response.json({ ...state, primary, catalog, local }))
+  const data = await loadPersonal()
+  expect(data.local).toEqual(local)
+  expect(localConnection(data)?.info.tools).toEqual([
+    'fs.read',
+    'fs.write',
+    'sandbox.exec',
+    'mcp.library',
+  ])
+  expect(localConnection(data, friend)?.info.tools).toEqual(['fs.read', 'fs.write', 'sandbox.exec'])
+  expect(
+    localConnection(
+      { ...data, local: { exec: false, trust: true } },
+      { ...friend, mcp: ['removed'] },
+    )?.info.tools,
+  ).toEqual(['fs.read', 'fs.write'])
+  expect(localConnection({ ...data, catalog: undefined })?.info.tools).toEqual([
+    'fs.read',
+    'fs.write',
+    'sandbox.exec',
+  ])
+  expect(localConnection({ ...data, local: undefined })?.info.tools).toEqual(['mcp.library'])
 })

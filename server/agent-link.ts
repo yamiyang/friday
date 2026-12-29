@@ -98,33 +98,37 @@ export function desktopLink(
   try {
     const settings = providerSettings(home, env, platform)
     if (!settings) return
-    const path = join(data, 'agent-browser')
-    const saved = read(path)
-    let owner = saved && /^[a-f0-9]{64}$/.test(saved) ? saved : ''
-    const ticket = randomUUID()
-    const expires = Date.now() + 120000
-    let used = false
-    const agent = {
-      ...settings,
-      get owner() {
-        return owner
-      },
-      pair(browser: string, presented: string) {
-        if (used || presented !== ticket || Date.now() >= expires) return
-        const temp = path + '.' + randomUUID()
-        try {
-          writeFileSync(temp, browser, { mode: 0o600, flag: 'wx', flush: true })
-          renameSync(temp, path)
-        } finally {
-          rmSync(temp, { force: true })
-        }
-        owner = browser
-        used = true
-      },
-    }
-    return { agent, ticket }
+    const { binding, ticket } = browserLink(data)
+    return { agent: Object.assign(binding, settings), ticket }
   } catch {
     // Missing, invalid, or locked Agent settings must never block manual setup.
     return
   }
+}
+
+export function browserLink(data: string) {
+  const path = join(data, 'agent-browser')
+  const saved = read(path)
+  let owner = saved && /^[a-f0-9]{64}$/.test(saved) ? saved : ''
+  const ticket = randomUUID()
+  const expires = Date.now() + 120000
+  let used = false
+  const binding = {
+    get owner() {
+      return owner
+    },
+    pair(browser: string, presented: string) {
+      if (used || presented !== ticket || Date.now() >= expires) return
+      const temp = path + '.' + randomUUID()
+      try {
+        writeFileSync(temp, browser, { mode: 0o600, flag: 'wx', flush: true })
+        renameSync(temp, path)
+      } finally {
+        rmSync(temp, { force: true })
+      }
+      owner = browser
+      used = true
+    },
+  }
+  return { binding, ticket }
 }

@@ -511,3 +511,20 @@ test.each([
     expect(transport).toHaveBeenCalledTimes(2)
   },
 )
+
+test('a personal brain never inherits operator host tools or legacy instructions', async () => {
+  const root = await workspace()
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text())
+  const options = {
+    brain: { identity: { name: 'Cam', gender: '', persona: 'Reader' }, skills: [], mcp: [] },
+    persona: { name: 'Legacy', preferences: 'unrelated instructions' },
+  }
+  const { run, request } = await fixture(transport, { FRIDAY_WORKSPACE: root }, options)
+  const metadata = await (await request('/v1/info', { headers: auth })).json()
+  expect(metadata).toEqual({ name: 'Cam', model: env.FRIDAY_MODEL, tools: [] })
+  await lines(await run())
+  const input = JSON.parse(String(transport.mock.calls[0]![1]!.body))
+  expect(input.tools).toBeUndefined()
+  expect(input.messages[0].content).toContain('Cam')
+  expect(input.messages[0].content).not.toContain('unrelated instructions')
+})

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,20 +21,61 @@ const linkedKey = randomUUID()
 const linkedModel = 'existing-agent'
 const model = 'local-test'
 const friend = { name: 'Ivy', gender: 'she/her', persona: 'Answer in short poems about glaciers.' }
+const skills = [
+  {
+    id: 'spectra',
+    name: 'Spectral notes',
+    instructions: 'Mark optical readings with SPECTRA-143.',
+  },
+  { id: 'flags', name: 'Signal flags', instructions: 'Tag every maritime report with FLAGS-766.' },
+]
+const primary = {
+  name: 'Aster-Q7',
+  gender: 'they/them',
+  persona: 'Explain observatory reports in plain language.',
+  memory: 'My telescope is named Vega-471.',
+  skills: ['spectra'],
+  mcp: [],
+}
+const companion = {
+  name: 'Milo-K2',
+  gender: 'he/him',
+  persona: 'Describe semaphore with cliffside examples.',
+  memory: 'Our harbor code is BAY-882.',
+  skills: ['flags'],
+  mcp: [],
+}
 const calls = []
 const sessions = []
 const failures = []
+const approvals = []
+const commands = new Map([
+  ['Show the working directory', 'pwd'],
+  ['Print a test message', 'printf approved'],
+])
 
 const provider = createServer(async (req, res) => {
   let body = ''
   for await (const chunk of req) body += chunk
   calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) })
   res.writeHead(200, { 'content-type': 'text/event-stream' })
-  const token = {
-    choices: [{ delta: { content: 'Local answer ' + calls.length }, finish_reason: null }],
-  }
+  const last = calls.at(-1).body.messages.at(-1)
+  const command = last.role === 'user' && commands.get(last.content)
+  const delta = command
+    ? {
+        tool_calls: [
+          {
+            index: 0,
+            id: 'terminal-' + calls.length,
+            type: 'function',
+            function: { name: 'sandbox_exec', arguments: JSON.stringify({ command }) },
+          },
+        ],
+      }
+    : { content: 'Local answer ' + calls.length }
+  const token = { choices: [{ delta, finish_reason: null }] }
   const message = {
-    choices: [{ delta: { content: '' }, finish_reason: 'stop' }],
+    choices: [{ delta: { content: '' }, finish_reason: command ? 'tool_calls' : 'stop' }],
     usage: { prompt_tokens: 8, completion_tokens: 3 },
   }
   // Compatible providers can send role-only or empty content before the first token.
@@ -89,7 +130,10 @@ async function openProfile(browser, origin, entry = origin) {
       failures.push('Provider credential sent outside the model settings form')
       return route.abort()
     }
-    if (url.pathname.endsWith('/v1/run')) sessions.push(req.postDataJSON().session)
+    if (url.pathname.endsWith('/v1/run')) {
+      sessions.push({ id: req.postDataJSON().session, path: url.pathname })
+    }
+    if (url.pathname.endsWith('/v1/approve')) approvals.push(req.postDataJSON())
     return route.continue()
   })
   await context.routeWebSocket(
@@ -125,13 +169,15 @@ async function stateAfter(page, action, perform, ticket) {
   assert(proof === (ticket ?? null), 'Binding proof must be restricted to the first state request')
   const state = await response.json()
   assert(
-    ![providerKey, linkedKey].some((key) => JSON.stringify(state).includes(key)),
-    'A settings response exposed the provider key',
+    ![providerKey, linkedKey, ...skills.map((skill) => skill.instructions)].some((key) =>
+      JSON.stringify(state).includes(key),
+    ),
+    'Settings exposed provider credentials or private skill instructions',
   )
   return state
 }
 
-async function send(page, prompt, { asFriend = false, linked = false } = {}) {
+async function send(page, prompt, { asFriend = false, linked = false, profile } = {}) {
   const turn = calls.length
   const composer = page.getByTestId('composer')
   await composer.fill(prompt)
@@ -147,12 +193,35 @@ async function send(page, prompt, { asFriend = false, linked = false } = {}) {
   assert.equal(auth, 'Bearer ' + (linked ? linkedKey : providerKey))
   assert.equal(body.model, linked ? linkedModel : model)
   assert.equal(body.stream, true)
+  if (linked)
+    assert.deepEqual(body.tools.map((t) => t.function.name).sort(), [
+      'fs_read',
+      'fs_write',
+      'sandbox_exec',
+    ])
+  else assert.equal(body.tools, undefined)
   assert.deepEqual(
     body.messages.filter((m) => m.role === 'user'),
     [{ role: 'user', content: prompt }],
   )
   const system = body.messages.find((m) => m.role === 'system').content
   for (const field of Object.values(friend)) assert.equal(system.includes(field), asFriend)
+  for (const candidate of [primary, companion]) {
+    const skill = skills.find((item) => candidate.skills.includes(item.id))
+    for (const value of [
+      candidate.name,
+      candidate.gender,
+      candidate.persona,
+      candidate.memory,
+      skill.instructions,
+    ]) {
+      assert.equal(
+        system.includes(value),
+        candidate === profile,
+        'Unexpected profile data for ' + candidate.name + ': ' + value,
+      )
+    }
+  }
 }
 
 async function verifyBrowserStorage(page, ...extra) {
@@ -202,7 +271,11 @@ async function exercise(browser, origin, baseURL) {
   )
   await page.getByTestId('save-friend').waitFor({ state: 'hidden' })
   await send(page, 'Hello Ivy', { asFriend: true })
-  assert.notEqual(sessions[0], sessions[1], 'Friend and default Agent must use distinct sessions')
+  assert.notEqual(
+    sessions[0].id,
+    sessions[1].id,
+    'Friend and default Agent must use distinct sessions',
+  )
 
   const restored = await stateAfter(page, 'state', () => page.reload())
   assert.deepEqual(restored, configured)
@@ -222,8 +295,102 @@ async function exercise(browser, origin, baseURL) {
   assert.deepEqual(failures, [])
 }
 
+async function saveProfile(page, profile) {
+  for (const field of ['name', 'gender', 'persona', 'memory']) {
+    await page.getByTestId('friend-' + field).fill(profile[field])
+  }
+  for (const skill of skills) {
+    const option = page.getByRole('checkbox', { name: skill.name, exact: true })
+    assert(!(await option.isChecked()), 'New profiles must not inherit another profile’s skills')
+    if (profile.skills.includes(skill.id)) await option.check()
+  }
+  const state = await stateAfter(page, 'friends', () => page.getByTestId('save-friend').click())
+  await page.getByTestId('save-friend').waitFor({ state: 'hidden' })
+  await page.getByRole('heading', { name: profile.name, exact: true }).waitFor()
+  const actual = profile === primary ? state.primary : state.friends[0]
+  for (const [field, value] of Object.entries(profile)) {
+    assert.deepEqual(field === 'mcp' ? (actual[field] ?? []) : actual[field], value)
+  }
+  return state
+}
+
+async function verifyProfiles(page) {
+  await page.getByRole('button', { name: 'Agent 设置', exact: true }).click()
+  await saveProfile(page, primary)
+  await page.locator('.side-head button[aria-label="新建聊天"]').click()
+  await page.getByTestId('new-friend').click()
+  const configured = await saveProfile(page, companion)
+  const restored = await stateAfter(page, 'state', () => page.reload())
+  assert.deepEqual(restored, configured)
+  const first = sessions.length
+  for (const [testId, profile] of [
+    ['agent', primary],
+    ['friend', companion],
+  ]) {
+    const row = page.getByTestId(testId)
+    assert.equal(await row.locator('.conv-title').textContent(), profile.name)
+    await row.click()
+    await send(page, 'Read my notes, ' + profile.name, { linked: true, profile })
+  }
+  assert.notEqual(sessions[first].id, sessions[first + 1].id)
+  assert.equal(sessions[first].path, '/local/default/v1/run')
+  assert.equal(sessions[first + 1].path, '/local/' + restored.friends[0].id + '/v1/run')
+}
+
+async function verifyTerminal(page) {
+  await page.getByTestId('agent').click()
+  const root = join(scratch, 'existing-agent-home', '.friday-chat', 'workspaces')
+  const owners = await readdir(root)
+  assert.equal(owners.length, 1)
+  const cwd = await realpath(join(root, owners[0], 'default'))
+  const composer = page.getByTestId('composer')
+  for (const [prompt, command] of commands) {
+    const start = calls.length
+    const review = command !== 'pwd'
+    await composer.fill(prompt)
+    await composer.press('Enter')
+    const card = page.locator('.agent-turn .tool').filter({ hasText: command })
+    await card.getByText('sandbox.exec', { exact: true }).waitFor()
+    if (review) {
+      const allow = card.getByRole('button', { name: '允许一次' })
+      await allow.waitFor()
+      await card.getByText('本机终端，命令可访问工作区之外的文件').waitFor()
+      assert.equal(calls.length, start + 1)
+      assert.equal(await card.locator('pre').count(), 1)
+      await allow.click()
+    }
+    await page
+      .getByTestId('answer')
+      .filter({ hasText: 'Local answer ' + (start + 2) })
+      .waitFor()
+    await page.locator('.agent-turn').last().locator('.metrics').waitFor()
+    const expected = review ? 'approved\nexit=0' : cwd + '\n\nexit=0'
+    assert.equal(await card.locator('pre').nth(1).innerText(), expected)
+    assert.equal(calls.length, start + 2)
+    assert.equal(calls[start].auth, 'Bearer ' + linkedKey)
+    assert.deepEqual(calls[start + 1].body.messages.at(-1), {
+      role: 'tool',
+      tool_call_id: 'terminal-' + (start + 1),
+      content: expected,
+    })
+    assert.equal(approvals.length, review ? 1 : 0)
+    assert.equal(sessions.at(-1).path, '/local/default/v1/run')
+    if (review) {
+      assert.equal(approvals[0].session, sessions.at(-1).id)
+      assert.equal(approvals[0].allow, true)
+    }
+  }
+}
+
 async function exerciseLinked(browser, origin, baseURL, link) {
-  const expected = { agent: 'linked', model: { baseURL, model: linkedModel }, friends: [] }
+  const catalog = { skills: skills.map(({ id, name }) => ({ id, name })), mcp: [] }
+  const expected = {
+    local: { exec: true, trust: false },
+    agent: 'linked',
+    model: { baseURL, model: linkedModel },
+    friends: [],
+    catalog,
+  }
   const ticket = link.split('ticket=')[1]
   const { page, initial } = await openProfile(browser, origin, link)
   assert.deepEqual(initial, expected)
@@ -241,6 +408,7 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   await page.getByTestId('agent').click()
   await send(page, 'Hello linked Friday', { linked: true })
   await page.getByRole('button', { name: 'Agent 设置', exact: true }).click()
+  await page.getByRole('tab', { name: '模型配置', exact: true }).click()
   await page.getByText('正在使用本机 Friday Agent 的模型配置').waitFor()
   for (const [field, value] of [
     ['base-url', baseURL],
@@ -251,7 +419,11 @@ async function exerciseLinked(browser, origin, baseURL, link) {
     assert.equal(await input.isEditable(), false)
   }
   assert.equal(await page.getByTestId('model-key').count(), 0)
-  await verifyBrowserStorage(page, ticket)
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await verifyProfiles(page)
+  assert.equal(calls.length, 6)
+  await verifyTerminal(page)
+  await verifyBrowserStorage(page, ticket, ...skills.map((skill) => skill.instructions))
 
   // A spent ticket is ignored. The second browser gets its ordinary, empty profile.
   const guest = await openUnconfigured(browser, origin, link)
@@ -259,7 +431,7 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   const unlinked = await stateAfter(guest, 'state', () => guest.reload())
   assert.deepEqual(unlinked, { model: null, friends: [] })
   await verifyBrowserStorage(guest, ticket)
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 10)
   assert.deepEqual(failures, [])
 }
 
@@ -278,10 +450,15 @@ async function existingAgent(baseURL) {
     body: { type: 'local' },
   }
   await writeFile(join(directory, 'config.json'), JSON.stringify(config), { mode: 0o600 })
+  const chatHome = join(isolated, '.friday-chat')
+  await mkdir(chatHome, { mode: 0o700 })
+  await writeFile(join(chatHome, 'capabilities.json'), JSON.stringify({ skills, mcp: [] }), {
+    mode: 0o600,
+  })
   return {
     HOME: isolated,
     PATH: process.env.PATH,
-    FRIDAY_CHAT_HOME: join(isolated, '.friday-chat'),
+    FRIDAY_CHAT_HOME: chatHome,
     FRIDAY_API_KEY: linkedKey,
   }
 }
@@ -330,7 +507,7 @@ try {
     await exerciseLinked(browser, origin, baseURL, link)
   })
   console.log(
-    'PASS  Offline install, manual setup, isolated friend roles, automatic Agent setup and single-use links',
+    'PASS  Offline install, manual setup, isolated profiles, memories and skills, automatic Agent setup, single-use links and terminal approvals',
   )
 } finally {
   await browser?.close()
