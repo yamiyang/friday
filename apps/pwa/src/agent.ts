@@ -8,9 +8,48 @@ export type AgentEvent =
   | { type: 'done'; used: number; steps: number }
   | { type: 'error'; code: string }
 
-class AgentError extends Error {}
+// Local failures never include response bodies, exception strings or credentials.
+const failures = {
+  INVALID_ENDPOINT: 'Use HTTPS or a loopback URL without credentials, query or fragment.',
+  INVALID_RESPONSE: 'Invalid agent response.',
+  TRUNCATED_RESPONSE: 'Invalid agent response. Stream ended before completion.',
+  UNAUTHORIZED: 'Check the agent token.',
+  FORBIDDEN: 'Check the agent token.',
+  BUSY: 'Agent is busy.',
+  APPROVAL_EXPIRED: 'Approval has expired.',
+  HTTP_ERROR: 'Agent request failed.',
+  INVALID_APPROVAL: 'Invalid approval.',
+  INVALID_REQUEST: 'Invalid agent request.',
+  TIMEOUT: 'Agent request timed out.',
+  NETWORK: 'Could not reach the agent.',
+}
+class AgentError extends Error {
+  readonly code: keyof typeof failures
+  constructor(code: keyof typeof failures) {
+    super(failures[code])
+    this.code = code
+  }
+}
+export function agentErrorCode(error: unknown) {
+  return error instanceof AgentError ? error.code : 'NETWORK'
+}
+
+// Only the bridge may send these terminal error codes.
+const bridgeErrors = new Set([
+  'DENIED',
+  'TIMEOUT',
+  'RUN_FAILED',
+  'OUTPUT_LIMIT',
+  'PROVIDER_AUTH',
+  'PROVIDER_RATE_LIMIT',
+  'PROVIDER_UNAVAILABLE',
+  'PROVIDER_RESPONSE',
+  'PROVIDER_REQUEST',
+  'PROVIDER_NETWORK',
+])
+
 function invalid(): never {
-  throw new AgentError('Invalid agent response.')
+  throw new AgentError('INVALID_RESPONSE')
 }
 
 function endpoint({ url, token }: AgentConfig) {
@@ -20,16 +59,16 @@ function endpoint({ url, token }: AgentConfig) {
     /\/\.{1,2}(?:\/|$)/.test(url) ||
     !URL.canParse(url)
   ) {
-    throw new AgentError('Use HTTPS or a loopback URL without credentials, query or fragment.')
+    throw new AgentError('INVALID_ENDPOINT')
   }
   const base = new URL(url)
   if (
     base.protocol !== 'https:' &&
     !/^(?:localhost|\[::1\]|127(?:\.\d+){3})$/.test(base.hostname)
   ) {
-    throw new AgentError('Use HTTPS or a loopback URL.')
+    throw new AgentError('INVALID_ENDPOINT')
   }
-  if (!/^[!-~]{32,}$/.test(token)) throw new AgentError('Check the agent token.')
+  if (!/^[!-~]{32,}$/.test(token)) throw new AgentError('UNAUTHORIZED')
   return base.href.replace(/\/$/, '')
 }
 
@@ -66,19 +105,19 @@ async function request<T>(
       credentials: 'omit',
       referrerPolicy: config.personal ? 'same-origin' : 'no-referrer',
     })
-    if (response.status === 401 || response.status === 403)
-      throw new AgentError('Check the agent token.')
+    if (response.status === 401) throw new AgentError('UNAUTHORIZED')
+    if (response.status === 403) throw new AgentError('FORBIDDEN')
     if (response.status === 409)
-      throw new AgentError(action === 'approve' ? 'Approval has expired.' : 'Agent is busy.')
-    if (!response.ok) throw new AgentError('Agent request failed.')
+      throw new AgentError(action === 'approve' ? 'APPROVAL_EXPIRED' : 'BUSY')
+    if (!response.ok) throw new AgentError('HTTP_ERROR')
     const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
     if (mime !== (action === 'run' ? 'application/x-ndjson' : 'application/json')) invalid()
     return await read(response, active)
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Agent request cancelled.', 'AbortError')
-    if (timeout.aborted) throw new AgentError('Agent request timed out.')
+    if (timeout.aborted) throw new AgentError('TIMEOUT')
     if (error instanceof AgentError) throw error
-    throw new AgentError('Could not reach the agent.')
+    throw new AgentError('NETWORK')
   }
 }
 
@@ -111,7 +150,7 @@ export async function approve(
   allow: boolean,
 ): Promise<void> {
   if (!uuid(session) || !uuid(id) || typeof allow !== 'boolean')
-    throw new AgentError('Invalid approval.')
+    throw new AgentError('INVALID_APPROVAL')
   await request(config, 'approve', { session, id, allow }, undefined, async (response, active) => {
     const data: unknown = await readJson(response, active)
     if (!object(data) || data.ok !== true) invalid()
@@ -166,7 +205,7 @@ function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function eventFrom(line: string): AgentEvent {
+function eventFrom(line: string): AgentEvent | undefined {
   const data = parse(line)
   if (!object(data)) invalid()
   const { type, id, name, args, text, result, used, steps, code } = data
@@ -175,8 +214,9 @@ function eventFrom(line: string): AgentEvent {
       return { type }
     case 'text':
     case 'reasoning':
-      if (typeof text !== 'string' || !text) invalid()
-      return { type, text }
+      if (typeof text !== 'string') invalid()
+      // Some compatible providers emit empty role or finish deltas. Spaces still carry content.
+      return text === '' ? undefined : { type, text }
     case 'tool':
     case 'approval':
     case 'result':
@@ -192,13 +232,7 @@ function eventFrom(line: string): AgentEvent {
       if (!count(used) || !count(steps)) invalid()
       return { type, used, steps }
     case 'error':
-      if (
-        code !== 'DENIED' &&
-        code !== 'TIMEOUT' &&
-        code !== 'RUN_FAILED' &&
-        code !== 'OUTPUT_LIMIT'
-      )
-        invalid()
+      if (typeof code !== 'string' || !bridgeErrors.has(code)) invalid()
       return { type, code }
     default:
       invalid()
@@ -213,13 +247,14 @@ export async function runAgent(
   signal: AbortSignal,
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > 12000)
-    throw new AgentError('Invalid agent request.')
+    throw new AgentError('INVALID_REQUEST')
   await request(config, 'run', { session, message }, signal, async (response, active) => {
     let pending = ''
     const dispatch = (line: string) => {
       active.throwIfAborted()
       if (!line.trim()) return false
       const event = eventFrom(line)
+      if (!event) return false
       onEvent(event)
       return event.type === 'error' || event.type === 'done'
     }
@@ -229,6 +264,6 @@ export async function runAgent(
       pending = lines.pop()!
       for (const line of lines) if (dispatch(line)) return
     }
-    if (!dispatch(pending)) invalid()
+    if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
   })
 }

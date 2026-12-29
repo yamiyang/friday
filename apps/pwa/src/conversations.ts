@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { approve, runAgent, type AgentEvent } from './agent'
+import { agentErrorCode, approve, runAgent, type AgentEvent } from './agent'
 import type { Connection } from './Dialogs'
 import { beginTurn, progress, type Turn } from './timeline'
 
@@ -52,7 +52,9 @@ export function useConversations() {
       publish(true)
     }
     void runAgent(link.config, current.session, message, push, control.signal)
-      .catch(() => push({ type: 'error', code: control.signal.aborted ? 'STOP' : 'NETWORK' }))
+      .catch((error) =>
+        push({ type: 'error', code: control.signal.aborted ? 'STOP' : agentErrorCode(error) }),
+      )
       .finally(() => {
         if (running.current.get(id) === control) {
           running.current.delete(id)

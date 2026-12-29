@@ -50,7 +50,7 @@ Requests use an Authorization bearer token and JSON bodies. The integrated path 
 | POST /v1/run | Accepts session and message, up to 12,000 UTF-16 code units, and responds with newline-delimited JSON |
 | POST /v1/approve | Accepts session, id and boolean allow. A stale or mismatched decision returns 409. |
 
-The event stream carries thinking, optional provider-supplied reasoning text, answer text, tool, approval, result and one terminal done or error event. The view matches tool output by ID and groups adjacent text chunks. It never synthesizes a private reasoning trace. A stopped or disconnected stream cancels the active request. Cancellation cannot undo a committed write. A turn has a three-minute deadline including approvals.
+The event stream carries thinking, optional provider-supplied reasoning text, answer text, tool, approval, result and one terminal done or error event. The view matches tool output by ID and groups adjacent text chunks. It never synthesizes a private reasoning trace. An empty content fragment carries no visible text. The gateway and client ignore it, preserve whitespace and keep reading until the terminal event. If the stream ends without a terminal event, the client keeps partial text and flags the incomplete response. The gateway reports model authentication, rate limits, provider outages, rejected requests, transport failures and malformed responses using fixed error codes. It never forwards upstream error bodies. A stopped or disconnected stream cancels the active request. Cancellation cannot undo a committed write. A turn has a three-minute deadline including approvals.
 
 ![Reviewing an explicit tool call](approval.png)
 

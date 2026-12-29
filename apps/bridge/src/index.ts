@@ -48,6 +48,18 @@ export function bridgeSettings(env: Env) {
 const line = (event: object) => JSON.stringify(event) + '\n'
 type Review = { id: string; resolve: (allow: boolean) => void }
 
+// Never send provider response bodies, endpoint details or raw SDK errors to the UI.
+const providerErrors = new Map([
+  ['transport_error', 'PROVIDER_NETWORK'],
+  ['invalid_response', 'PROVIDER_RESPONSE'],
+  ['http_401', 'PROVIDER_AUTH'],
+  ['http_403', 'PROVIDER_AUTH'],
+  ['http_429', 'PROVIDER_RATE_LIMIT'],
+  ['http_408', 'TIMEOUT'],
+  ['http_504', 'TIMEOUT'],
+  ['timeout', 'TIMEOUT'],
+])
+
 // One SDK session preserves completed turns only. It can own at most one live response.
 function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptions, 'persona'>>) {
   let stream: ServerResponse | undefined
@@ -55,6 +67,7 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
   let bytes: number
   let upstreamBytes: number
   let pending: Review | undefined
+  let failure: string
   let actionId: string
   function decide(id: string, allow: boolean) {
     if (pending?.id !== id) return false
@@ -99,7 +112,12 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
     onModelStart: () => emit({ type: 'thinking' }),
     onEvent(event) {
       if (event.type === 'reasoning.delta') emit({ type: 'reasoning', text: event.text })
-      if (event.type === 'text.delta') emit({ type: 'text', text: event.text })
+      // Empty deltas can accompany roles, reasoning and finish markers. Preserve real whitespace.
+      if (event.type === 'text.delta' && event.text !== '') emit({ type: 'text', text: event.text })
+      if (event.type === 'error')
+        failure =
+          providerErrors.get(event.code) ??
+          (event.code.startsWith('http_5') ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_REQUEST')
       if (event.type === 'completed' && event.reply.kind === 'tool') {
         const { name, args } = event.reply.action
         if (Object.values(args).some((value) => typeof value !== 'string'))
@@ -123,7 +141,8 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
       'content-type': 'application/x-ndjson; charset=utf-8',
       'x-accel-buffering': 'no',
     })
-    let final: object = { type: 'error', code: 'RUN_FAILED' }
+    failure = 'RUN_FAILED'
+    let final: object | undefined
     try {
       const state = await friday.send(
         message,
@@ -135,7 +154,7 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
       )
       if (state.status === 'completed')
         final = { type: 'done', used: state.used, steps: state.step }
-      else if (state.output === 'denied') final = { type: 'error', code: 'DENIED' }
+      else if (state.output === 'denied') failure = 'DENIED'
     } catch {
       // Keep the generic error. SDK exceptions may contain sensitive configuration.
     } finally {
@@ -146,7 +165,11 @@ function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptio
     }
     if (!res.destroyed)
       res.end(
-        line(controller.signal.aborted ? { type: 'error', code: controller.signal.reason } : final),
+        line(
+          controller.signal.aborted
+            ? { type: 'error', code: controller.signal.reason }
+            : (final ?? { type: 'error', code: failure }),
+        ),
       )
   }
   return {

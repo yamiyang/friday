@@ -18,7 +18,12 @@ import type { PersonalState } from '../src/personal'
 import type { ComponentProps } from 'react'
 import type { PersonalSettings } from '../src/PersonalSettings'
 
-vi.mock('../src/agent', () => ({ runAgent: vi.fn(), approve: vi.fn(), probe: vi.fn() }))
+vi.mock('../src/agent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/agent')>()),
+  runAgent: vi.fn(),
+  approve: vi.fn(),
+  probe: vi.fn(),
+}))
 const model = { baseURL: 'http://localhost:9898/v1', model: 'chat-test' }
 const friend = { id: crypto.randomUUID(), name: '阿秋', gender: '女', persona: '健谈' }
 const fresh = { model: null, friends: [] }

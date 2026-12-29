@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   CircleAlert,
 } from 'lucide-react'
+import { agentErrorCode } from './agent'
 import { Markdown } from './components/Markdown'
 import type { OptionsReplyHandler } from './lib/options'
 import type { Turn, Tool } from './timeline'
@@ -40,7 +41,7 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
 type Vote = (id: string, allow: boolean) => Promise<void>
 function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: Vote }) {
   const [choice, choose] = useState<boolean>()
-  const [failed, fail] = useState(false)
+  const [failed, fail] = useState('')
   const waiting = tool.status === 'approval' && active
   const done = tool.status === 'done'
   const status = done
@@ -55,12 +56,12 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
             ? '已允许'
             : '已拒绝'
   async function submit(allow: boolean) {
-    fail(false)
+    fail('')
     choose(allow)
     try {
       await vote(tool.id, allow)
-    } catch {
-      fail(true)
+    } catch (error) {
+      fail(errors.get(agentErrorCode(error)) ?? '授权失败，请重试')
       choose(undefined)
     }
   }
@@ -91,7 +92,7 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
       </details>
       {waiting && choice === undefined && (
         <div className="vote">
-          {failed && <span role="alert">授权失败，请重试</span>}
+          {failed && <span role="alert">{failed}</span>}
           <button className="btn small" onClick={() => submit(false)}>
             拒绝
           </button>
@@ -104,13 +105,31 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
   )
 }
 
-const errors: Record<string, string> = {
-  DENIED: '已拒绝此操作',
-  TIMEOUT: '本轮对话超时',
-  OUTPUT_LIMIT: '输出超过限制',
-  STOP: '已停止生成',
-  RUN_FAILED: '本轮执行失败',
-}
+const errors = new Map(
+  Object.entries({
+    DENIED: '已拒绝此操作',
+    TIMEOUT: '本轮对话超时，请缩短输入或稍后重试。',
+    OUTPUT_LIMIT: '输出超过限制',
+    STOP: '已停止生成',
+    RUN_FAILED: '本轮执行失败',
+    INVALID_ENDPOINT: 'Agent 地址无效，请使用 HTTPS 或本机地址。',
+    INVALID_REQUEST: '消息为空或过长，请输入 1 至 12000 个字符。',
+    INVALID_RESPONSE: 'Agent 返回的数据格式无效，请检查网关地址和版本。',
+    TRUNCATED_RESPONSE: 'Agent 响应不完整，请重试或检查网关连接。',
+    UNAUTHORIZED: 'Agent 身份验证失败，请重新连接并检查访问令牌。',
+    FORBIDDEN: 'Agent 拒绝访问，请检查当前站点的访问权限。',
+    BUSY: '请检查模型配置。若对话正在处理中，请稍后重试。',
+    INVALID_APPROVAL: '授权请求无效，请重新发送消息。',
+    APPROVAL_EXPIRED: '授权请求已过期，请重新发送消息。',
+    HTTP_ERROR: 'Agent 服务请求失败，请检查服务状态后重试。',
+    PROVIDER_AUTH: '模型服务认证失败，请检查 API Key 和模型访问权限。',
+    PROVIDER_RATE_LIMIT: '模型服务已限流或额度不足，请检查用量并稍后重试。',
+    PROVIDER_UNAVAILABLE: '模型服务暂时不可用，请稍后重试。',
+    PROVIDER_RESPONSE: '模型服务返回了无法解析的内容，请检查接口是否兼容 OpenAI 协议。',
+    PROVIDER_REQUEST: '模型服务拒绝了请求，请检查 Base URL、模型名称和输入内容。',
+    PROVIDER_NETWORK: 'Agent 无法连接模型服务，请检查 Base URL 和 Agent 所在机器的网络。',
+  }),
+)
 
 export function AgentTurn({
   turn,
@@ -159,7 +178,7 @@ export function AgentTurn({
       {turn.error && (
         <div className="failure">
           <CircleAlert />
-          {errors[turn.error] || '连接中断，请检查 Agent'}
+          {errors.get(turn.error) ?? '连接中断，请检查 Agent'}
           <button className="btn ghost small" onClick={() => reuse(turn.message)}>
             重试
           </button>

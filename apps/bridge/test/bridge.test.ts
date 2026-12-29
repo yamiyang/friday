@@ -202,9 +202,12 @@ test('malformed, oversized or untyped requests cannot invoke the SDK', async () 
 
 test('streams provider events through the SDK and scopes conversation history by UUID', async () => {
   const frames = [
-    { choices: [{ finish_reason: null, delta: { reasoning_content: 'Checking' } }] },
+    { choices: [{ finish_reason: null, delta: { role: 'assistant', content: '' } }] },
+    { choices: [{ finish_reason: null, delta: { reasoning_content: 'Checking', content: '' } }] },
     { choices: [{ finish_reason: null, delta: { content: '你' } }] },
-    { choices: [{ finish_reason: 'stop', delta: { content: '好' } }], usage },
+    { choices: [{ finish_reason: null, delta: { content: ' ' } }] },
+    { choices: [{ finish_reason: null, delta: { content: '好' } }] },
+    { choices: [{ finish_reason: 'stop', delta: { content: '' } }], usage },
   ]
   const sse = frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join('') + 'data: [DONE]\n\n'
   const transport = vi
@@ -216,6 +219,7 @@ test('streams provider events through the SDK and scopes conversation history by
     { type: 'thinking' },
     { type: 'reasoning', text: 'Checking' },
     { type: 'text', text: '你' },
+    { type: 'text', text: ' ' },
     { type: 'text', text: '好' },
     { type: 'done', steps: 1, used: 3 },
   ])
@@ -229,7 +233,7 @@ test('streams provider events through the SDK and scopes conversation history by
   expect(body(0)).not.toHaveProperty('tools')
   expect(body(1).messages.slice(1)).toEqual([
     { role: 'user', content: 'hello' },
-    { role: 'assistant', content: '你好' },
+    { role: 'assistant', content: '你 好' },
     { role: 'user', content: 'continue' },
   ])
   expect(body(2).messages.slice(1)).toEqual([{ role: 'user', content: 'another' }])
@@ -241,11 +245,8 @@ test('ungranted tools and provider failures cannot leak errors or secrets', asyn
     .mockResolvedValueOnce(tool('fs_read', { path: 'file' }))
     .mockRejectedValueOnce(new Error(env.FRIDAY_API_KEY))
   const { run } = await fixture(transport)
-  for (let i = 0; i < 2; i++)
-    expect(await lines(await run())).toEqual([
-      { type: 'thinking' },
-      { type: 'error', code: 'RUN_FAILED' },
-    ])
+  for (const code of ['PROVIDER_RESPONSE', 'PROVIDER_NETWORK'])
+    expect(await lines(await run())).toEqual([{ type: 'thinking' }, { type: 'error', code }])
 })
 
 async function pending(response: Response) {
@@ -421,11 +422,8 @@ test('rejects oversized upstream frames before provider parsing', async () => {
     { type: 'thinking' },
     { type: 'error', code: 'OUTPUT_LIMIT' },
   ])
-  for (let i = 0; i < 2; i++)
-    expect(await lines(await run())).toEqual([
-      { type: 'thinking' },
-      { type: 'error', code: 'RUN_FAILED' },
-    ])
+  for (const code of ['PROVIDER_RESPONSE', 'PROVIDER_UNAVAILABLE'])
+    expect(await lines(await run())).toEqual([{ type: 'thinking' }, { type: 'error', code }])
 })
 
 test('disconnecting with an approval outstanding expires the decision', async () => {
@@ -486,3 +484,30 @@ test('official client receives approval while streaming and can resume the turn'
   expect(events).toEqual(['thinking', 'tool', 'approval', 'result', 'thinking', 'text', 'done'])
   expect(await readFile(join(root, args.path), 'utf8')).toBe(args.content)
 })
+
+test.each([
+  [400, 'PROVIDER_REQUEST'],
+  [401, 'PROVIDER_AUTH'],
+  [403, 'PROVIDER_AUTH'],
+  [404, 'PROVIDER_REQUEST'],
+  [408, 'TIMEOUT'],
+  [429, 'PROVIDER_RATE_LIMIT'],
+  [502, 'PROVIDER_UNAVAILABLE'],
+  [504, 'TIMEOUT'],
+] as const)(
+  'maps provider status %i to a safe error without leaking the response or poisoning subsequent turns',
+  async (status, code) => {
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(env.FRIDAY_API_KEY, { status }))
+      .mockResolvedValueOnce(text())
+    const { run } = await fixture(transport)
+    expect(await lines(await run())).toEqual([{ type: 'thinking' }, { type: 'error', code }])
+    expect(await lines(await run())).toEqual([
+      { type: 'thinking' },
+      { type: 'text', text: 'Hi' },
+      { type: 'done', used: 3, steps: 1 },
+    ])
+    expect(transport).toHaveBeenCalledTimes(2)
+  },
+)

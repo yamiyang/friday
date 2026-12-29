@@ -30,10 +30,18 @@ const provider = createServer(async (req, res) => {
   for await (const chunk of req) body += chunk
   calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) })
   res.writeHead(200, { 'content-type': 'text/event-stream' })
+  const token = {
+    choices: [{ delta: { content: 'Local answer ' + calls.length }, finish_reason: null }],
+  }
   const message = {
-    choices: [{ delta: { content: 'Local answer ' + calls.length }, finish_reason: 'stop' }],
+    choices: [{ delta: { content: '' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 8, completion_tokens: 3 },
   }
+  // Compatible providers can send role-only or empty content before the first token.
+  res.write(
+    'data: {"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+  )
+  res.write('data: ' + JSON.stringify(token) + '\n\n')
   res.end('data: ' + JSON.stringify(message) + '\n\ndata: [DONE]\n\n')
 })
 
@@ -132,6 +140,8 @@ async function send(page, prompt, { asFriend = false, linked = false } = {}) {
     .getByTestId('answer')
     .filter({ hasText: 'Local answer ' + (turn + 1) })
     .waitFor()
+  await page.getByText('1 步 · 3 tokens', { exact: true }).waitFor()
+  assert.equal(await page.locator('.agent-turn .failure').count(), 0)
   const { path, auth, body } = calls[turn]
   assert.equal(path, '/v1/chat/completions')
   assert.equal(auth, 'Bearer ' + (linked ? linkedKey : providerKey))

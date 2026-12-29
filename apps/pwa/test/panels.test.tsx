@@ -7,7 +7,10 @@ import { restoreIdentity, type Direct } from '../src/direct'
 import { probe } from '../src/agent'
 import type { Tool, Turn } from '../src/timeline'
 
-vi.mock('../src/agent', () => ({ probe: vi.fn() }))
+vi.mock('../src/agent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/agent')>()),
+  probe: vi.fn(),
+}))
 vi.mock('../src/direct', () => ({ restoreIdentity: vi.fn() }))
 const qr = vi.hoisted(() =>
   vi.fn<(text: string, options: { width: number; margin: number }) => Promise<string>>(),
@@ -47,8 +50,8 @@ it('opens the Friday dialog with an accessible name and closes by click or cance
   )
   const dialog = screen.getByRole('dialog', { name: 'Account' })
   expect(dialog.getAttribute('aria-modal')).toBe('true')
-  fireEvent.keyDown(window,{key:'Escape'})
-  fireEvent.keyDown(window,{key:'x'})
+  fireEvent.keyDown(window, { key: 'Escape' })
+  fireEvent.keyDown(window, { key: 'x' })
   fireEvent.mouseDown(dialog)
   fireEvent.mouseDown(dialog.parentElement!)
   fireEvent.click(button('关闭'))
@@ -184,7 +187,7 @@ it('handles clipboard failures and clears transient copy feedback', async () => 
 function turnView() {
   const vote = vi.fn().mockResolvedValue(undefined)
   const reuse = vi.fn()
-  const turn: Turn = { createdAt:1234, message: 'help', parts: [], thinking: true }
+  const turn: Turn = { createdAt: 1234, message: 'help', parts: [], thinking: true }
   const node = (next: Partial<Turn>) => (
     <AgentTurn turn={{ ...turn, thinking: false, ...next }} vote={vote} reuse={reuse} />
   )

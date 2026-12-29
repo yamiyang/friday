@@ -13,7 +13,12 @@ import { createIdentity } from '@friday/core'
 import { App } from '../src/App'
 import type { Direct, DirectState } from '../src/direct'
 import { approve, runAgent, probe, type AgentEvent } from '../src/agent'
-vi.mock('../src/agent', () => ({ approve: vi.fn(), probe: vi.fn(), runAgent: vi.fn() }))
+vi.mock('../src/agent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/agent')>()),
+  approve: vi.fn(),
+  probe: vi.fn(),
+  runAgent: vi.fn(),
+}))
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,AA') } }))
 
 const peer = {

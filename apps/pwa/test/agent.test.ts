@@ -192,16 +192,24 @@ test('streams each typed event in order across arbitrary byte boundaries includi
     }),
   )
 })
-test.each(['DENIED', 'TIMEOUT', 'RUN_FAILED', 'OUTPUT_LIMIT'])(
-  'error %s ends a stream immediately',
-  async (code) => {
-    const error = { type: 'error', code }
-    respond(stream(JSON.stringify(error) + '\n' + JSON.stringify(done)))
-    const receive = vi.fn()
-    await run(receive)
-    expect(receive).toHaveBeenCalledExactlyOnceWith(error)
-  },
-)
+test.each([
+  'DENIED',
+  'TIMEOUT',
+  'RUN_FAILED',
+  'OUTPUT_LIMIT',
+  'PROVIDER_AUTH',
+  'PROVIDER_RATE_LIMIT',
+  'PROVIDER_UNAVAILABLE',
+  'PROVIDER_RESPONSE',
+  'PROVIDER_REQUEST',
+  'PROVIDER_NETWORK',
+])('error %s ends a stream immediately', async (code) => {
+  const error = { type: 'error', code }
+  respond(stream(JSON.stringify(error) + '\n' + JSON.stringify(done)))
+  const receive = vi.fn()
+  await run(receive)
+  expect(receive).toHaveBeenCalledExactlyOnceWith(error)
+})
 test.each([
   ['x', 'hello'],
   [session, '  '],
@@ -223,7 +231,10 @@ test.each([
   {},
   { type: 'unknown' },
   { type: 'reasoning', text: 1 },
-  { type: 'text', text: '' },
+  { type: 'text', text: null },
+  { type: 'reasoning' },
+  { type: 'error', code: 123 },
+  { type: 'error', code: 'NETWORK' },
   { type: 'approval', ...call, id: 'not UUID' },
   { type: 'tool', ...call, name: ' ' },
   { type: 'tool', ...call, args: true },
@@ -309,4 +320,34 @@ test('rejects an invalid UUID variant just as the bridge does', async () => {
     approve(config, session, '0'.repeat(8) + '-0000-0000-0000-000000000000', true),
   ).rejects.toThrow('Invalid approval')
   expect(transport).not.toHaveBeenCalled()
+})
+
+test('ignores empty model deltas but preserves spaces and line breaks until the terminal event', async () => {
+  const frames = [
+    { type: 'thinking' },
+    { type: 'reasoning', text: '' },
+    { type: 'text', text: '' },
+    { type: 'reasoning', text: '  ' },
+    { type: 'text', text: '\n' },
+    { type: 'text', text: 'Hello' },
+    { type: 'text', text: '' },
+    done,
+  ]
+  respond(stream(frames.map((event) => JSON.stringify(event)).join('\n')))
+  const received: AgentEvent[] = []
+  await run((event) => received.push(event))
+  expect(received).toEqual([
+    { type: 'thinking' },
+    { type: 'reasoning', text: '  ' },
+    { type: 'text', text: '\n' },
+    { type: 'text', text: 'Hello' },
+    done,
+  ])
+})
+
+test.each(['text', 'reasoning'])('an empty %s delta never terminates a turn', async (type) => {
+  respond(stream(JSON.stringify({ type, text: '' })))
+  const receive = vi.fn()
+  await expect(run(receive)).rejects.toMatchObject({ code: 'TRUNCATED_RESPONSE' })
+  expect(receive).not.toHaveBeenCalled()
 })
