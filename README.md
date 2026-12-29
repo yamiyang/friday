@@ -2,7 +2,7 @@
   <img src="apps/pwa/public/icon.svg" width="66" alt="">
   <h1>Friday Chat</h1>
   <p>The official web client for <a href="https://github.com/yamiyang/friday">Friday Agent</a> and a lightweight place for private conversations.</p>
-  <p><a href="#run-locally">Run locally</a> · <a href="#connect-your-agent">Connect your Agent</a> · <a href="docs/deployment.md">Deploy</a> · <a href="docs/architecture.md">Architecture</a></p>
+  <p><a href="docs/personal.md">Install Friday Chat</a> · <a href="#connect-your-agent">Connect your Agent</a> · <a href="docs/deployment.md">Deploy</a> · <a href="docs/architecture.md">Architecture</a></p>
 </div>
 
 ![Friday Agent rendering a file operation, result and answer in the original Friday conversation view](docs/agent.png)
@@ -13,7 +13,20 @@ Friday Chat keeps the original Friday conversation list, message bubbles, Markdo
 - **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject each write. The Agent sees only what you send to its conversation and any tool context it is granted.
 - **One deployment.** A Node process serves the installable web app and a SQLite-backed relay. Turn on the bundled Friday SDK gateway only when needed.
 
-## Run locally
+## Install Friday Chat
+
+[Download a passing build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml) and extract its **friday-chat** artifact. The personal edition includes Friday Agent. It requires Node.js 22.18 or later.
+
+On macOS, unzip **Friday-Chat-Mac.zip** and double-click **Friday Chat.command**. Or install the bundled tarball from its download folder.
+
+```sh
+npm install --global --offline --ignore-scripts ./friday-chat.tgz
+friday-chat
+```
+
+Enter a trusted OpenAI-compatible base URL, API key and model name in the browser. Choose **保存并启用**, then **+ → 新建虚拟好友** to create a named character. Each character gets its own conversation. [Personal setup, screenshots and data locations](docs/personal.md)
+
+## Run a shared server
 
 With Docker Compose, run this from the repository root.
 
@@ -37,7 +50,7 @@ Open [localhost:8080](http://localhost:8080). Use the same hostname throughout. 
 
 ## Connect your Agent
 
-The default deployment needs no model or token. To enable the integrated gateway, copy the example once and fill in the settings in your private environment file.
+The shared server defaults to private chat and relay only. To enable the integrated gateway, copy the example once and fill in the settings in your private environment file.
 
 ```sh
 cp -n .env.example .env
@@ -58,6 +71,9 @@ pnpm coverage
 pnpm build
 pnpm exec playwright install chromium
 pnpm smoke
+node scripts/pack.mjs
+pnpm smoke:personal
+pnpm pack:mac
 ```
 
 The coverage gate requires 100% of statements, branches, lines and functions across the application, local libraries, server and runtime entry points. Tests exercise the pinned Friday SDK with model doubles. The browser test runs the built server, two browser profiles, a temporary database, and a disposable workspace on loopback.

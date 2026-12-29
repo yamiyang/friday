@@ -1,0 +1,359 @@
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus, UsersRound } from 'lucide-react'
+import { Avatar } from './components/Avatar'
+import { resetModel, saveFriends, saveModel, type Friend, type PersonalState } from './personal'
+import './settings.css'
+
+type Props = {
+  state: PersonalState
+  initial: 'model' | 'friends' | 'new'
+  friendId?: string
+  onChange: (state: PersonalState, select?: string) => void
+  onRemote: () => void
+}
+type Screen = 'model' | 'friends' | Friend
+const limit = 20
+const createFriend = (): Friend => ({ id: crypto.randomUUID(), name: '', gender: '', persona: '' })
+
+function validEndpoint(value: string) {
+  if (!/^https?:\/\/[^\s/?#\\]+(?:\/[^\s?#\\]*)?$/i.test(value) || !URL.canParse(value))
+    return false
+  const url = new URL(value)
+  return (
+    !url.username &&
+    !url.password &&
+    (url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  )
+}
+
+type ActionsProps = {
+  model?: boolean
+  busy: boolean
+  onRemove?: () => void
+  error: string
+}
+function Actions({ model, busy, onRemove, error }: ActionsProps) {
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {confirm ? (
+        <div className="personal-confirm">
+          <p>
+            {model
+              ? '清除模型配置和 API Key 后，需重新配置才能继续使用模型。'
+              : '删除这位虚拟好友和角色设定？此操作无法撤销。'}
+          </p>
+          <div className="row-end">
+            <button type="button" className="btn" onClick={() => setConfirm(false)}>
+              取消
+            </button>
+            <button type="button" className="btn danger" onClick={onRemove}>
+              {model ? '确认清除' : '确认删除'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="personal-actions">
+          {onRemove && (
+            <button type="button" className="btn ghost danger" onClick={() => setConfirm(true)}>
+              {model ? '清除配置' : '删除好友'}
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn primary"
+            data-testid={model ? 'save-model' : 'save-friend'}
+            disabled={busy}
+          >
+            {busy ? '保存中…' : model ? '保存并启用' : '保存并聊天'}
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Friends({ friends, open }: { friends: Friend[]; open: (friend: Friend) => void }) {
+  return (
+    <section className="personal-list">
+      <div className="personal-heading">
+        <span className="muted small">
+          {friends.length} / {limit} 位好友
+        </span>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={friends.length >= limit}
+          onClick={() => open(createFriend())}
+        >
+          <Plus size={15} aria-hidden />
+          新建虚拟好友
+        </button>
+      </div>
+      {friends.length === 0 ? (
+        <div className="personal-empty">
+          <UsersRound size={26} aria-hidden />
+          <strong>创建第一位虚拟好友</strong>
+          <p>给好友起个名字，写下你希望对方如何与你交流。所有好友共用你的模型配置。</p>
+        </div>
+      ) : (
+        <ul>
+          {friends.map((friend) => (
+            <li key={friend.id}>
+              <button
+                type="button"
+                className="personal-contact"
+                aria-label={'编辑 ' + friend.name}
+                onClick={() => open(friend)}
+              >
+                <Avatar seed={friend.id} size={36} />
+                <span>
+                  <strong>{friend.name}</strong>
+                  <small>{friend.persona || '未填写角色设定'}</small>
+                </span>
+                <ChevronRight size={16} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export function PersonalSettings({ state, initial, friendId, onChange, onRemote }: Props) {
+  const id = useId()
+  const { model, friends } = state
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (initial === 'model') return 'model'
+    if (initial === 'new' && friends.length < limit) return createFriend()
+    return friends.find((friend) => friend.id === friendId) ?? 'friends'
+  })
+  const [url, setUrl] = useState(model?.baseURL ?? '')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const saving = useRef(false)
+  const current = screen === 'model' ? 'model' : 'friends'
+  const needsKey = url.trim() !== model?.baseURL
+  function open(next: Screen) {
+    setError('')
+    setScreen(next)
+  }
+  async function save(action: () => Promise<PersonalState>, select?: string) {
+    if (saving.current) return
+    saving.current = true
+    setError('')
+    setBusy(true)
+    try {
+      const updated = await action()
+      if (select) onChange(updated, select)
+      else onChange(updated)
+    } catch {
+      setError('保存失败，请检查设置和 Chat 服务后重试。')
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+  function submitModel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const baseURL = url.trim()
+    const name = String(data.get('model')).trim()
+    const apiKey = String(data.get('apiKey')).trim()
+    if (!validEndpoint(baseURL))
+      return setError(
+        '请填写有效的 Base URL。仅本机地址可使用 HTTP，请勿在地址中包含密钥或查询参数。',
+      )
+    if ((needsKey && !apiKey) || /[^!-~]/.test(apiKey))
+      return setError('请填写有效的 API Key，密钥中不能包含空格。')
+    if (!name) return setError('请填写模型名称。')
+    void save(() => saveModel({ baseURL, model: name, ...(apiKey && { apiKey }) }))
+  }
+  function submitFriend(event: FormEvent<HTMLFormElement>, draft: Friend) {
+    event.preventDefault()
+    const friend = {
+      id: draft.id,
+      name: draft.name.trim(),
+      gender: draft.gender.trim(),
+      persona: draft.persona.trim(),
+    }
+    if (!friend.name || friend.name.length > 40)
+      return setError('请填写好友的名字，最多 40 个字符。')
+    if (friend.gender.length > 20 || friend.persona.length > 2000)
+      return setError('性别最多 20 个字符，角色设定最多 2000 个字符。')
+    const next = friends.some((f) => f.id === friend.id)
+      ? friends.map((f) => (f.id === friend.id ? friend : f))
+      : [...friends, friend]
+    void save(() => saveFriends(next), friend.id)
+  }
+  const editing = typeof screen === 'object' && friends.some((f) => f.id === screen.id)
+  return (
+    <fieldset className="personal-settings" disabled={busy} aria-busy={busy}>
+      <div
+        className="tabs"
+        role="tablist"
+        aria-label="设置分类"
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+          event.preventDefault()
+          const next =
+            event.currentTarget.querySelector<HTMLButtonElement>('[aria-selected="false"]')!
+          next.focus()
+          next.click()
+        }}
+      >
+        {(['model', 'friends'] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            className={current === tab ? 'tab active' : 'tab'}
+            id={id + tab}
+            aria-controls={id}
+            aria-selected={current === tab}
+            tabIndex={current === tab ? 0 : -1}
+            onClick={() => open(tab)}
+          >
+            {tab === 'model' ? '模型配置' : '虚拟好友'}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={id} aria-labelledby={id + current}>
+        {screen === 'model' ? (
+          <form className="personal-form" method="post" onSubmit={submitModel} noValidate>
+            <p>支持 OpenAI 兼容接口。Friday Agent 和虚拟好友共用此模型。</p>
+            <label className="field">
+              Base URL
+              <input
+                value={url}
+                type="url"
+                maxLength={2048}
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://api.openai.com/v1"
+                data-testid="base-url"
+                onChange={(e) => setUrl(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              API Key
+              {/* A new endpoint gets a fresh password input. Never send a key typed for another host. */}
+              <input
+                key={url}
+                name="apiKey"
+                maxLength={8192}
+                type="password"
+                required={needsKey}
+                autoComplete="off"
+                placeholder={needsKey ? '粘贴模型服务商提供的密钥' : '已保存，留空沿用原密钥'}
+                data-testid="model-key"
+              />
+            </label>
+            <label className="field">
+              模型名称
+              <input
+                name="model"
+                maxLength={256}
+                defaultValue={model?.model}
+                required
+                spellCheck={false}
+                placeholder="例如 gpt-4.1-mini"
+                data-testid="model-name"
+              />
+            </label>
+            <p className="personal-note">
+              <LockKeyhole size={14} aria-hidden />
+              密钥保存在 Chat 服务端的私有文件中，不会回显。
+            </p>
+            <Actions
+              model
+              busy={busy}
+              error={error}
+              onRemove={model ? () => void save(resetModel) : undefined}
+            />
+          </form>
+        ) : screen === 'friends' ? (
+          <Friends friends={friends} open={open} />
+        ) : (
+          <form
+            className="personal-form"
+            onSubmit={(event) => submitFriend(event, screen)}
+            noValidate
+          >
+            <div className="personal-heading">
+              <div className="personal-preview">
+                <Avatar seed={screen.id} size={44} />
+                <strong>{editing ? '编辑虚拟好友' : '新建虚拟好友'}</strong>
+              </div>
+              <button type="button" className="btn ghost small" onClick={() => open('friends')}>
+                <ArrowLeft size={14} aria-hidden />
+                返回好友列表
+              </button>
+            </div>
+            <div className="personal-fields">
+              <label className="field">
+                名字
+                <input
+                  required
+                  maxLength={40}
+                  placeholder="例如 小满"
+                  value={screen.name}
+                  data-testid="friend-name"
+                  onChange={(e) => setScreen({ ...screen, name: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                性别
+                <input
+                  maxLength={20}
+                  placeholder="选填"
+                  value={screen.gender}
+                  data-testid="friend-gender"
+                  onChange={(e) => setScreen({ ...screen, gender: e.target.value })}
+                />
+              </label>
+            </div>
+            <label className="field">
+              角色设定
+              <textarea
+                rows={5}
+                maxLength={2000}
+                placeholder="选填。例如，喜欢科幻小说的插画师，聊天时常用电影里的场景举例。"
+                value={screen.persona}
+                data-testid="friend-persona"
+                onChange={(e) => setScreen({ ...screen, persona: e.target.value })}
+              />
+            </label>
+            <div className="personal-counter muted small">{screen.persona.length} / 2000</div>
+            <Actions
+              busy={busy}
+              error={error}
+              onRemove={
+                editing
+                  ? () =>
+                      void save(
+                        () => saveFriends(friends.filter((f) => f.id !== screen.id)),
+                        'agent',
+                      )
+                  : undefined
+              }
+            />
+          </form>
+        )}
+      </div>
+      <div className="personal-remote">
+        <button type="button" className="btn ghost small" onClick={onRemote}>
+          <Link2 size={14} aria-hidden />
+          连接远程 Agent
+        </button>
+      </div>
+    </fieldset>
+  )
+}

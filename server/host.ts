@@ -3,6 +3,7 @@ import type { RequestListener } from 'node:http'
 import { dirname, extname, join } from 'node:path'
 import { createBridge } from '../apps/bridge/src/index'
 import { SqliteEventStore, startRelay } from '../apps/relay/src/index'
+import { createPersonal, type PersonalOptions } from './personal'
 
 const csp = [
   "default-src 'none'",
@@ -32,7 +33,7 @@ const mime = new Map([
 ])
 
 // Build a small in-memory snapshot at startup. No request URL becomes a filesystem path.
-async function loadAssets(root: string) {
+async function loadAssets(root: string, personal: boolean) {
   const files = new Map<string, { type: string; content: Buffer }>()
   async function visit(prefix: string) {
     for (const item of await readdir(join(root, prefix), { withFileTypes: true })) {
@@ -48,7 +49,15 @@ async function loadAssets(root: string) {
         continue
       const type = mime.get(extension)
       if (!item.isFile() || !type || !/^\w[\w.-]*$/.test(name)) continue
-      files.set('/' + prefix + name, { type, content: await readFile(join(root, prefix, name)) })
+      let content = await readFile(join(root, prefix, name))
+      if (personal && extension === '.html') {
+        content = Buffer.from(
+          content
+            .toString()
+            .replace('</head>', '<meta name="friday-mode" content="personal"></head>'),
+        )
+      }
+      files.set('/' + prefix + name, { type, content })
     }
   }
   await visit('')
@@ -57,14 +66,25 @@ async function loadAssets(root: string) {
   return files
 }
 
-export async function startChat(env: NodeJS.ProcessEnv, root = 'apps/pwa/dist') {
+export async function startChat(
+  env: NodeJS.ProcessEnv,
+  root = 'apps/pwa/dist',
+  options: PersonalOptions = {},
+) {
   const host = env.HOST || '127.0.0.1'
   const port = Number(env.PORT || '8080')
   const path = env.FRIDAY_DB || '.data/messages.db'
   const origin = env.FRIDAY_CHAT_ORIGIN ?? 'http://localhost:8080'
   if (!/^https?:\/\//.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin)
     throw new Error('Invalid FRIDAY_CHAT_ORIGIN')
-  const files = await loadAssets(root)
+  const personal =
+    env.FRIDAY_PERSONAL === '1'
+      ? createPersonal(
+          { host, port, origin, db: path, managed: env.FRIDAY_WITH_AGENT === '1' },
+          options,
+        )
+      : undefined
+  const files = await loadAssets(root, Boolean(personal))
   const bridge = env.FRIDAY_WITH_AGENT === '1' ? createBridge(env) : undefined
   const http: RequestListener = (req, res) => {
     res.setHeader('content-security-policy', csp)
@@ -72,6 +92,10 @@ export async function startChat(env: NodeJS.ProcessEnv, root = 'apps/pwa/dist') 
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('cache-control', 'no-cache')
     const target = req.url!
+    if (personal && target.startsWith('/local/')) {
+      personal.handle(req, res)
+      return
+    }
     if (bridge && target.startsWith('/agent/v1/')) {
       req.url = target.slice('/agent'.length)
       bridge.emit('request', req, res)
@@ -100,6 +124,7 @@ export async function startChat(env: NodeJS.ProcessEnv, root = 'apps/pwa/dist') 
   return {
     port: relay.port,
     async close() {
+      personal?.close()
       await relay.close()
       bridge?.close()
       await store.close()

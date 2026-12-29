@@ -25,6 +25,7 @@ export default defineConfig({
         'apps/*/src/**/*.{ts,tsx}',
         'server/**/*.ts',
         'scripts/chat.ts',
+        'scripts/desktop.ts',
       ],
       reporter: ['text', 'html', 'json-summary', 'json'],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },

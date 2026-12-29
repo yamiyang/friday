@@ -9,3 +9,7 @@ Use the Node and pnpm versions pinned at the repository root. Write a failing re
 - Treat the client, gateway and model as separate trust boundaries. Validate network input at each boundary. Bind decisions to a live session and action. Never render model or contact data as raw HTML.
 
 The monorepo contains the PWA, relay, gateway and their shared chat libraries. The SDK snapshot under vendor is an upstream dependency. Its own unit suite runs in Friday Agent. Chat coverage includes the application and local libraries, including the Agent adapter. The smoke test exercises the actual SDK with a local model fixture.
+
+## Personal packaging
+
+Use `pnpm desktop --no-open` after a build to exercise local settings. Use `pnpm pack:chat` to build and stage a self-contained npm tarball in .release. Run `pnpm smoke:personal` to install it into a temporary offline prefix and exercise the settings, mocked compatible provider, virtual friends and isolation between two fresh browser contexts. On macOS or Linux with zip and unzip installed, `pnpm pack:mac` creates and checks a portable Mac folder from that same tarball. Only the application files are staged. The Mac launcher creates data on first start.

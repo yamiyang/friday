@@ -15,6 +15,7 @@
 !scripts/
 !scripts/build.mjs
 !scripts/chat.ts
+!scripts/desktop.ts
 **/node_modules
 **/.git
 **/.env*

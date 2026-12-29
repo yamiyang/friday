@@ -1,8 +1,10 @@
-# Deployment
+# Shared deployment
+
+For a single-user installation with visual model setup and virtual friends, see the [personal edition](personal.md). This guide covers a shared Chat and relay service.
 
 ## Chat and relay
 
-Run the commands in the [quick start](../README.md#run-locally). The default server listens on loopback. Compose publishes only 127.0.0.1:8080. A named volume keeps the relay database between container replacements. Retain this volume when updating.
+Run the commands in the [quick start](../README.md#run-a-shared-server). The default server listens on loopback. Compose publishes only 127.0.0.1:8080. A named volume keeps the relay database between container replacements. Retain this volume when updating.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

@@ -20,8 +20,21 @@ export default defineConfig({
         })),
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
-        navigateFallbackDenylist: [/^\/(?:agent|relay)\b/],
+        // The server marks the shell with its launch mode. Never pin that choice
+        // to a build hash or cache API responses, even across restarts on one port.
+        globPatterns: ['**/*.{js,css,woff2,png,svg,webmanifest}'],
+        navigateFallback: null,
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, url, sameOrigin }) =>
+              sameOrigin &&
+              request.mode === 'navigate' &&
+              (url.pathname === '/' || url.pathname === '/index.html') &&
+              !url.search,
+            handler: 'NetworkFirst',
+            options: { cacheName: 'friday-navigation', cacheableResponse: { statuses: [200] } },
+          },
+        ],
       },
     }),
   ],

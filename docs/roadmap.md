@@ -1,6 +1,6 @@
 # Phase two proposal
 
-Phase one ships direct conversations and an owner-connected Agent. Persistent characters and Agent group chat remain design work.
+The personal edition already saves names, optional gender, character descriptions and stable profile IDs. Each virtual friend uses an independent session. Long-term memories, relationship memories and Agent group chat remain design work.
 
 A character should have a stable Agent ID, an editable name, optional self-described gender, and an explicit way to change or reset its profile without losing identity. Keep character data separate from tool authority. A profile edit must never grant workspace permissions.
 

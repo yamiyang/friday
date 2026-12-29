@@ -1,0 +1,157 @@
+/* Share Friday's dialog, tab, field and button styles across both settings panels. */
+.personal-settings {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  gap: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.personal-settings .tab {
+  min-height: 34px;
+}
+.personal-form,
+.personal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.personal-form > p,
+.personal-confirm p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.personal-form .field {
+  min-width: 0;
+  color: var(--fg);
+  font-weight: 500;
+}
+.personal-form .field > :is(input, textarea) {
+  font-weight: 400;
+}
+.personal-form input[type='url'],
+.personal-form input[name='model'] {
+  font: 13px/1.65 var(--mono);
+}
+.personal-form .personal-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.personal-note svg {
+  flex-shrink: 0;
+  transform: translateY(2px);
+}
+.personal-actions,
+.personal-heading,
+.personal-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.personal-heading {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.personal-preview {
+  gap: 10px;
+}
+.personal-actions .primary {
+  min-height: 40px;
+  flex: 1;
+}
+.personal-actions .danger {
+  padding-inline: 8px;
+  margin-inline-start: -8px;
+}
+.personal-confirm {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--bg);
+}
+.personal-remote {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.personal-remote .btn {
+  color: var(--muted);
+}
+.personal-remote .btn:hover {
+  color: var(--fg);
+}
+.personal-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 10px;
+  text-align: center;
+}
+.personal-empty svg {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+.personal-empty p {
+  max-width: 21em;
+  line-height: 1.75;
+  color: var(--muted);
+  font-size: 13px;
+}
+.personal-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.personal-list li + li {
+  border-top: 1px solid var(--line);
+}
+.personal-contact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.personal-contact:hover {
+  background: var(--hover);
+}
+.personal-contact strong,
+.personal-contact small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.personal-contact small,
+.personal-contact svg {
+  color: var(--muted);
+}
+.personal-fields {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 12px;
+}
+.personal-counter {
+  text-align: end;
+  margin-top: -10px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .personal-settings .field > :is(input, textarea) {
+    font-size: 16px;
+  }
+}

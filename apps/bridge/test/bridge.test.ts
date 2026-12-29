@@ -44,6 +44,7 @@ async function fixture(
     maxSessions?: number
     maxStreamBytes?: number
     maxProviderBytes?: number
+    persona?: { name: string; preferences: string }
   } = {},
 ) {
   const server = createBridge({ ...env, ...overrides }, { transport, ...options })
@@ -102,6 +103,23 @@ test('rejects missing, unsafe and shared credentials or non-canonical browser or
   ])
     expect(() => createBridge({ ...env, ...override })).toThrow()
   expect(() => createBridge({})).toThrow()
+})
+
+test('profile display names are public while private preferences only enter the SDK prompt', async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text())
+  const persona = { name: 'Robin', preferences: 'Speak in short sentences.' }
+  const { request, run } = await fixture(transport, {}, { persona })
+  expect(await (await request('/v1/info', { headers: auth })).json()).toEqual({
+    name: 'Robin',
+    model: env.FRIDAY_MODEL,
+    tools: [],
+  })
+  await lines(await run())
+  const body = JSON.parse(String(transport.mock.calls[0]![1]!.body))
+  expect(body.messages[0]).toEqual({
+    role: 'system',
+    content: expect.stringContaining(persona.preferences),
+  })
 })
 
 test('entrypoint reads environment and starts the loopback server', async () => {

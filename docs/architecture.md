@@ -15,13 +15,27 @@ flowchart LR
     F --> B[Optional scoped LocalBody]
 ```
 
+## Personal launcher
+
+The desktop entry point starts a loopback-only host with FRIDAY_PERSONAL enabled. This mode cannot be combined with the shared environment gateway. The host marks the served HTML for visual settings. A network-first navigation cache refreshes the launch mode across restarts. The service worker does not cache local configuration or Agent routes.
+
+The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a local encrypted profile. The profile includes one compatible provider and up to twenty virtual friends. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active character. Model changes invalidate all affected bridges, and character changes invalidate the corresponding friend bridge. A private conversation never enters those histories.
+
+| Personal endpoint | Purpose |
+| --- | --- |
+| POST /local/v1/state | Fetch provider metadata and current character profiles |
+| POST /local/v1/model | Validate and persist provider settings |
+| POST /local/v1/friends | Replace the validated character list |
+| POST /local/v1/reset | Remove the active provider and leave friends in place |
+| /local/{default or character UUID}/v1/* | Run the Agent protocol below with that character's preferences |
+
 ## Privacy and storage
 
 The direct adapter uses the existing Friday client and nostr-tools. It creates [NIP-17](https://github.com/nostr-protocol/nips/blob/master/17.md) messages with [NIP-44](https://github.com/nostr-protocol/nips/blob/master/44.md) encryption and separate [NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md) envelopes for sender and recipient. The relay checks [NIP-42](https://github.com/nostr-protocol/nips/blob/master/42.md) authentication before delivering envelopes. Invitations contain public contact data in the URL fragment. The adapter ignores untrusted relay hints.
 
 The relay can observe recipient keys, traffic timing, sizes and network metadata. This protocol does not provide forward secrecy. Recovery material is in localStorage. Contacts and decrypted history are in IndexedDB. Drafts use the original encrypted, versioned records with a separate key per identity and conversation. Protect the browser profile and trust the origin serving the code. A compromised endpoint can read messages and keys. Recovery restores identity and may retrieve retained envelopes, but cannot guarantee recovery of local names, drafts or every historical message. The view pages 50 messages at a time within the most recent 500 per peer.
 
-The Agent client holds its token and transcript in page memory. Reloading disconnects. Starting a new conversation allocates another UUID. The gateway retains completed context in memory for up to 30 minutes of inactivity, with a maximum of 16 sessions. Refreshing the browser does not delete provider logs. Tool arguments and outputs can be sensitive. Never paste recovery material into the Agent.
+The remote Agent client holds its gateway token and transcript in page memory. Reloading disconnects. Starting a new conversation allocates another UUID. The gateway retains completed context in memory for up to 30 minutes of inactivity, with a maximum of 16 sessions. Refreshing the browser does not delete provider logs. Tool arguments and outputs can be sensitive. Never paste recovery material into the Agent.
 
 ## Agent protocol
 

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Direct, DirectState } from './direct'
-import { runAgent, approve } from './agent'
+import { loadPersonal, localConnection, type PersonalState } from './personal'
+import { PersonalSettings } from './PersonalSettings'
+import { useConversations } from './conversations'
 import { Add, Connect, Invite, Modal, Profile, type Connection } from './Dialogs'
 import { CopyButton } from './Thread'
-import { beginTurn, progress, type Turn } from './timeline'
 import { Sidebar } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
 
@@ -14,26 +15,80 @@ type Panel =
   | '连接 Agent'
   | 'Agent 设置'
   | '联系人信息'
+  | 'Friday 设置'
 
-export function App({ direct, reload }: { direct: Direct; reload: () => void }) {
-  const [link, linkTo] = useState<Connection>()
+type Props = { direct: Direct; reload: () => void }
+
+export function App(props: Props) {
+  if (!document.querySelector('meta[name="friday-mode"][content="personal"]'))
+    return <Chat {...props} />
+  return <PersonalApp {...props} />
+}
+
+function PersonalApp(props: Props) {
+  const [initial, init] = useState<PersonalState>()
+  const [status, setStatus] = useState<'load' | 'error' | 'skip'>('load')
+  useEffect(() => {
+    if (status !== 'load') return
+    void loadPersonal().then(init, () => setStatus('error'))
+  }, [status])
+  if (initial || status === 'skip') return <Chat {...props} initial={initial} />
+  return (
+    <div className="empty-main" role="status">
+      {status === 'load' ? (
+        '正在启动 Friday Agent…'
+      ) : (
+        <>
+          <p>暂时无法读取本机设置，请检查 Friday Chat 服务。</p>
+          <div className="row-center">
+            <button className="btn primary" onClick={() => setStatus('load')}>
+              重试
+            </button>
+            <button className="btn" onClick={() => setStatus('skip')}>
+              仅使用聊天
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) {
+  const [personal, configure] = useState(initial)
+  const [remote, linkTo] = useState<Connection>()
+  const [tab, setTab] = useState<'model' | 'friends' | 'new'>('model')
+  const { threads, reset, send, stop, vote } = useConversations()
   const [snapshot, setSnapshot] = useState<DirectState>({ connected: false, peers: [] })
   const [selected, setSelected] = useState<string>()
-  const [panel, show] = useState<Panel>()
+  const [panel, show] = useState<Panel | undefined>(
+    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Friday 设置' : undefined,
+  )
   const [invite, setInvite] = useState('')
-  const [turns, setTurns] = useState<Turn[]>([])
-  const [busy, setBusy] = useState(false)
   const [toast, notify] = useState('')
-  const [session, newSession] = useState(() => crypto.randomUUID())
-  const running = useRef<AbortController | null>(null)
   const peer = snapshot.peers.find((p) => p.pubkey === selected)
+  const friend = personal?.friends.find((f) => f.id === selected)
+  const room = friend?.id ?? 'agent'
+  const current = threads[room]
+  const link = remote && !friend ? remote : personal ? localConnection(personal, friend) : undefined
   const now = new Date()
-  function reset() {
-    running.current?.abort()
-    running.current = null
-    setTurns([])
-    setBusy(false)
-    newSession(crypto.randomUUID())
+  function preferences(initialTab: 'model' | 'friends' | 'new') {
+    setTab(initialTab)
+    show('Friday 设置')
+  }
+  function update(next: PersonalState, select?: string) {
+    // Model/key changes restart local sessions. A friend edit resets only that friend.
+    if (select === undefined) {
+      reset()
+      linkTo(undefined)
+    } else {
+      for (const previous of personal!.friends) {
+        if (previous.id === select || !next.friends.some((f) => f.id === previous.id))
+          reset(previous.id)
+      }
+    }
+    configure(next)
+    open(select ?? 'agent')
   }
   function open(id?: string) {
     setSelected(id)
@@ -42,7 +97,9 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
   }
   function settings() {
     if (peer) show('联系人信息')
-    else show(link ? 'Agent 设置' : '连接 Agent')
+    else if (remote && !friend) show('Agent 设置')
+    else if (personal) preferences(friend && personal.model ? 'friends' : 'model')
+    else show('连接 Agent')
   }
   useEffect(() => {
     void direct.start(setSnapshot).catch(() => notify('无法打开本地消息库，请检查浏览器存储权限。'))
@@ -57,7 +114,6 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
     window.addEventListener('hashchange', hash)
     return () => {
       direct.stop()
-      running.current?.abort()
       window.removeEventListener('hashchange', hash)
     }
   }, [direct])
@@ -75,25 +131,7 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
       settings()
       return false
     }
-    if (running.current) return false
-    const control = new AbortController()
-    running.current = control
-    setBusy(true)
-    setTurns((old) => [...old, beginTurn(message)])
-    const push = (e: Parameters<typeof progress>[1]) => {
-      if (running.current === control)
-        setTurns((old) => [...old.slice(0, -1), progress(old.at(-1)!, e)])
-    }
-    // Accept the prompt into the visible timeline immediately. The stream can outlive this view.
-    void runAgent(link.config, session, message, push, control.signal)
-      .catch(() => push({ type: 'error', code: control.signal.aborted ? 'STOP' : 'NETWORK' }))
-      .finally(() => {
-        if (running.current === control) {
-          running.current = null
-          setBusy(false)
-        }
-      })
-    return true
+    return send(room, link, message)
   }
   const add = () => {
     setInvite('')
@@ -111,26 +149,34 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
         onSelect={open}
         onNew={add}
         onSettings={() => show('我的资料与设置')}
-        connected={!!link}
-        busy={busy}
-        lastPrompt={turns.at(-1)?.message}
+        connected={!!remote || !!personal?.model}
+        busy={!!threads.agent?.busy}
+        lastPrompt={threads.agent?.turns.at(-1)?.message}
+        friends={personal?.friends.map((f) => ({
+          id: f.id,
+          name: f.name,
+          busy: !!threads[f.id]?.busy,
+          lastPrompt: threads[f.id]?.turns.at(-1)?.message,
+        }))}
       />
       <main className="main">
-        {peer || selected === 'agent' ? (
+        {peer || friend || selected === 'agent' ? (
           <ChatView
             key={selected}
             session={direct}
             peer={peer}
             now={now}
             link={link}
-            turns={turns}
+            friend={friend}
+            personal={!!personal}
+            turns={current?.turns ?? []}
             notify={notify}
             onBack={() => open()}
             onSettings={settings}
-            onReset={reset}
-            onStop={busy ? () => running.current!.abort() : undefined}
+            onReset={() => reset(room)}
+            onStop={current?.busy ? () => stop(room) : undefined}
             ask={ask}
-            vote={(id, allow) => approve(link!.config, session, id, allow)}
+            vote={(id, allow) => vote(room, link!, id, allow)}
           />
         ) : (
           <div className="empty-main">
@@ -151,6 +197,11 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
         <Modal title={panel} close={close}>
           {panel === '新建聊天' && (
             <>
+              {personal && (
+                <button className="btn" data-testid="new-friend" onClick={() => preferences('new')}>
+                  新建虚拟好友
+                </button>
+              )}
               <Add direct={direct} invite={invite} open={open} />
               <button className="btn" onClick={share}>
                 我的邀请链接
@@ -163,6 +214,11 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
               <button className="btn" onClick={share}>
                 我的邀请链接
               </button>
+              {personal && (
+                <button className="btn" onClick={() => preferences('model')}>
+                  模型与虚拟好友
+                </button>
+              )}
               <Profile direct={direct} close={close} reload={reload} />
             </>
           )}
@@ -173,13 +229,22 @@ export function App({ direct, reload }: { direct: Direct; reload: () => void }) 
               <CopyButton value={selected!} label="复制公钥" />
             </section>
           )}
+          {panel === 'Friday 设置' && (
+            <PersonalSettings
+              state={personal!}
+              initial={tab}
+              friendId={friend?.id}
+              onChange={update}
+              onRemote={() => show('连接 Agent')}
+            />
+          )}
           {(panel === '连接 Agent' || panel === 'Agent 设置') && (
             <Connect
-              link={link}
+              link={remote}
               onChange={(value) => {
-                reset()
+                reset('agent')
                 linkTo(value)
-                close()
+                open('agent')
               }}
             />
           )}

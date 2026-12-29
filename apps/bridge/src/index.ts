@@ -11,9 +11,10 @@ interface BridgeOptions {
   maxSessions?: number
   maxStreamBytes?: number
   maxProviderBytes?: number
+  persona?: { name: string; preferences: string }
 }
 
-function settings(env: Env) {
+export function bridgeSettings(env: Env) {
   const token = env.FRIDAY_CHAT_TOKEN ?? ''
   if (!/^[!-~]{32,}$/.test(token) || token === env.FRIDAY_API_KEY)
     throw Error('Invalid FRIDAY_CHAT_TOKEN')
@@ -48,7 +49,7 @@ const line = (event: object) => JSON.stringify(event) + '\n'
 type Review = { id: string; resolve: (allow: boolean) => void }
 
 // One SDK session preserves completed turns only. It can own at most one live response.
-function conversation(provider: FridayOptions, limits: Required<BridgeOptions>) {
+function conversation(provider: FridayOptions, limits: Required<Omit<BridgeOptions, 'persona'>>) {
   let stream: ServerResponse | undefined
   let controller: AbortController
   let bytes: number
@@ -157,17 +158,17 @@ function conversation(provider: FridayOptions, limits: Required<BridgeOptions>) 
   }
 }
 
-function reply(res: ServerResponse, status: number, body: object) {
+export function reply(res: ServerResponse, status: number, body: object) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(body))
 }
 
-async function readBody(req: IncomingMessage) {
+export async function readBody(req: IncomingMessage, limit = 65536) {
   const chunks: Buffer[] = []
   let length = 0
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     length += chunk.length
-    if (length > 65536) {
+    if (length > limit) {
       req.resume()
       return
     }
@@ -180,7 +181,7 @@ async function readBody(req: IncomingMessage) {
   return value as Record<string, unknown>
 }
 
-function uuid(input: unknown): input is string {
+export function uuid(input: unknown): input is string {
   return (
     typeof input === 'string' &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input)
@@ -188,7 +189,9 @@ function uuid(input: unknown): input is string {
 }
 
 export function createBridge(env: Env, options: BridgeOptions = {}) {
-  const { provider, tools, origin, available, expected } = settings(env)
+  const { provider, tools, origin, available, expected } = bridgeSettings(env)
+  const { persona, ...overrides } = options
+  if (persona) provider.prompt = { preferences: persona.preferences }
   const limits = {
     transport: fetch,
     turnMs: 180000,
@@ -196,7 +199,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
     maxSessions: 16,
     maxStreamBytes: 1048576,
     maxProviderBytes: 4194304,
-    ...options,
+    ...overrides,
   }
   const sessions = new Map<string, ReturnType<typeof conversation>>()
   const timers = new Map<string, NodeJS.Timeout>()
@@ -224,7 +227,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
     )
       return fail(401, 'UNAUTHORIZED')
     if (req.method === 'GET' && req.url === '/v1/info')
-      return reply(res, 200, { name: 'Friday', model: provider.model, tools })
+      return reply(res, 200, { name: persona?.name ?? 'Friday', model: provider.model, tools })
     if (req.method !== 'POST' || (req.url !== '/v1/run' && req.url !== '/v1/approve'))
       return fail(404, 'NOT_FOUND')
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')

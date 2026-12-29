@@ -15,7 +15,11 @@
     "dev:relay": "pnpm --filter @friday/relay dev",
     "start": "node dist/chat.mjs",
     "agent": "node dist/server.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "desktop": "node dist/desktop.mjs",
+    "pack:chat": "pnpm build && node scripts/pack.mjs",
+    "smoke:personal": "node scripts/smoke-personal.mjs",
+    "pack:mac": "bash scripts/pack-mac.sh && bash scripts/check-mac.sh"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

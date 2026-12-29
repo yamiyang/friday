@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Settings, SquarePen } from 'lucide'
 import type { Direct, DirectState } from '../direct'
+import type { Friend } from '../personal'
 import type { Connection } from '../Dialogs'
 import { AgentTurn } from '../Thread'
 import type { Turn } from '../timeline'
@@ -15,6 +16,8 @@ export const PAGE_SIZE = 50
 type Peer = DirectState['peers'][number]
 interface ChatViewProps {
   session: Direct
+  friend?: Friend
+  personal?: boolean
   peer?: Peer
   now: Date
   link?: Connection
@@ -31,6 +34,8 @@ interface ChatViewProps {
 // The same Friday layout, message controls and composer serve both transports.
 export function ChatView({
   session,
+  friend,
+  personal,
   peer,
   now,
   link,
@@ -48,8 +53,8 @@ export function ChatView({
   const [contactName, setContactName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const title = peer ? peer.name : 'Friday Agent'
-  const target = peer ? peer.pubkey : 'agent'
+  const title = peer ? peer.name : (friend?.name ?? 'Friday Agent')
+  const target = peer ? peer.pubkey : (friend?.id ?? 'agent')
   const draft = useMemo(() => session.draft(target), [session, target])
   const messages = peer?.messages.slice(-limit) ?? []
   const lastId = messages.at(-1)?.id
@@ -99,7 +104,7 @@ export function ChatView({
         <button type="button" className="icon-btn back" aria-label="返回" onClick={onBack}>
           ←
         </button>
-        <Avatar seed={peer ? target : 'friday-agent'} size={40} />
+        <Avatar seed={peer || friend ? target : 'friday-agent'} size={40} />
         <div className="chat-title">
           <h2 title={title}>{title}</h2>
           <div className="chat-subtitle">
@@ -209,10 +214,14 @@ export function ChatView({
               <p>已连接 {link.info.name}，发一条消息开始对话。</p>
             ) : (
               <>
-                <p>连接自己的 Friday Agent，开始对话。</p>
+                <p>
+                  {personal
+                    ? '已内置 Friday Agent，配置模型后即可对话。'
+                    : '连接自己的 Friday Agent，开始对话。'}
+                </p>
                 <div className="row-center">
                   <button className="btn primary small" data-testid="connect" onClick={onSettings}>
-                    连接 Agent
+                    {personal ? '配置模型' : '连接 Agent'}
                   </button>
                 </div>
               </>

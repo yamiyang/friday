@@ -1,4 +1,4 @@
-export type AgentConfig = { url: string; token: string }
+export type AgentConfig = { url: string; token: string; personal?: true }
 export type AgentInfo = { name: string; model: string; tools: string[] }
 export type AgentEvent =
   | { type: 'thinking' }
@@ -64,7 +64,7 @@ async function request<T>(
       cache: 'no-store',
       redirect: 'error',
       credentials: 'omit',
-      referrerPolicy: 'no-referrer',
+      referrerPolicy: config.personal ? 'same-origin' : 'no-referrer',
     })
     if (response.status === 401 || response.status === 403)
       throw new AgentError('Check the agent token.')
