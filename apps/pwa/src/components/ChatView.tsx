@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Settings, SquarePen } from 'lucide'
 import type { Direct, DirectState } from '../direct'
-import type { Friend } from '../personal'
+import { agentSeed } from '../personal'
 import type { Connection } from '../Dialogs'
 import { AgentTurn } from '../Thread'
 import type { Turn } from '../timeline'
@@ -16,9 +16,8 @@ export const PAGE_SIZE = 50
 type Peer = DirectState['peers'][number]
 interface ChatViewProps {
   session: Direct
-  agentName?: string
-  friend?: Friend
-  personal?: boolean
+  agent?: { id: string; name: string }
+  onConfigure?: () => void
   peer?: Peer
   now: Date
   link?: Connection
@@ -35,9 +34,8 @@ interface ChatViewProps {
 // The same Friday layout, message controls and composer serve both transports.
 export function ChatView({
   session,
-  agentName = 'Friday Agent',
-  friend,
-  personal,
+  agent,
+  onConfigure,
   peer,
   now,
   link,
@@ -55,9 +53,13 @@ export function ChatView({
   const [contactName, setContactName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const title = peer ? peer.name : (friend?.name ?? agentName)
-  const target = peer ? peer.pubkey : (friend?.id ?? 'agent')
-  const draft = useMemo(() => session.draft(target), [session, target])
+  const { name: title } = peer ?? agent!
+  const target = peer ? peer.pubkey : agent!.id
+  // Keep drafts written before the first Agent entered the roster.
+  const draft = useMemo(
+    () => session.draft(target === 'default' ? 'agent' : target),
+    [session, target],
+  )
   const messages = peer?.messages.slice(-limit) ?? []
   const lastId = messages.at(-1)?.id
   useLayoutEffect(() => {
@@ -106,7 +108,7 @@ export function ChatView({
         <button type="button" className="icon-btn back" aria-label="返回" onClick={onBack}>
           ←
         </button>
-        <Avatar seed={peer || friend ? target : 'friday-agent'} size={40} />
+        <Avatar seed={peer ? target : agentSeed(target)} size={40} />
         <div className="chat-title">
           <h2 title={title}>{title}</h2>
           <div className="chat-subtitle">
@@ -217,13 +219,17 @@ export function ChatView({
             ) : (
               <>
                 <p>
-                  {personal
-                    ? `已内置 ${title}，配置模型后即可对话。`
+                  {onConfigure
+                    ? `配置模型后即可与 ${title} 对话。`
                     : '连接自己的 Friday Agent，开始对话。'}
                 </p>
                 <div className="row-center">
-                  <button className="btn primary small" data-testid="connect" onClick={onSettings}>
-                    {personal ? '配置模型' : '连接 Agent'}
+                  <button
+                    className="btn primary small"
+                    data-testid="connect"
+                    onClick={onConfigure ?? onSettings}
+                  >
+                    {onConfigure ? '配置模型' : '连接 Agent'}
                   </button>
                 </div>
               </>

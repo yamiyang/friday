@@ -27,7 +27,7 @@ const primary = {
 }
 const peer = { ...primary, id: crypto.randomUUID(), name: '北北' }
 const model = { baseURL: 'https://model.invalid', model: 'fixture' }
-const state = { primary, model, friends: [peer] }
+const state = { model, agents: [primary, peer] }
 const direct = {
   identity: createIdentity().identity,
   name: 'User',
@@ -112,7 +112,7 @@ it('opens via personal new chat, picks a moderator, sends only public fields and
   document.head.innerHTML = '<meta name="friday-mode" content="personal">'
   http.mockResolvedValueOnce(Response.json(state)).mockImplementationOnce(completed)
   render(<App direct={direct} reload={vi.fn()} />)
-  await screen.findByTestId('agent')
+  await screen.findAllByTestId('agent')
   fire.click(screen.getAllByRole('button', { name: '新建聊天' })[0]!)
   click('协作讨论')
   expect(dialog().textContent).toContain('长期记忆')
@@ -173,38 +173,38 @@ it.each([false, true])(
   'routes missing setup to the appropriate settings view %s',
   async (hasModel) => {
     document.head.innerHTML = '<meta name="friday-mode" content="personal">'
-    http.mockResolvedValueOnce(Response.json({ model: hasModel ? model : null, friends: [] }))
+    http.mockResolvedValueOnce(Response.json({ model: hasModel ? model : null, agents: [primary] }))
     render(<App direct={direct} reload={vi.fn()} />)
-    await screen.findByTestId('agent')
+    await screen.findAllByTestId('agent')
     if (!hasModel) click('关闭')
     fire.click(screen.getAllByRole('button', { name: '新建聊天' })[0]!)
     click('协作讨论')
-    click(hasModel ? '新建虚拟好友' : '配置模型')
-    expect(screen.getByTestId(hasModel ? 'friend-name' : 'base-url')).toBeTruthy()
+    click(hasModel ? '新建 Agent' : '配置模型')
+    expect(screen.getByTestId(hasModel ? 'agent-name' : 'base-url')).toBeTruthy()
     expect(http).toHaveBeenCalledOnce()
   },
 )
 it('enforces 2–5 agents and keeps summaries assigned to a selected member', () => {
-  const friends = Array.from({ length: 5 }, (_, i) => ({
+  const participants = Array.from({ length: 5 }, (_, i) => ({
     ...peer,
     id: crypto.randomUUID(),
     name: 'Friend ' + i,
   }))
-  setup({ model, friends })
+  setup({ model, agents: [primary, ...participants] })
   const check = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
   expect(field('summary').value).toBe('default')
   expect([field('budget').min, field('budget').max]).toEqual(['3', '5'])
   edit('topic', 'test')
-  fire.click(check('Friday Agent'))
+  fire.click(check(primary.name))
   expect(submit().disabled).toBe(true)
   expect(screen.queryByTestId('collaboration-summary')).toBeNull()
   fire.click(check('Friend 0'))
   expect(submit().disabled).toBe(true)
   fire.submit(submit().closest('form')!)
   expect(http).not.toHaveBeenCalled()
-  for (const friend of friends) fire.click(check(friend.name))
-  expect(field('summary').value).toBe(friends[0]!.id)
-  expect(check('Friday Agent').disabled).toBe(true)
+  for (const friend of participants) fire.click(check(friend.name))
+  expect(field('summary').value).toBe(participants[0]!.id)
+  expect(check(primary.name).disabled).toBe(true)
   expect(submit().disabled).toBe(false)
   expect([field('budget').min, field('budget').max]).toEqual(['6', '11'])
 })
@@ -244,4 +244,21 @@ it('displays an actionable conflict without exposing response details', async ()
   start()
   await screen.findByText(/已有讨论进行中/)
   expect(dialog().textContent).not.toContain('private')
+})
+
+it('does not resurrect Friday in an empty roster', () => {
+  const { onCreate } = setup({ model, agents: [] })
+  expect(dialog().textContent).not.toContain('Friday')
+  expect(dialog().textContent).toContain('至少')
+  click('新建 Agent')
+  expect(onCreate).toHaveBeenCalledOnce()
+  expect(http).not.toHaveBeenCalled()
+})
+it('can host a discussion after the first Agent was deleted', () => {
+  const guest = { ...peer, id: crypto.randomUUID(), name: '小草' }
+  setup({ model, agents: [peer, guest] })
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+  expect(field('summary').value).toEqual(peer.id)
+  expect(dialog().textContent).not.toContain('Friday')
+  expect(dialog().textContent).not.toContain('虚拟好友')
 })

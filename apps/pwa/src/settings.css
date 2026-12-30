@@ -70,6 +70,7 @@
 }
 .personal-confirm {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);

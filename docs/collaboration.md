@@ -8,9 +8,9 @@ On macOS, download the **friday-chat** artifact for this branch from [GitHub Act
 
 The Lab launcher uses port 8091 and a separate `.data` directory next to the app. It can [reuse the Friday CLI model](personal.md#reuse-friday-agent). Profiles, workspaces, contacts and browser storage start separately. Loading the page makes no model request. The provider can charge you once you start a discussion.
 
-1. In the browser opened by the Lab launcher, configure a model if prompted. Choose **+ → 新建虚拟好友** to add a second Agent.
+1. In the browser opened by the Lab launcher, configure a model if prompted. Choose **+ → 新建 Agent** to add a second Agent.
 2. Choose **+ → 协作讨论**. Enter one concrete question. Try “How could we host our first book club with 12 readers and one hour?”
-3. Pick members and give them optional roles for this discussion, such as event planner and accessibility reviewer. Any member can summarize. The primary Agent can sit out.
+3. Pick members and give them optional roles for this discussion, such as event planner and accessibility reviewer. Any member can summarize. Friday can sit out or be removed from the list entirely.
 4. Set the call limit. The default reserves one proposal per member and one summary. With two members, move the slider to **5** for both reviews. Select **开始讨论**.
 5. Follow the posts as they arrive. Use **停止讨论** to cancel, **调整重试** to change a failed or stopped discussion, or **复制总结** to keep the conclusion. Closing an active discussion also cancels it. Reopen the dialog in the same tab to read the last result. **新讨论** or a reload clears it.
 

@@ -17,7 +17,6 @@ type Panel =
   | '连接 Agent'
   | 'Agent 设置'
   | '联系人信息'
-  | 'Friday 设置'
 
 type Props = { direct: Direct; reload: () => void }
 
@@ -38,7 +37,7 @@ function PersonalApp(props: Props) {
   return (
     <div className="empty-main" role="status">
       {status === 'load' ? (
-        '正在启动 Friday Agent…'
+        '正在读取 Agent 设置…'
       ) : (
         <>
           <p>暂时无法读取本机设置，请检查 Friday Chat 服务。</p>
@@ -59,43 +58,44 @@ function PersonalApp(props: Props) {
 function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) {
   const [personal, configure] = useState(initial)
   const [remote, linkTo] = useState<Connection>()
-  const [tab, setTab] = useState<'model' | 'friends' | 'new'>('model')
+  const [tab, setTab] = useState<{ initial: 'model' | 'agents' | 'new'; agentId?: string }>({
+    initial: 'model',
+  })
   const { threads, reset, send, stop, vote } = useConversations()
   const [snapshot, setSnapshot] = useState<DirectState>({ connected: false, peers: [] })
   const [selected, setSelected] = useState<string>()
   const [panel, show] = useState<Panel | undefined>(
-    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Friday 设置' : undefined,
+    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Agent 设置' : undefined,
   )
   const [invite, setInvite] = useState('')
   const [toast, notify] = useState('')
   const peer = snapshot.peers.find((p) => p.pubkey === selected)
-  const friend = personal?.friends.find((f) => f.id === selected)
-  const agentName = remote?.info.name ?? personal?.primary?.name
-  const room = friend?.id ?? 'agent'
+  // A gateway connection has its own row and cannot replace a local Agent.
+  const gatewayId = personal ? 'remote' : 'agent'
+  const agents = (personal?.agents ?? []).map(({ id, name }) => ({
+    id,
+    name,
+    connected: !!personal!.model,
+  }))
+  if (!personal || remote)
+    agents.push({ id: gatewayId, name: remote?.info.name ?? 'Friday', connected: !!remote })
+  const agent = agents.find((a) => a.id === selected)
+  const profile = personal?.agents.find((a) => a.id === selected)
+  const room = selected ?? gatewayId
   const current = threads[room]
-  const link = remote && !friend ? remote : personal ? localConnection(personal, friend) : undefined
+  const link = profile ? localConnection(personal!, profile) : remote
   const now = new Date()
-  function preferences(initialTab: 'model' | 'friends' | 'new') {
-    setTab(initialTab)
-    show('Friday 设置')
+  function preferences(initial: 'model' | 'agents' | 'new', agentId?: string) {
+    setTab({ initial, agentId })
+    show('Agent 设置')
   }
-  function update(next: PersonalState, select?: string) {
-    // Model/key changes restart local sessions. A friend edit resets only that friend.
-    if (select === undefined) {
-      reset()
-      linkTo(undefined)
-    } else if (select === 'default') {
-      reset('agent')
-      linkTo(undefined)
-      select = 'agent'
-    } else {
-      for (const previous of personal!.friends) {
-        if (previous.id === select || !next.friends.some((f) => f.id === previous.id))
-          reset(previous.id)
-      }
+  function update(next: PersonalState, changedId?: string) {
+    const has = (id?: string) => next.agents.some((a) => a.id === id)
+    for (const previous of personal!.agents) {
+      if (!changedId || previous.id === changedId || !has(previous.id)) reset(previous.id)
     }
     configure(next)
-    open(select ?? 'agent')
+    open(has(changedId) ? changedId : has(selected) ? selected : next.agents[0]?.id)
   }
   function open(id?: string) {
     setSelected(id)
@@ -104,10 +104,10 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   }
   function settings() {
     if (peer) show('联系人信息')
-    else if (remote && !friend) show('Agent 设置')
-    else if (personal) preferences(personal.model ? 'friends' : 'model')
+    else if (profile) preferences('agents', profile.id)
     else show('连接 Agent')
   }
+  const configureModel = () => preferences('model')
   useEffect(() => {
     void direct.start(setSnapshot).catch(() => notify('无法打开本地消息库，请检查浏览器存储权限。'))
     function hash() {
@@ -135,7 +135,8 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
 
   async function ask(message: string) {
     if (!link) {
-      settings()
+      if (profile) configureModel()
+      else settings()
       return false
     }
     return send(room, link, message)
@@ -156,28 +157,22 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
         onSelect={open}
         onNew={add}
         onSettings={() => show('我的资料与设置')}
-        agentName={agentName}
-        connected={!!remote || !!personal?.model}
-        busy={!!threads.agent?.busy}
-        lastPrompt={threads.agent?.turns.at(-1)?.message}
-        friends={personal?.friends.map((f) => ({
-          id: f.id,
-          name: f.name,
-          busy: !!threads[f.id]?.busy,
-          lastPrompt: threads[f.id]?.turns.at(-1)?.message,
+        agents={agents.map((a) => ({
+          ...a,
+          busy: !!threads[a.id]?.busy,
+          lastPrompt: threads[a.id]?.turns.at(-1)?.message,
         }))}
       />
       <main className="main">
-        {peer || friend || selected === 'agent' ? (
+        {peer || agent ? (
           <ChatView
             key={selected}
             session={direct}
             peer={peer}
             now={now}
             link={link}
-            friend={friend}
-            agentName={agentName}
-            personal={!!personal}
+            agent={agent}
+            onConfigure={profile ? configureModel : undefined}
             turns={current?.turns ?? []}
             notify={notify}
             onBack={() => open()}
@@ -216,8 +211,8 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
           {panel === '新建聊天' && (
             <>
               {personal && (
-                <button className="btn" data-testid="new-friend" onClick={() => preferences('new')}>
-                  新建虚拟好友
+                <button className="btn" data-testid="new-agent" onClick={() => preferences('new')}>
+                  新建 Agent
                 </button>
               )}
               {personal && (
@@ -243,8 +238,8 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
                 我的邀请链接
               </button>
               {personal && (
-                <button className="btn" onClick={() => preferences('model')}>
-                  模型与虚拟好友
+                <button className="btn" onClick={() => preferences('agents')}>
+                  Agent 管理
                 </button>
               )}
               <Profile direct={direct} close={close} reload={reload} />
@@ -257,22 +252,21 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
               <CopyButton value={selected!} label="复制公钥" />
             </section>
           )}
-          {panel === 'Friday 设置' && (
+          {panel === 'Agent 设置' && (
             <PersonalSettings
               state={personal!}
-              initial={tab}
-              friendId={friend?.id ?? 'default'}
+              {...tab}
               onChange={update}
               onRemote={() => show('连接 Agent')}
             />
           )}
-          {(panel === '连接 Agent' || panel === 'Agent 设置') && (
+          {panel === '连接 Agent' && (
             <Connect
               link={remote}
               onChange={(value) => {
-                reset('agent')
+                reset(gatewayId)
                 linkTo(value)
-                open('agent')
+                open(value || !personal ? gatewayId : personal.agents[0]?.id)
               }}
             />
           )}

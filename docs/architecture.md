@@ -19,23 +19,25 @@ flowchart LR
 
 The desktop entry point starts a loopback-only host with FRIDAY_PERSONAL enabled. This mode cannot be combined with the shared environment gateway. The host marks the served HTML for visual settings. A network-first navigation cache refreshes the launch mode across restarts. The service worker does not cache local configuration or Agent routes.
 
-The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a local encrypted profile. The encrypted profile contains a default Agent, up to twenty peers and an optional provider override. Older profiles without a default record use Friday with empty notes and no optional grants. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active character. Model changes invalidate all affected bridges, and character changes invalidate the corresponding friend bridge. A private conversation never enters those histories.
+The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a local encrypted profile. Each encrypted profile stores an ordered list of up to 21 Agents and an optional provider override. A fresh browser profile starts with Friday. For legacy data, the loader places the former primary profile (or Friday) before the existing entries and preserves their IDs. A saved empty list stays empty. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active Agent. Model changes invalidate all affected bridges, and Agent changes invalidate only the corresponding bridge. A private conversation never enters those histories.
 
-Only the personal launcher can supply an inherited provider to the host. It generates a single-use ticket valid for two minutes and opens a URL with the ticket in the fragment. The PWA removes the fragment and sends the ticket in `X-Friday-Link` on the initial state request. The host stores a hash of the authorized browser credential in `agent-browser` and evicts inherited sessions on a browser transfer. Other profiles cannot use the linked provider. A saved override takes priority over inheritance, and reset persists a disconnected state. Friend edits never serialize the inherited key.
+Only the personal launcher can supply an inherited provider to the host. It generates a single-use ticket valid for two minutes and opens a URL with the ticket in the fragment. The PWA removes the fragment and sends the ticket in `X-Friday-Link` on the initial state request. The host stores a hash of the authorized browser credential in `agent-browser` and evicts inherited sessions on a browser transfer. Other profiles cannot use the linked provider. A saved override takes priority over inheritance, and reset persists a disconnected state. Agent edits never serialize the inherited key.
 
 | Personal endpoint | Purpose |
 | --- | --- |
-| POST /local/v1/state | Fetch provider metadata and current character profiles |
+| POST /local/v1/state | Fetch provider metadata and current Agent list |
 | POST /local/v1/model | Validate and persist provider settings |
-| POST /local/v1/friends | Update the primary profile, the list of peers or both atomically |
+| POST /local/v1/agents | Create, update or delete a single Agent by ID |
 | POST /local/v1/collaborate | Start a bounded [discussion](collaboration.md) and stream public events |
-| POST /local/v1/reset | Disconnect the provider and leave friends in place |
+| POST /local/v1/reset | Disconnect the provider and leave Agents in place |
 | POST /local/v1/inherit | Remove the override and resume the paired Agent provider |
-| /local/{default or character UUID}/v1/* | Run the Agent protocol below with that character's preferences |
+| /local/{Agent ID}/v1/* | Run the Agent protocol below with that Agent's preferences |
+
+The Agent endpoint accepts `{op: "create", agent}`, `{op: "update", agent}` or `{op: "delete", id}`. The host applies one mutation to the latest encrypted list and returns the updated state. Creation requires a fresh UUID. The original `default` ID remains valid for editing, routing and deletion to preserve existing workspaces. The client never resubmits unrelated profiles. Older clients using batch updates must reload the matching web app.
 
 ### Session and capability boundaries
 
-A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one brain evicts only that Agent.
+A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one Agent evicts only its own bridge.
 
 The personal host gives the paired owner a LocalBody per session, with a private workspace per Agent by default. Local and MCP actions share a routing adapter. A tool alias has a fixed delegate and each execution receipt stays with that delegate. The shared server does not load the desktop catalog or inherit these permissions. See the [capability catalog](capabilities.md).
 

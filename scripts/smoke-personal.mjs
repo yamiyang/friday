@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { collaborationSmoke } from './smoke-collaboration.mjs'
@@ -21,7 +21,8 @@ const providerKey = randomUUID()
 const linkedKey = randomUUID()
 const linkedModel = 'existing-agent'
 const model = 'local-test'
-const friend = { name: 'Ivy', gender: 'she/her', persona: 'Answer in short poems about glaciers.' }
+const firstAgent = { id: 'default', name: 'Friday', gender: '', persona: '' }
+const extra = { name: '小满', gender: '女', persona: '一位旅行作家，擅长规划周末的短途旅行。' }
 const skills = [
   {
     id: 'spectra',
@@ -169,7 +170,7 @@ async function openProfile(browser, origin, entry = origin) {
 
 async function openUnconfigured(browser, origin, entry = origin) {
   const { page, initial } = await openProfile(browser, origin, entry)
-  assert.deepEqual(initial, { model: null, friends: [] })
+  assert.deepEqual(initial, { model: null, agents: [firstAgent] })
   await page.getByTestId('base-url').waitFor()
   assert.equal(await page.getByTestId('model-key').inputValue(), '')
   return page
@@ -193,7 +194,7 @@ async function stateAfter(page, action, perform, ticket) {
   return state
 }
 
-async function send(page, prompt, { asFriend = false, linked = false, profile } = {}) {
+async function send(page, prompt, { asExtra = false, linked = false, profile } = {}) {
   const turn = calls.length
   const composer = page.getByTestId('composer')
   await composer.fill(prompt)
@@ -206,7 +207,7 @@ async function send(page, prompt, { asFriend = false, linked = false, profile } 
   assert.equal(await page.locator('.agent-turn .failure').count(), 0)
   const { path, auth, body } = calls[turn]
   assert.equal(path, '/v1/chat/completions')
-  assert.equal(auth, 'Bearer ' + (linked ? linkedKey : providerKey))
+  assert(auth === 'Bearer ' + (linked ? linkedKey : providerKey), 'Wrong provider credential')
   assert.equal(body.model, linked ? linkedModel : model)
   assert.equal(body.stream, true)
   if (linked)
@@ -221,7 +222,7 @@ async function send(page, prompt, { asFriend = false, linked = false, profile } 
     [{ role: 'user', content: prompt }],
   )
   const system = body.messages.find((m) => m.role === 'system').content
-  for (const field of Object.values(friend)) assert.equal(system.includes(field), asFriend)
+  for (const field of Object.values(extra)) assert.equal(system.includes(field), asExtra)
   for (const candidate of [primary, companion]) {
     const skill = skills.find((item) => candidate.skills.includes(item.id))
     for (const value of [
@@ -269,61 +270,169 @@ async function verifyBrowserStorage(page, ...extra) {
   assert(!savedInBrowser, 'Sensitive credentials persisted in the browser')
 }
 
+async function screenshot(page, name, target = page.getByRole('dialog')) {
+  const directory = process.env.FRIDAY_AGENT_SHOTS
+  if (!directory) return
+  assert(isAbsolute(directory), 'FRIDAY_AGENT_SHOTS must be an absolute directory')
+  await mkdir(directory, { recursive: true })
+  const original = page.viewportSize()
+  if (name === 'editor') await page.setViewportSize({ width: 424, height: 1200 })
+  if (name === 'sidebar') await page.setViewportSize({ width: 1280, height: 320 })
+  await page.mouse.move(0, 0)
+  await verifyBrowserStorage(page, scratch)
+  await target.screenshot({
+    path: join(directory, 'agent-' + name + '.png'),
+    animations: 'disabled',
+  })
+  await page.setViewportSize(original)
+}
+
+const row = (page, id) => page.locator('[data-testid="agent"][data-agent-id="' + id + '"]')
+
+async function verifyRows(page, agents) {
+  await page.locator('.side-head').waitFor()
+  const rows = page.getByTestId('agent')
+  assert.equal(await page.locator('.conv-list .conv').count(), agents.length)
+  assert.equal(await rows.count(), agents.length)
+  assert.doesNotMatch(await page.locator('.conv-list').innerText(), /虚拟好友|默认好友|\bAI\b/)
+  for (const [index, agent] of agents.entries()) {
+    const item = rows.nth(index)
+    assert.equal(await item.getAttribute('data-agent-id'), agent.id)
+    assert.equal(await item.locator('.conv-title').textContent(), agent.name)
+    assert.equal(await item.locator('.badge').textContent(), 'Agent')
+  }
+}
+
+async function openManagement(page) {
+  await page.getByTestId('profile').click()
+  await page.getByRole('button', { name: 'Agent 管理', exact: true }).click()
+  const tab = page.getByRole('tab', { name: 'Agent 管理', exact: true })
+  await tab.waitFor()
+  assert.equal(await tab.getAttribute('aria-selected'), 'true')
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(), /好友|\bAI\b/)
+}
+
+async function mutate(page, op, id) {
+  const button =
+    op === 'delete'
+      ? page.getByRole('button', { name: '确认删除', exact: true })
+      : page.getByTestId('save-agent')
+  const [request, state] = await Promise.all([
+    page.waitForRequest((req) => new URL(req.url()).pathname === '/local/v1/agents'),
+    stateAfter(page, 'agents', () => button.click()),
+  ])
+  const body = request.postDataJSON()
+  assert.equal(request.method(), 'POST')
+  assert.equal(body.op, op)
+  if (op === 'delete') assert.deepEqual(body, { op, id })
+  else {
+    const saved = state.agents.find((agent) => agent.id === (id ?? body.agent.id))
+    assert(saved)
+    assert.deepEqual(body, { op, agent: saved })
+  }
+  await button.waitFor({ state: 'hidden' })
+  return state
+}
+
+// A fresh browser starts with Friday, but neither Friday nor its original ID is required.
+async function verifyDeletion(page, peerId) {
+  const stored = await stateAfter(page, 'state', () => page.reload())
+  const remaining = stored.agents.find((agent) => agent.id === peerId)
+  assert(remaining)
+  await openManagement(page)
+  await page.getByRole('button', { name: '编辑 ' + primary.name, exact: true }).click()
+  await page.getByText('编辑 Agent', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '删除 Agent', exact: true }).click()
+  const next = await mutate(page, 'delete', 'default')
+  assert.deepEqual(next, { ...stored, agents: [remaining] })
+  assert.deepEqual(await stateAfter(page, 'state', () => page.reload()), next)
+  await verifyRows(page, [remaining])
+  await row(page, peerId).click()
+  await page.getByRole('button', { name: 'Agent 设置', exact: true }).click()
+  assert.equal(await page.getByTestId('agent-memory').inputValue(), companion.memory)
+  await page.getByRole('button', { name: '删除 Agent', exact: true }).click()
+  const empty = await mutate(page, 'delete', peerId)
+  assert.deepEqual(empty, { ...stored, agents: [] })
+  assert.deepEqual(await stateAfter(page, 'state', () => page.reload()), empty)
+  await verifyRows(page, [])
+  await openManagement(page)
+  await page.getByText('还没有 Agent', { exact: true }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: '新建 Agent', exact: true }).click()
+  await page.getByTestId('agent-name').fill('New start')
+  const fresh = await mutate(page, 'create')
+  assert.equal(fresh.agents.length, 1)
+  const [created] = fresh.agents
+  assert.equal(created.name, 'New start')
+  assert(!['default', peerId].includes(created.id))
+  assert.deepEqual(await stateAfter(page, 'state', () => page.reload()), fresh)
+  await verifyRows(page, [created])
+}
+
 async function exercise(browser, origin, baseURL) {
   const page = await openUnconfigured(browser, origin)
+  await screenshot(page, 'model')
   await page.getByTestId('base-url').fill(baseURL)
   await page.getByTestId('model-key').fill(providerKey)
   await page.getByTestId('model-name').fill(model)
   const state = await stateAfter(page, 'model', () => page.getByTestId('save-model').click())
-  assert.deepEqual(state, { model: { baseURL, model }, friends: [] })
+  assert.deepEqual(state, { model: { baseURL, model }, agents: [firstAgent] })
   await send(page, 'Hello Friday')
 
   await page.locator('.side-head button[aria-label="新建聊天"]').click()
-  await page.getByTestId('new-friend').click()
-  for (const [field, value] of Object.entries(friend))
-    await page.getByTestId('friend-' + field).fill(value)
-  const configured = await stateAfter(page, 'friends', () =>
-    page.getByTestId('save-friend').click(),
-  )
-  await page.getByTestId('save-friend').waitFor({ state: 'hidden' })
-  await send(page, 'Hello Ivy', { asFriend: true })
-  assert.notEqual(
-    sessions[0].id,
-    sessions[1].id,
-    'Friend and default Agent must use distinct sessions',
-  )
+  await page.getByRole('dialog').getByRole('button', { name: '新建 Agent', exact: true }).waitFor()
+  await page.getByTestId('new-agent').click()
+  await page.getByText('新建 Agent', { exact: true }).waitFor()
+  for (const [field, value] of Object.entries(extra))
+    await page.getByTestId('agent-' + field).fill(value)
+  const configured = await mutate(page, 'create')
+  assert.deepEqual(configured.agents[0], firstAgent)
+  const id = configured.agents[1].id
+  await send(page, '你好，小满', { asExtra: true })
+  assert.notEqual(sessions[0].id, sessions[1].id, 'Agents must use distinct sessions')
 
   const restored = await stateAfter(page, 'state', () => page.reload())
   assert.deepEqual(restored, configured)
-  await page.getByTestId('friend').first().click()
-  await send(page, 'Welcome back Ivy', { asFriend: true })
+  await verifyRows(page, [firstAgent, { id, ...extra }])
+  await screenshot(page, 'sidebar', page.locator('.sidebar'))
+  await openManagement(page)
+  await screenshot(page, 'roster')
+  await page.getByRole('button', { name: '编辑 ' + extra.name, exact: true }).click()
+  await page.getByText('编辑 Agent', { exact: true }).waitFor()
+  await screenshot(page, 'editor')
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await row(page, id).click()
+  await send(page, '周末去哪儿旅行？', { asExtra: true })
   await verifyBrowserStorage(page)
   const directory = join(home, 'personal')
   const files = await readdir(directory)
   assert.equal(files.length, 1)
   const profile = await readFile(join(directory, files[0]))
-  for (const marker of [providerKey, friend.persona])
+  for (const marker of [providerKey, extra.persona])
     assert(!profile.includes(marker), 'Unprotected local profile')
 
   const guest = await openUnconfigured(browser, origin)
-  assert.equal(await guest.getByTestId('friend').count(), 0)
+  await verifyRows(guest, [firstAgent])
   assert.equal(calls.length, 3)
   assert.deepEqual(failures, [])
 }
 
 async function saveProfile(page, profile) {
+  await page.getByText(profile === primary ? '编辑 Agent' : '新建 Agent', { exact: true }).waitFor()
   for (const field of ['name', 'gender', 'persona', 'memory']) {
-    await page.getByTestId('friend-' + field).fill(profile[field])
+    await page.getByTestId('agent-' + field).fill(profile[field])
   }
   for (const skill of skills) {
     const option = page.getByRole('checkbox', { name: skill.name, exact: true })
     assert(!(await option.isChecked()), 'New profiles must not inherit another profile’s skills')
     if (profile.skills.includes(skill.id)) await option.check()
   }
-  const state = await stateAfter(page, 'friends', () => page.getByTestId('save-friend').click())
-  await page.getByTestId('save-friend').waitFor({ state: 'hidden' })
+  const state = await mutate(
+    page,
+    profile === primary ? 'update' : 'create',
+    profile === primary ? 'default' : undefined,
+  )
   await page.getByRole('heading', { name: profile.name, exact: true }).waitFor()
-  const actual = profile === primary ? state.primary : state.friends[0]
+  const actual = state.agents.find((agent) => agent.name === profile.name)
   for (const [field, value] of Object.entries(profile)) {
     assert.deepEqual(field === 'mcp' ? (actual[field] ?? []) : actual[field], value)
   }
@@ -334,28 +443,32 @@ async function verifyProfiles(page) {
   await page.getByRole('button', { name: 'Agent 设置', exact: true }).click()
   await saveProfile(page, primary)
   await page.locator('.side-head button[aria-label="新建聊天"]').click()
-  await page.getByTestId('new-friend').click()
+  await page.getByRole('dialog').getByRole('button', { name: '新建 Agent', exact: true }).waitFor()
+  await page.getByTestId('new-agent').click()
   const configured = await saveProfile(page, companion)
   const restored = await stateAfter(page, 'state', () => page.reload())
   assert.deepEqual(restored, configured)
   const first = sessions.length
-  for (const [testId, profile] of [
-    ['agent', primary],
-    ['friend', companion],
+  const id = restored.agents[1].id
+  await verifyRows(page, [
+    { id: 'default', ...primary },
+    { id, ...companion },
+  ])
+  for (const [agentId, profile] of [
+    ['default', primary],
+    [id, companion],
   ]) {
-    const row = page.getByTestId(testId)
-    assert.equal(await row.locator('.conv-title').textContent(), profile.name)
-    await row.click()
+    await row(page, agentId).click()
     await send(page, profile.name + '，周六要准备些什么？', { linked: true, profile })
   }
   assert.notEqual(sessions[first].id, sessions[first + 1].id)
   assert.equal(sessions[first].path, '/local/default/v1/run')
-  assert.equal(sessions[first + 1].path, '/local/' + restored.friends[0].id + '/v1/run')
-  return restored.friends[0].id
+  assert.equal(sessions[first + 1].path, '/local/' + id + '/v1/run')
+  return id
 }
 
 async function verifyTerminal(page) {
-  await page.getByTestId('agent').click()
+  await row(page, 'default').click()
   const root = join(scratch, 'existing-agent-home', '.friday-chat', 'workspaces')
   const owners = await readdir(root)
   assert.equal(owners.length, 1)
@@ -384,7 +497,7 @@ async function verifyTerminal(page) {
     const expected = review ? 'approved\nexit=0' : cwd + '\n\nexit=0'
     assert.equal(await card.locator('pre').nth(1).innerText(), expected)
     assert.equal(calls.length, start + 2)
-    assert.equal(calls[start].auth, 'Bearer ' + linkedKey)
+    assert(calls[start].auth === 'Bearer ' + linkedKey, 'Wrong terminal provider credential')
     assert.deepEqual(calls[start + 1].body.messages.at(-1), {
       role: 'tool',
       tool_call_id: 'terminal-' + (start + 1),
@@ -405,7 +518,7 @@ async function exerciseLinked(browser, origin, baseURL, link) {
     local: { exec: true, trust: false },
     agent: 'linked',
     model: { baseURL, model: linkedModel },
-    friends: [],
+    agents: [firstAgent],
     catalog,
   }
   const ticket = link.split('ticket=')[1]
@@ -437,19 +550,20 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   }
   assert.equal(await page.getByTestId('model-key').count(), 0)
   await page.getByRole('button', { name: '关闭', exact: true }).click()
-  const friendId = await verifyProfiles(page)
+  const peerId = await verifyProfiles(page)
   assert.equal(calls.length, 6)
   await verifyTerminal(page)
   assert.equal(calls.length, 10)
-  const cleared = await collaboration.exercise(page, friendId, ticket)
+  const cleared = await collaboration.exercise(page, peerId, ticket)
   const total = calls.length
   await verifyBrowserStorage(page, ticket, ...skills.map((skill) => skill.instructions), ...cleared)
+  await verifyDeletion(page, peerId)
 
-  // A spent ticket is ignored. The second browser gets its ordinary, empty profile.
+  // A spent ticket is ignored. The second browser gets its own initial roster.
   const guest = await openUnconfigured(browser, origin, link)
   assert.equal(new URL(guest.url()).hash, '')
   const unlinked = await stateAfter(guest, 'state', () => guest.reload())
-  assert.deepEqual(unlinked, { model: null, friends: [] })
+  assert.deepEqual(unlinked, { model: null, agents: [firstAgent] })
   await verifyBrowserStorage(guest, ticket)
   assert.equal(calls.length, total)
   assert.deepEqual(failures, [])
@@ -527,7 +641,7 @@ try {
     await exerciseLinked(browser, origin, baseURL, link)
   })
   console.log(
-    'PASS  Offline install, manual setup, isolated profiles, memories and skills, automatic Agent setup, single-use links, terminal approvals and private collaboration',
+    'PASS  Offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links, terminal approvals and private collaboration',
   )
 } finally {
   await browser?.close()

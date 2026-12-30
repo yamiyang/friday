@@ -18,13 +18,7 @@ export function useConversations() {
     [],
   )
 
-  function reset(id?: string) {
-    if (!id) {
-      for (const control of running.current.values()) control.abort()
-      running.current.clear()
-      setThreads({})
-      return
-    }
+  function reset(id: string) {
     running.current.get(id)?.abort()
     running.current.delete(id)
     setThreads((old) => {

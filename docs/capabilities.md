@@ -1,13 +1,13 @@
-# Skills and MCP tools for virtual friends
+# Skills and MCP tools for Agents
 
-A skill adds instructions to a friend's model context. An MCP grant lets the model propose a call to a specific tool. Every call needs your approval, including tools that appear to be read-only.
+A skill adds instructions to an Agent's model context. An MCP grant lets the model propose a call to a specific tool. Every call needs your approval, including tools that appear to be read-only.
 
 ## Set up a catalog
 
 1. Stop the [personal launcher](personal.md). Create `capabilities.json` in the Chat data directory. The npm launcher defaults to `~/.friday-chat`, the portable macOS launcher uses its `.data` folder, and `FRIDAY_CHAT_HOME` selects a custom directory.
 2. Add the skills and tools you trust. The example assumes you already run an MCP server at the specified address and it implements `get_weather` with one required string argument named `city`. Friday does not install or launch the server.
-3. Start Friday Chat. Edit a virtual friend and select the entries under **Skills** and **MCP**. Save the friend. Each friend has its own selections.
-4. Ask that friend for the weather in a city. Check the proposed tool name and arguments before approving. A rejection prevents the MCP request. On approval, the result goes to the conversation and the selected model provider.
+3. Start Friday Chat. Open **Agent 管理**, edit an Agent and select the entries under **Skills** and **MCP**. Save the Agent. Each Agent has its own selections.
+4. Ask that Agent for the weather in a city. Check the proposed tool name and arguments before approving. A rejection prevents the MCP request. On approval, the result goes to the conversation and the selected model provider.
 
 ```json
 {
@@ -45,7 +45,7 @@ No catalog gives an empty list. Either list may be omitted. The launcher reads a
 
 ## Approval and data boundaries
 
-Keep the catalog private and writable only by trusted administrators. Review the server URL, tool definition and data access before granting it to a character. Changing the endpoint or tool behind a selected ID changes what future approvals authorize. Use a fresh ID for a different capability.
+Keep the catalog private and writable only by trusted administrators. Review the server URL, tool definition and data access before granting it to an Agent. Changing the endpoint or tool behind a selected ID changes what future approvals authorize. Use a fresh ID for a different capability.
 
 The SDK exposes `mcp.forecast` in the example, with the provider alias `mcp_forecast`. The catalog pins the destination, tool and argument names. A conversation cannot discover extra tools, choose another endpoint or supply HTTP headers. The adapter forwards only the approved arguments and MCP protocol metadata. It does not send the Chat token, model key, browser cookies, local files or environment variables. Avoid putting secrets in instructions or arguments. The MCP service itself may have access to private data or perform external actions.
 

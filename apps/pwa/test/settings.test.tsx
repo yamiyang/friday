@@ -5,45 +5,45 @@ import { PersonalSettings } from '../src/PersonalSettings'
 import {
   resetModel,
   inheritModel,
-  saveFriends,
-  savePrimary,
+  saveAgent,
+  deleteAgent,
   saveModel,
-  type Friend,
+  type AgentProfile,
   type PersonalState,
 } from '../src/personal'
 import { avatarUrl } from '../src/components/Avatar'
 
 vi.mock('../src/personal', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/personal')>()),
-  savePrimary: vi.fn(),
+  deleteAgent: vi.fn(),
   saveModel: vi.fn(),
-  saveFriends: vi.fn(),
+  saveAgent: vi.fn(),
   resetModel: vi.fn(),
   inheritModel: vi.fn(),
 }))
 
 const model = { baseURL: 'https://models.example/v1', model: 'example-model' }
-const friend: Friend = {
+const agent: AgentProfile = {
   id: crypto.randomUUID(),
   name: 'Mia',
   gender: '女',
   persona: 'Talk about literature',
 }
-const second: Friend = { id: crypto.randomUUID(), name: 'June', gender: '', persona: '' }
-const configured = { model, friends: [friend, second] }
-const blank: PersonalState = { model: null, friends: [] }
+const second: AgentProfile = { id: crypto.randomUUID(), name: 'June', gender: '', persona: '' }
+const configured = { model, agents: [agent, second] }
+const blank: PersonalState = { model: null, agents: [] }
 const onChange = vi.fn(),
   onRemote = vi.fn()
 function open(
-  initial: 'model' | 'friends' | 'new' = 'model',
+  initial: 'model' | 'agents' | 'new' = 'model',
   state: PersonalState = blank,
-  friendId?: string,
+  agentId?: string,
 ) {
   return render(
     <PersonalSettings
       state={state}
       initial={initial}
-      friendId={friendId}
+      agentId={agentId}
       onChange={onChange}
       onRemote={onRemote}
     />,
@@ -57,7 +57,13 @@ const tab = (name: string) => screen.getByRole('tab', { name })
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(saveModel).mockResolvedValue(configured)
-  vi.mocked(saveFriends).mockImplementation(async (friends) => ({ model, friends }))
+  vi.mocked(saveAgent).mockImplementation(async (op, profile) => ({
+    model,
+    agents:
+      op === 'create'
+        ? [...configured.agents, profile]
+        : configured.agents.map((item) => (item.id === profile.id ? profile : item)),
+  }))
   vi.mocked(resetModel).mockResolvedValue({ ...configured, model: null })
 })
 afterEach(cleanup)
@@ -174,114 +180,146 @@ it('switches tabs by keyboard and offers a separate remote Agent connection', ()
   open()
   expect(tab('模型配置').getAttribute('aria-selected')).toBe('true')
   fireEvent.keyDown(tab('模型配置'), { key: 'ArrowRight' })
-  expect(document.activeElement).toBe(tab('虚拟好友'))
-  expect(screen.getByRole('tabpanel').textContent).toContain('新建虚拟好友')
-  fireEvent.keyDown(tab('虚拟好友'), { key: 'Tab' })
-  expect(tab('虚拟好友').getAttribute('aria-selected')).toBe('true')
-  fireEvent.keyDown(tab('虚拟好友'), { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(tab('Agent 管理'))
+  expect(screen.getByRole('tabpanel').textContent).toContain('新建 Agent')
+  fireEvent.keyDown(tab('Agent 管理'), { key: 'Tab' })
+  expect(tab('Agent 管理').getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(tab('Agent 管理'), { key: 'ArrowLeft' })
   expect(document.activeElement).toBe(tab('模型配置'))
   click('连接远程 Agent')
   expect(onRemote).toHaveBeenCalledOnce()
   expect(onChange).not.toHaveBeenCalled()
 })
 
-it('creates a friend with a stable preview, trims fields and opens their conversation', async () => {
-  open('friends', configured)
-  click('新建虚拟好友')
-  expect(field('friend-name').maxLength).toBe(40)
-  expect(field('friend-gender').maxLength).toBe(20)
-  expect(field('friend-persona').maxLength).toBe(2000)
+it('creates an Agent with a stable preview, trims fields and opens their conversation', async () => {
+  open('agents', configured)
+  click('新建 Agent')
+  expect(field('agent-name').maxLength).toBe(40)
+  expect(field('agent-gender').maxLength).toBe(20)
+  expect(field('agent-persona').maxLength).toBe(2000)
   const src = document.querySelector('img')!.getAttribute('src')
-  edit('friend-name', '   ')
-  fireEvent.click(field('save-friend'))
+  edit('agent-name', '   ')
+  fireEvent.click(field('save-agent'))
   expect(screen.getByRole('alert').textContent).toContain('名字')
-  expect(saveFriends).not.toHaveBeenCalled()
-  edit('friend-name', ' 小雨 ')
-  edit('friend-gender', ' 女 ')
-  edit('friend-persona', ' 喜欢读诗\n热爱写作 ')
-  fireEvent.click(field('save-friend'))
+  expect(saveAgent).not.toHaveBeenCalled()
+  edit('agent-name', ' 小雨 ')
+  edit('agent-gender', ' 女 ')
+  edit('agent-persona', ' 喜欢读诗\n热爱写作 ')
+  fireEvent.click(field('save-agent'))
   await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
-  const saved = vi.mocked(saveFriends).mock.calls[0]![0]
-  const added = saved[2]!
+  const [op, added] = vi.mocked(saveAgent).mock.calls[0]!
+  expect(op).toBe('create')
   expect(added.id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/)
   expect(src).toBe(avatarUrl(added.id))
-  expect(saved).toEqual([
-    friend,
-    second,
-    { id: added.id, name: '小雨', gender: '女', persona: '喜欢读诗\n热爱写作' },
-  ])
-  expect(onChange).toHaveBeenCalledWith({ model, friends: saved }, added.id)
-  expect(configured.friends).toHaveLength(2)
+  expect(added).toEqual({ id: added.id, name: '小雨', gender: '女', persona: '喜欢读诗\n热爱写作' })
+  expect(onChange).toHaveBeenCalledWith({ model, agents: [agent, second, added] }, added.id)
+  expect(configured.agents).toHaveLength(2)
 })
 
-it('accepts just a name on direct creation and offers a way back to the list', async () => {
+it('accepts just a name on direct creation and offers a way back to an empty list', async () => {
   open('new')
-  click('返回好友列表')
-  click('新建虚拟好友')
-  edit('friend-name', 'Solo')
-  fireEvent.click(field('save-friend'))
+  click('返回 Agent 列表')
+  expect(screen.getByText(/还没有 Agent/)).toBeTruthy()
+  expect(screen.queryByRole('listitem')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/好友|默认|内置|\bAI\b/)
+  click('新建 Agent')
+  expect(screen.queryByRole('button', { name: '删除 Agent' })).toBeNull()
+  edit('agent-name', 'Solo')
+  fireEvent.click(field('save-agent'))
   await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
-  expect(saveFriends).toHaveBeenCalledWith([
-    { id: expect.any(String), name: 'Solo', persona: '', gender: '' },
-  ])
+  expect(saveAgent).toHaveBeenCalledExactlyOnceWith('create', {
+    id: expect.any(String),
+    name: 'Solo',
+    persona: '',
+    gender: '',
+  })
 })
 
-it('updates the requested friend by id and leaves every other friend untouched', async () => {
-  open('friends', configured, friend.id)
-  expect(field('friend-name').value).toBe(friend.name)
-  expect(field('friend-gender').value).toBe(friend.gender)
-  expect(field('friend-persona').value).toBe(friend.persona)
-  edit('friend-name', 'Nova')
-  fireEvent.click(field('save-friend'))
-  const friends = [{ ...friend, name: 'Nova' }, second]
-  await waitFor(() =>
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ model, friends }, friend.id),
-  )
-  expect(saveFriends).toHaveBeenCalledWith(friends)
+it('updates the requested Agent by id and leaves every other Agent untouched', async () => {
+  open('agents', configured, agent.id)
+  expect(screen.getByText('编辑 Agent')).toBeTruthy()
+  expect(field('agent-name').value).toBe(agent.name)
+  expect(field('agent-gender').value).toBe(agent.gender)
+  expect(field('agent-persona').value).toBe(agent.persona)
+  edit('agent-name', 'Nova')
+  fireEvent.click(field('save-agent'))
+  const agents = [{ ...agent, name: 'Nova' }, second]
+  await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith({ model, agents }, agent.id))
+  expect(saveAgent).toHaveBeenCalledExactlyOnceWith('update', agents[0])
 })
 
-it('falls back to the list for missing friends and confirms deletion', async () => {
-  open('friends', configured, 'unknown')
+it('falls back to the list for missing Agents and confirms deletion', async () => {
+  vi.mocked(deleteAgent).mockResolvedValue({ model, agents: [second] })
+  open('agents', configured, 'unknown')
   click('编辑 Mia')
-  click('删除好友')
+  edit('agent-name', 'Changed')
+  click('删除 Agent')
+  expect(screen.getByText(/删除.*Mia/).textContent).toContain('工作区文件将保留')
   click('取消')
-  expect(saveFriends).not.toHaveBeenCalled()
-  click('删除好友')
+  expect(deleteAgent).not.toHaveBeenCalled()
+  click('删除 Agent')
   click('确认删除')
   await waitFor(() =>
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ model, friends: [second] }, 'agent'),
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ model, agents: [second] }, agent.id),
   )
-  expect(saveFriends).toHaveBeenCalledExactlyOnceWith([second])
+  expect(deleteAgent).toHaveBeenCalledExactlyOnceWith(agent.id)
+  expect(saveAgent).not.toHaveBeenCalled()
+})
+
+const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
+it('lets the owner remove Friday even when it is the last Agent', async () => {
+  vi.mocked(deleteAgent).mockResolvedValue({ model, agents: [] })
+  open('agents', { model, agents: [friday] })
+  expect(screen.getByText('1 / 21 个 Agent')).toBeTruthy()
+  click('编辑 Friday')
+  expect(screen.getByText('编辑 Agent')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/好友|默认|内置|\bAI\b/)
+  click('删除 Agent')
+  expect(screen.getByText(/删除.*Friday/)).toBeTruthy()
+  click('确认删除')
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ model, agents: [] }, friday.id),
+  )
+  expect(deleteAgent).toHaveBeenCalledExactlyOnceWith(friday.id)
+  expect(saveAgent).not.toHaveBeenCalled()
 })
 
 it('keeps editing available at the limit and rejects direct creation', () => {
   const full = {
     model,
-    friends: Array.from({ length: 20 }, (_, i) => ({
-      ...friend,
+    agents: Array.from({ length: 21 }, (_, i) => ({
+      ...agent,
       id: crypto.randomUUID(),
-      name: 'Friend ' + i,
+      name: 'Agent ' + i,
     })),
   }
   open('new', full)
-  expect(button('新建虚拟好友').hasAttribute('disabled')).toBe(true)
-  expect(screen.queryByTestId('friend-name')).toBeNull()
-  click('编辑 Friend 19')
-  expect(field('friend-name').value).toBe('Friend 19')
+  expect(button('新建 Agent').hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByTestId('agent-name')).toBeNull()
+  click('编辑 Agent 20')
+  expect(field('agent-name').value).toBe('Agent 20')
+})
+
+it('counts Friday towards the same 21 Agent limit', () => {
+  open('new', {
+    model,
+    agents: [friday, ...Array.from({ length: 19 }, () => ({ ...agent, id: crypto.randomUUID() }))],
+  })
+  expect(field('agent-name').value).toBe('')
 })
 
 it.each([
-  ['friend-gender', 21],
-  ['friend-persona', 2001],
+  ['agent-gender', 21],
+  ['agent-persona', 2001],
 ] as const)(
   'rechecks %s limits on submit even if a pasted value bypassed maxlength',
   (id, size) => {
     open('new')
-    edit('friend-name', 'Mia')
+    edit('agent-name', 'Mia')
     edit(id, 'x'.repeat(size))
-    fireEvent.click(field('save-friend'))
+    fireEvent.click(field('save-agent'))
     expect(screen.getByRole('alert').textContent).toContain('2000')
-    expect(saveFriends).not.toHaveBeenCalled()
+    expect(saveAgent).not.toHaveBeenCalled()
   },
 )
 
@@ -377,24 +415,24 @@ const primary = {
   skills: ['write'],
   mcp: ['papers'],
 }
-const profiles = { ...configured, primary, catalog }
+const profiles = { model, agents: [primary, agent, second], catalog }
 const choice = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
 it('offers the same private memory and capability controls for the default and additional profiles', async () => {
-  open('friends', profiles)
+  open('agents', profiles)
   expect(document.body.textContent).not.toContain(primary.memory)
   click('编辑 暖阳')
-  expect(screen.queryByRole('button', { name: '删除好友' })).toBeNull()
-  expect(field('friend-memory').value).toBe(primary.memory)
-  expect(field('friend-memory').maxLength).toBe(4000)
+  expect(button('删除 Agent')).toBeTruthy()
+  expect(field('agent-memory').value).toBe(primary.memory)
+  expect(field('agent-memory').maxLength).toBe(4000)
   expect(choice('写作助手').checked).toBe(true)
   expect(choice('文献检索').checked).toBe(false)
   expect(choice('论文库').checked).toBe(true)
   expect(choice('便签').checked).toBe(false)
   expect(screen.getByText(/MCP.*确认/)).toBeTruthy()
-  edit('friend-name', '冬日')
-  edit('friend-gender', '女')
-  edit('friend-persona', '写作者')
-  edit('friend-memory', '  喜欢下雪  ')
+  edit('agent-name', '冬日')
+  edit('agent-gender', '女')
+  edit('agent-persona', '写作者')
+  edit('agent-memory', '  喜欢下雪  ')
   fireEvent.click(choice('写作助手'))
   fireEvent.click(choice('文献检索'))
   fireEvent.click(choice('论文库'))
@@ -408,66 +446,64 @@ it('offers the same private memory and capability controls for the default and a
     skills: ['research'],
     mcp: ['notes'],
   }
-  vi.mocked(savePrimary).mockResolvedValue({ ...profiles, primary: next })
+  const updated = { ...profiles, agents: [next, agent, second] }
+  vi.mocked(saveAgent).mockResolvedValue(updated)
   click('保存并聊天')
-  await waitFor(() =>
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...profiles, primary: next }, 'default'),
-  )
-  expect(savePrimary).toHaveBeenCalledExactlyOnceWith(next)
-  expect(saveFriends).not.toHaveBeenCalled()
+  await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(updated, 'default'))
+  expect(saveAgent).toHaveBeenCalledExactlyOnceWith('update', next)
+  expect(deleteAgent).not.toHaveBeenCalled()
 })
 
-it('uses a safe editable default even when a legacy server omitted the primary profile and catalog', () => {
-  open('friends', configured, 'default')
-  expect(field('friend-name').value).toBe('Friday Agent')
-  expect(field('friend-memory').value).toBe('')
+it('preserves the original Friday avatar, enforces memory bounds and needs no catalog', () => {
+  open('agents', { model, agents: [friday] }, 'default')
+  expect(field('agent-name').value).toBe('Friday')
+  expect(field('agent-memory').value).toBe('')
   expect(document.querySelector('img')!.getAttribute('src')).toBe(avatarUrl('friday-agent'))
   expect(screen.queryByRole('checkbox')).toBeNull()
-  edit('friend-memory', 'A'.repeat(4001))
+  edit('agent-memory', 'A'.repeat(4001))
   click('保存并聊天')
   expect(screen.getByRole('alert').textContent).toContain('4000')
-  expect(savePrimary).not.toHaveBeenCalled()
+  expect(saveAgent).not.toHaveBeenCalled()
 })
 
 it('starts new profiles without grants or copied memories, then saves only checked IDs', async () => {
   open('new', profiles)
-  expect(field('friend-memory').value).toBe('')
+  expect(field('agent-memory').value).toBe('')
   for (const item of screen.getAllByRole('checkbox'))
     expect((item as HTMLInputElement).checked).toBe(false)
-  edit('friend-name', '独立角色')
-  edit('friend-memory', '  本角色的记忆  ')
+  edit('agent-name', '独立角色')
+  edit('agent-memory', '  本角色的记忆  ')
   fireEvent.click(choice('便签'))
   fireEvent.click(choice('写作助手'))
   click('保存并聊天')
-  await waitFor(() => expect(saveFriends).toHaveBeenCalledOnce())
-  expect(saveFriends).toHaveBeenCalledWith([
-    ...profiles.friends,
-    {
-      id: expect.any(String),
-      name: '独立角色',
-      gender: '',
-      persona: '',
-      memory: '本角色的记忆',
-      skills: ['write'],
-      mcp: ['notes'],
-    },
-  ])
-  expect(savePrimary).not.toHaveBeenCalled()
+  await waitFor(() => expect(saveAgent).toHaveBeenCalledOnce())
+  expect(saveAgent).toHaveBeenCalledWith('create', {
+    id: expect.any(String),
+    name: '独立角色',
+    gender: '',
+    persona: '',
+    memory: '本角色的记忆',
+    skills: ['write'],
+    mcp: ['notes'],
+  })
+  expect(deleteAgent).not.toHaveBeenCalled()
 })
 
-it('keeps other profiles intact when clearing memory and unavailable permissions on one friend', async () => {
-  const edited = { ...friend, skills: ['write', 'retired'], mcp: ['notes'], memory: 'a note' }
-  open('friends', { ...profiles, friends: [edited, second] }, edited.id)
-  edit('friend-memory', '')
+it('keeps other profiles intact when clearing memory and unavailable permissions on one agent', async () => {
+  const edited = { ...agent, skills: ['write', 'retired'], mcp: ['notes'], memory: 'a note' }
+  open('agents', { ...profiles, agents: [edited, second] }, edited.id)
+  edit('agent-memory', '')
   fireEvent.click(choice('便签'))
   click('保存并聊天')
   await waitFor(() =>
-    expect(saveFriends).toHaveBeenCalledWith([
-      { ...edited, memory: '', skills: ['write'], mcp: [] },
-      second,
-    ]),
+    expect(saveAgent).toHaveBeenCalledWith('update', {
+      ...edited,
+      memory: '',
+      skills: ['write'],
+      mcp: [],
+    }),
   )
-  expect(savePrimary).not.toHaveBeenCalled()
+  expect(deleteAgent).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -481,7 +517,7 @@ it.each([
 ] as const)(
   'explains paired host permissions in the same editor %#',
   (local, workspace, terminal, trust) => {
-    open('friends', { ...profiles, local }, 'default')
+    open('agents', { ...profiles, local }, 'default')
     expect(screen.getByText(workspace)).toBeTruthy()
     expect(screen.getByText(terminal)).toBeTruthy()
     expect(screen.getByText(trust)).toBeTruthy()

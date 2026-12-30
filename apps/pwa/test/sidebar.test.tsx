@@ -30,16 +30,15 @@ function props(peers: DirectState['peers'] = []): SidebarProps {
     direct: { name: 'Bob', identity: { pubkey: 'a'.repeat(64) } } as Direct,
     snapshot: { peers, connected: true },
     now,
-    selectedId: 'agent',
+    selectedId: 'default',
     onSelect: vi.fn(),
     onSettings: vi.fn(),
     onNew: vi.fn(),
-    connected: false,
-    busy: false,
+    agents: [{ id: 'default', name: 'Friday', connected: false, busy: false }],
   }
 }
 
-it('keeps the original sidebar structure and pins Friday Agent ahead of private conversations', () => {
+it('keeps the original sidebar structure and renders the Agent roster ahead of private conversations', () => {
   const input = props([peer])
   render(<Sidebar {...input} />)
   const buttons = within(screen.getByRole('navigation', { name: '会话列表' })).getAllByRole(
@@ -49,7 +48,7 @@ it('keeps the original sidebar structure and pins Friday Agent ahead of private 
   const agent = buttons[0]!
   expect(agent.className).toBe('conv active')
   expect(agent.querySelector('img')?.getAttribute('src')).toBe(avatarUrl('friday-agent'))
-  expect(agent.querySelector('.conv-title')?.textContent).toBe('Friday Agent')
+  expect(agent.querySelector('.conv-title')?.textContent).toBe('Friday')
   expect(agent.querySelector('.conv-preview')?.textContent).toBe('未连接')
   expect(buttons[1]!.querySelector('.conv-preview')?.textContent).toBe('我：Second line')
   expect(buttons[1]!.querySelector('.conv-time')?.textContent).toBe('15:30')
@@ -62,7 +61,7 @@ it('keeps the original sidebar structure and pins Friday Agent ahead of private 
   expect(input.onSettings).toHaveBeenCalledOnce()
   expect(input.onNew).toHaveBeenCalledOnce()
   expect(input.onSelect).toHaveBeenNthCalledWith(1, pubkey)
-  expect(input.onSelect).toHaveBeenNthCalledWith(2, 'agent')
+  expect(input.onSelect).toHaveBeenNthCalledWith(2, 'default')
 })
 
 it('searches names and only the latest message, preserving requests and empty contacts', () => {
@@ -72,7 +71,11 @@ it('searches names and only the latest message, preserving requests and empty co
   ])
   input.snapshot.connected = false
   const { rerender } = render(
-    <Sidebar {...input} selectedId={pubkey} connected lastPrompt="**Build** now" />,
+    <Sidebar
+      {...input}
+      selectedId={pubkey}
+      agents={[{ ...input.agents[0]!, connected: true, lastPrompt: '**Build** now' }]}
+    />,
   )
   expect(screen.getByLabelText('离线').className).toBe('conn-dot conn-offline')
   expect(screen.getByText('陌生人').className).toBe('badge tone-warning')
@@ -91,14 +94,14 @@ it('searches names and only the latest message, preserving requests and empty co
   find('build')
   expect(screen.getByTestId('agent')).toBeTruthy()
   find('')
-  rerender(<Sidebar {...input} connected busy />)
+  rerender(<Sidebar {...input} agents={[{ ...input.agents[0]!, connected: true, busy: true }]} />)
   expect(screen.getByText('正在处理…')).toBeTruthy()
 })
 
 it('keeps the agent accessible before adding contacts and falls back to a public identifier', () => {
   const input = props()
   const direct = { ...input.direct, name: '' } as Direct
-  render(<Sidebar {...input} connected direct={direct} />)
+  render(<Sidebar {...input} agents={[{ ...input.agents[0]!, connected: true }]} direct={direct} />)
   expect(screen.getByTestId('profile').textContent).toBe(shortNpub(direct.identity.pubkey))
   expect(screen.getByText('已连接')).toBeTruthy()
   expect(screen.getByTestId('agent')).toBeTruthy()
@@ -138,4 +141,23 @@ describe('format', () => {
     expect(previewText('x'.repeat(10), 5)).toBe('xxxx…')
     expect(shortNpub('ab'.repeat(32))).toMatch(/^npub1.{7}….{6}$/)
   })
+})
+
+it('uses one badge, status and selection path for every Agent, including a renamed first Agent', () => {
+  const input = props()
+  const agents = [
+    { id: 'default', name: 'Rowan', connected: true, busy: false },
+    { id: crypto.randomUUID(), name: 'Iris', connected: true, busy: false },
+  ]
+  const view = render(<Sidebar {...input} agents={agents} />)
+  expect(screen.getAllByTestId('agent')).toHaveLength(2)
+  for (const [index, row] of screen.getAllByTestId('agent').entries()) {
+    expect(row.querySelector('.badge')?.textContent).toBe('Agent')
+    expect(row.querySelector('.conv-preview')?.textContent).toBe('已连接')
+    expect(row.getAttribute('data-agent-id')).toBe(agents[index]!.id)
+    fireEvent.click(row)
+    expect(input.onSelect).toHaveBeenLastCalledWith(agents[index]!.id)
+  }
+  view.rerender(<Sidebar {...input} agents={[]} />)
+  expect(screen.queryByTestId('agent')).toBeNull()
 })

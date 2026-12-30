@@ -30,9 +30,11 @@ npm install --global --offline --ignore-scripts ./friday-chat.tgz
 friday-chat
 ```
 
-Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday Agent** and start chatting. A model you saved separately in Chat still takes precedence.
+Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday** and start chatting. A model you saved separately in Chat still takes precedence.
 
-For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Choose **+ → 新建虚拟好友** to add another Agent. Friday and every friend have an independent identity, pinned memory, conversation, skill selection and MCP permissions. Edit them through **Agent 设置**.
+For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Friday is the first Agent created for you. Choose **+ → 新建 Agent** to add another. Each Agent has its own identity, pinned memory, conversation, skill selection and MCP permissions. Open **Agent 设置** from a conversation or click your name → **Agent 管理** to edit or delete any Agent, including Friday.
+
+<img src="docs/agent-roster.png" width="440" alt="Agent management showing Friday and a second Agent in one list">
 
 **Local access.** The paired browser gets real file tools and a host terminal. Agents start in separate workspaces. Use `friday-chat --workspace ./project` for a shared project. Ordinary edits and safe inspections run directly, sensitive operations require approval. An approved shell command can reach beyond the workspace. See [local tools and permissions](docs/personal.md#local-files-and-terminal) and [skills and MCP](docs/capabilities.md). [Personal setup, screenshots and data locations](docs/personal.md)
 
@@ -69,7 +71,7 @@ openssl rand -hex 32
 
 Use the generated value for `FRIDAY_CHAT_TOKEN`. Set `FRIDAY_WITH_AGENT=1` and provide `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for your OpenAI-compatible model. Restart with `docker compose up -d --build` or `node --env-file=.env dist/chat.mjs`.
 
-Select **Friday Agent → 连接 Agent**. Keep the default gateway address and paste only the chat token. For an existing installation of Friday, run the [standalone gateway](docs/deployment.md#standalone-gateway) on its machine. The gateway starts its own Friday SDK session. It does not attach to a running CLI terminal.
+Select **Friday → 连接 Agent**. Keep the default gateway address and paste only the chat token. For an existing installation of Friday, run the [standalone gateway](docs/deployment.md#standalone-gateway) on its machine. The gateway starts its own Friday SDK session. It does not attach to a running CLI terminal.
 
 **Trust boundary.** Person-to-person messages are encrypted on the client. Messages sent to an Agent are readable by its operator and model provider. Protect the browser profile, use a trusted HTTPS origin and verify your contacts' public keys. Read the [storage and privacy notes](docs/architecture.md#privacy-and-storage) before deploying.
 

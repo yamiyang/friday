@@ -4,7 +4,7 @@ import { Dialog } from './components/Dialog'
 import { Avatar } from './components/Avatar'
 import { Markdown } from './components/Markdown'
 import { CopyButton } from './Thread'
-import { defaultProfile, type PersonalState } from './personal'
+import { agentSeed, type PersonalState } from './personal'
 import { collaborate, type Timeline } from './collaboration'
 import './room.css'
 
@@ -28,7 +28,6 @@ const notices = {
   NETWORK: '无法连接 Chat 服务，请检查网络后重试。',
   INCOMPLETE: '连接在讨论结束前中断，请重试。',
 }
-const seed = (id: string) => (id === 'default' ? 'friday-agent' : id)
 
 function Results({
   session,
@@ -78,7 +77,7 @@ function Results({
                 data-testid={final ? 'collaboration-final' : undefined}
               >
                 <div className="room-speaker">
-                  <Avatar seed={seed(message.agent)} size={28} />
+                  <Avatar seed={agentSeed(message.agent)} size={28} />
                   <strong>{name(message.agent)}</strong>
                   <span className="badge">{stageNames[message.stage]}</span>
                   {message.target && <small>回应 {name(message.target)}</small>}
@@ -138,7 +137,7 @@ export function Collaboration({ visible, state, onCreate, onConfigure, onClose }
   // Closing or navigating away stops further calls. Finished discussions live in this tab only.
   useEffect(() => () => control.current?.abort(), [visible])
   if (!visible) return null
-  const people = [state.primary ?? defaultProfile, ...state.friends].map(({ id, name }) => ({
+  const people = state.agents.map(({ id, name }) => ({
     id,
     name,
   }))
@@ -201,9 +200,9 @@ export function Collaboration({ visible, state, onCreate, onConfigure, onClose }
         </section>
       ) : people.length < 2 ? (
         <section className="stack">
-          <p>讨论需要至少两位成员。创建一位虚拟好友与 {people[0]!.name} 一起讨论。</p>
+          <p>讨论需要至少两个 Agent。请先创建 Agent，再开始讨论。</p>
           <button className="btn primary" onClick={onCreate}>
-            新建虚拟好友
+            新建 Agent
           </button>
         </section>
       ) : (
@@ -239,7 +238,7 @@ export function Collaboration({ visible, state, onCreate, onConfigure, onClose }
                         )
                       }
                     />
-                    <Avatar seed={seed(id)} size={22} />
+                    <Avatar seed={agentSeed(id)} size={22} />
                     <span>{name}</span>
                   </label>
                 )

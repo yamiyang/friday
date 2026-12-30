@@ -10,8 +10,8 @@ const resources = z
   .array(z.object({ id: capabilityId, name: z.string().min(1).max(80) }))
   .max(12)
   .refine((items) => new Set(items.map((item) => item.id)).size === items.length)
-const friend = z.object({
-  id: z.uuid(),
+const profile = z.object({
+  id: z.union([z.literal('default'), z.uuid()]),
   name: z.string().min(1).max(40),
   gender: z.string().max(20),
   persona: z.string().max(2000),
@@ -22,8 +22,10 @@ const friend = z.object({
 const provider = z.object({ baseURL: z.string(), model: z.string() })
 const state = z.object({
   model: provider.nullable(),
-  friends: z.array(friend).max(20),
-  primary: friend.extend({ id: z.literal('default') }).optional(),
+  agents: z
+    .array(profile)
+    .max(21)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
   catalog: z.object({ skills: resources, mcp: resources }).optional(),
   local: z
     .object({ exec: z.boolean(), trust: z.boolean(), workspace: z.string().optional() })
@@ -31,13 +33,10 @@ const state = z.object({
   agent: z.enum(['linked', 'available']).optional(),
 })
 export type PersonalState = z.infer<typeof state>
-export type Friend = z.infer<typeof friend>
-export const defaultProfile: Friend = {
-  id: 'default',
-  name: 'Friday Agent',
-  gender: '',
-  persona: '',
-}
+export type AgentProfile = z.infer<typeof profile>
+
+// Preserve the avatar used by the first local Agent and the standalone gateway.
+export const agentSeed = (id: string) => (id === 'default' || id === 'agent' ? 'friday-agent' : id)
 
 function token(): string {
   const key = 'friday.personal.v1'
@@ -49,7 +48,7 @@ function token(): string {
 }
 
 // No configuration or credentials in URLs, caches, or invitations.
-type Action = 'state' | 'friends' | 'model' | 'inherit' | 'reset' | 'collaborate'
+type Action = 'state' | 'agents' | 'model' | 'inherit' | 'reset' | 'collaborate'
 export function postPersonal(action: Action, body: object, signal: AbortSignal, ticket?: string) {
   return fetch('/local/v1/' + action, {
     method: 'POST',
@@ -90,11 +89,11 @@ export function inheritModel() {
 export function saveModel(config: z.infer<typeof provider> & { apiKey?: string }) {
   return local('model', config)
 }
-export function saveFriends(friends: Friend[]) {
-  return local('friends', { friends })
+export function saveAgent(op: 'create' | 'update', agent: AgentProfile) {
+  return local('agents', { op, agent })
 }
-export function savePrimary(primary: Friend) {
-  return local('friends', { primary })
+export function deleteAgent(id: string) {
+  return local('agents', { op: 'delete', id })
 }
 export function resetModel() {
   return local('reset', {})
@@ -111,7 +110,7 @@ export function availableGrants(
 
 export function localConnection(
   settings: PersonalState,
-  profile: Friend = settings.primary ?? defaultProfile,
+  profile: AgentProfile,
 ): Connection | undefined {
   if (!settings.model) return
   const tools: string[] = []
