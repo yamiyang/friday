@@ -204,7 +204,7 @@ const tool: Tool = {
 
 it('shows streaming reasoning, sanitizes markdown media, and isolates links from the opener', () => {
   const { update } = turnView()
-  expect(screen.getByText('正在思考…')).toBeTruthy()
+  expect(screen.getByText('等待模型响应…')).toBeTruthy()
   const reasoning = { type: 'reasoning', text: 'Checking' } as const
   update({ parts: [reasoning] })
   expect(screen.getByText('Checking').closest('details')!.open).toBe(true)
@@ -315,3 +315,49 @@ it('warns before approving an unsandboxed host terminal command', () => {
   update({ parts: [tool] })
   expect(screen.queryByText(/本机终端/)).toBeNull()
 })
+
+it('labels waiting separately from actual reasoning and offers an inline stop after ten seconds', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  const stop = vi.fn()
+  const turn: Turn = { createdAt: 0, message: 'hello', parts: [], thinking: true }
+  const view = render(<AgentTurn turn={turn} vote={vi.fn()} reuse={vi.fn()} stop={stop} />)
+  expect(screen.getByRole('status').textContent).toContain('等待模型响应…')
+  expect(screen.queryByText('停止等待')).toBeNull()
+  act(() => vi.advanceTimersByTime(10_000))
+  expect(screen.getByText(/已等待 10 秒/)).toBeTruthy()
+  fireEvent.click(button('停止等待'))
+  expect(stop).toHaveBeenCalledOnce()
+  view.rerender(
+    <AgentTurn
+      turn={{ ...turn, thinking: false, parts: [{ type: 'reasoning', text: 'step' }] }}
+      vote={vi.fn()}
+      reuse={vi.fn()}
+      stop={stop}
+    />,
+  )
+  expect(screen.queryByText('停止等待')).toBeNull()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['INTERRUPTED', 'STREAM_IDLE'] as const)(
+  'manual retry is available on a simple %s without guessing that tools ran',
+  (error) => {
+    const { reuse, update } = turnView()
+    update({ error })
+    expect(screen.queryByText(/操作可能已执行/)).toBeNull()
+    expect(screen.getByText(error === 'INTERRUPTED' ? /回复中断/ : /模型长时间未响应/)).toBeTruthy()
+    expect(reuse).not.toHaveBeenCalled()
+    fireEvent.click(button('重试'))
+    expect(reuse).toHaveBeenCalledWith('help')
+  },
+)
+
+it.each(['INTERRUPTED_TOOL', 'STREAM_IDLE_TOOL', 'STREAM_IDLE', 'TIMEOUT', 'STOP'] as const)(
+  'flags a possible tool side effect on %s without offering a rerun',
+  (error) => {
+    const { update } = turnView()
+    update({ error, parts: error.endsWith('_TOOL') ? [] : [tool] })
+    expect(screen.getByText(/操作可能已执行/)).toBeTruthy()
+    expect(screen.queryByText('重试')).toBeNull()
+  },
+)

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
+import { autoMemory, learner } from './auto-memory'
 import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname, join } from 'node:path'
@@ -66,7 +67,19 @@ function agentId(value: unknown) {
 }
 
 function parseAgent(value: unknown, catalog: Catalog): AgentProfile {
-  fields(value, ['id', 'name', 'gender', 'persona', 'memory', 'skills', 'mcp'])
+  fields(value, [
+    'id',
+    'name',
+    'gender',
+    'persona',
+    'memory',
+    'autoMemory',
+    'modelMemory',
+    'skills',
+    'mcp',
+  ])
+  check(value.autoMemory === undefined || typeof value.autoMemory === 'boolean')
+  check(value.modelMemory === undefined || typeof value.modelMemory === 'boolean')
   const id = agentId(value.id)
   const name = text(value.name, 40).trim()
   check(name)
@@ -75,6 +88,8 @@ function parseAgent(value: unknown, catalog: Catalog): AgentProfile {
     name,
     gender: text(value.gender, 20),
     persona: text(value.persona, 2000),
+    ...(value.autoMemory !== undefined && { autoMemory: value.autoMemory }),
+    ...(value.modelMemory !== undefined && { modelMemory: value.modelMemory }),
     ...('memory' in value && { memory: text(value.memory, 4000) }),
     ...('skills' in value && { skills: selection(value.skills, catalog.skills) }),
     ...('mcp' in value && { mcp: selection(value.mcp, catalog.mcp) }),
@@ -173,6 +188,7 @@ type Entry = {
   paired: boolean
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
+  learning: ReturnType<typeof learner>
 }
 function labels({ id, name }: { id: string; name: string }) {
   return { id, name }
@@ -233,7 +249,33 @@ export function createPersonal(
       ? reply(res, 200, { ok: true })
       : reply(res, 404, { error: 'NOT_FOUND' })
   }
+  function memoryRequest(
+    res: ServerResponse,
+    store: BrowserStore,
+    profile: Profile,
+    body: Record<string, unknown>,
+  ) {
+    const { op, id } = body
+    let agent
+    try {
+      agent = agentId(body.agent)
+      check(op === 'list' || op === 'forget' || op === 'clear')
+      fields(body, op === 'forget' ? ['op', 'id', 'agent'] : ['op', 'agent'])
+      if (op === 'forget') check(uuid(id))
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    if (!brain(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
+    const notes = autoMemory(database.db, store, agent)
+    if (op === 'forget' && !notes.forget(id as string))
+      return reply(res, 404, { error: 'NOT_FOUND' })
+    if (op === 'clear') notes.clear()
+    if (op !== 'list') cache.get(store.owner + ':' + agent)?.learning.cancel()
+    return reply(res, 200, { items: notes.list() })
+  }
+
   function evict(key: string, entry: Entry) {
+    entry.learning.cancel()
     cache.delete(key)
     for (const res of entry.live) res.destroy()
     entry.bridge.close()
@@ -282,13 +324,27 @@ export function createPersonal(
         evict(...idle)
       }
       const resources = authorized ? catalog : emptyCatalog
+      const learning = learner(
+        autoMemory(database.db, store, id),
+        selected.modelMemory ? model : undefined,
+        transport,
+      )
+      const enabled = selected.autoMemory !== false
       const bridge = createBridge(environment(model, token, origin), {
         transport,
-        history: archive(store, id, store.scope(model, selected)),
+        history: transcripts(
+          database.db,
+          store.owner,
+          id,
+          store.codec,
+          store.scope(model, selected),
+          enabled ? learning.completed : undefined,
+        ),
         mcpTransport,
         brain: {
           identity: { name: selected.name, gender: selected.gender, persona: selected.persona },
           memory: selected.memory,
+          recall: enabled ? learning.recall : undefined,
           skills: resources.skills.filter((s) => selected.skills?.includes(s.id)),
           mcp: resources.mcp.filter((m) => selected.mcp?.includes(m.id)),
         },
@@ -297,7 +353,7 @@ export function createPersonal(
             ? { ...local, root: local.workspace ?? workspace(launch.db, store.owner, id) }
             : undefined,
       })
-      entry = { owner: store.owner, id, paired: authorized, bridge, live: new Set() }
+      entry = { owner: store.owner, id, paired: authorized, bridge, learning, live: new Set() }
     }
     cache.delete(key)
     cache.set(key, entry)
@@ -330,7 +386,9 @@ export function createPersonal(
 
     const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
     if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history)$/.exec(req.url!)?.[1]
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|memory)$/.exec(
+      req.url!,
+    )?.[1]
     if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -344,6 +402,7 @@ export function createPersonal(
     // No await in this bounded read-modify-replace transaction, so concurrent updates cannot lose data.
     const store = database.browser(token)
     const previous = store.load()
+    if (action === 'memory') return memoryRequest(res, store, previous, body)
     if (action === 'history') return history(res, store, previous, body)
     let next: Profile
     try {

@@ -28,6 +28,8 @@ export type AgentProfile = {
   gender: string
   persona: string
   memory?: string
+  autoMemory?: boolean
+  modelMemory?: boolean
   skills?: string[]
   mcp?: string[]
 }
@@ -47,6 +49,11 @@ CREATE TABLE IF NOT EXISTS agents (
  PRIMARY KEY(owner,id)
 );
 CREATE TABLE IF NOT EXISTS memories (
+ owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
+ PRIMARY KEY(owner,agent),
+ FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS learned_memories (
  owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
  PRIMARY KEY(owner,agent),
  FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE

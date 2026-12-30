@@ -127,6 +127,7 @@ export function transcripts(
   agent: string,
   codec: Codec,
   scope: string,
+  completed?: (message: string, seq: number, session: string) => void,
 ) {
   const label = (session: string, field: string) =>
     JSON.stringify(['transcript', owner, agent, session, field])
@@ -199,6 +200,7 @@ export function transcripts(
         if (chars >= checkpoint) persist()
       }
       if (e.type === 'tool') {
+        body.error = 'INTERRUPTED_TOOL'
         commands.set(e.id as string, {
           name: e.name as string,
           args: e.args as Record<string, string>,
@@ -233,7 +235,7 @@ export function transcripts(
     function finish(e: Event, answer?: string) {
       if (closed) throw Error('STALE_TURN')
       closed = true
-      atomic(db, () => {
+      const success = atomic(db, () => {
         if (e.type === 'done' && answer?.trim()) {
           if (fresh) body.parts.push({ type: 'text', text: answer })
           delete body.error
@@ -244,11 +246,19 @@ export function transcripts(
             `INSERT INTO summaries(owner,agent,session,scope,body) VALUES(?,?,?,?,?)
             ON CONFLICT(owner,agent,session) DO UPDATE SET scope=excluded.scope,body=excluded.body`,
           ).run(...ids, scope, codec.seal(contextLabel, context))
+          return true
         } else {
-          if (e.type === 'error' && e.code !== 'DISCONNECTED') body.error = e.code as string
+          if (
+            e.type === 'error' &&
+            e.code !== 'DISCONNECTED' &&
+            !(e.code === 'TIMEOUT' && body.error === 'INTERRUPTED_TOOL')
+          )
+            body.error = e.code as string
           persist()
+          return false
         }
       })
+      if (success) completed?.(message, seq, session)
     }
     return { previous: previous(context), event, finish }
   }

@@ -39,7 +39,7 @@ export function progress(turn: Turn, event: AgentEvent): Turn {
         last?.type === event.type
           ? [...turn.parts.slice(0, -1), { ...last, text: last.text + event.text }]
           : [...turn.parts, event]
-      return { ...next, parts }
+      return { ...next, parts, thinking: turn.thinking && !event.text.trim() }
     }
     default: {
       const parts = [...turn.parts]

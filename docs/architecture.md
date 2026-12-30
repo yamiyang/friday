@@ -29,6 +29,7 @@ Only the personal launcher can supply an inherited provider to the host. It gene
 | Personal endpoint | Purpose |
 | --- | --- |
 | POST /local/v1/state | Fetch provider metadata, current Agents and latest conversation previews |
+| POST /local/v1/memory | List or forget learned facts for an owned Agent |
 | POST /local/v1/history | List, read or delete one Agent’s conversations without contacting a model |
 | POST /local/v1/model | Validate and persist provider settings |
 | POST /local/v1/agents | Create, update or delete a single Agent by ID |
@@ -47,6 +48,7 @@ The personal host keeps `agent.db` next to the relay database. The SQLite adapte
 | `owners` | Browser-scoped model override, disconnect flag and provider revision |
 | `agents` | Ordered identities, profile settings and capability selections |
 | `memories` | Explicit notes keyed by owner and Agent |
+| `learned_memories` | A separate encrypted list of learned facts per owner and Agent |
 | `conversations` | Session index, initial title, latest prompt preview and ordering |
 | `messages` | One timeline entry per user turn with answer text, status and usage |
 | `tool_calls` | Completed tool arguments and results, positioned within their turn |
@@ -58,11 +60,19 @@ History requests require the same loopback origin and browser bearer proof as se
 
 The bridge starts a turn before contacting the provider. Its initial durable state records the user message and an interruption marker. Adjacent text deltas are buffered to filter credential echoes and inline reasoning tags. Completed tool results and the final answer are checkpointed. A crash can lose unflushed text. The final timeline update and context update commit together. A late response cannot overwrite a newer turn or recreate a deleted conversation. Restored tool cards are view-only. Reading history never submits an approval.
 
-The SDK receives plain user and assistant pairs from the context projection. The recent window holds up to 12 pairs within 20,000 serialized UTF-16 units. An extractive summary keeps short aligned excerpts from the first and up to seven more recent displaced exchanges. This deterministic operation needs no extra model call. The SDK can trim the projection further to fit the active prompt budget. Failed and interrupted exchanges, raw tool cards and provider reasoning are excluded. The scope covers the model, credential, Agent settings and capability selections. Changing settings clears the affected projections while preserving the visible timeline. Only explicit note edits update long-term memory.
+The SDK receives plain user and assistant pairs from the context projection. The recent window holds up to 12 pairs within 20,000 serialized UTF-16 units. An extractive summary keeps short aligned excerpts from the first and up to seven more recent displaced exchanges. This deterministic operation needs no extra model call. The SDK can trim the projection further to fit the active prompt budget. Failed and interrupted exchanges, raw tool cards and provider reasoning are excluded. The scope covers the model, credential, Agent settings and capability selections. Changing settings clears the affected projections while preserving the visible timeline. Manual notes and learned facts have separate storage and controls.
+
+### Learning from personal conversations
+
+Only a successfully committed turn can update automatic memory. Input is the current redacted user message. Assistant answers, tool output, reasoning and direct messages never feed extraction. The host filters likely secrets, commands, questions and transient statements before applying Chinese and English rules for stable facts. It keeps up to 24 encrypted facts, replaces facts by category and checks sequence numbers to prevent delayed updates from overwriting newer facts. The system prompt treats recalled facts as untrusted background data. Manual notes have priority. New facts are read at the next turn without invalidating the ongoing model context.
+
+`autoMemory` defaults to true and enables both learning and recall. `modelMemory` defaults to false. When both are enabled, an unrecognized first-person statement that passes the local filters can trigger one background extraction. This request contains one statement and extraction instructions, without conversation context, tools, Agent identity or existing notes. It uses the active provider, has a ten-second time limit and a 256-token output budget, and allows no retries. A candidate must use an allowed category and quote a short verbatim span from the statement. A failed analysis cannot block an answer.
+
+The memory endpoint requires the same bearer proof and origin as history. Requests carry `agent` and `op`. A `list` returns `items` with opaque IDs and display text. A `forget` takes an additional `id`, while `clear` removes all learned items for this Agent. Both return the updated list and cancel pending extraction. Deleting a thread leaves long-term memory in place. Deleting an Agent removes its learned data by foreign key cascade.
 
 ### Session and capability boundaries
 
-A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one Agent evicts only its own bridge.
+A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, enabled automatic memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one Agent evicts only its own bridge.
 
 The personal host gives the paired owner a LocalBody per session, with a private workspace per Agent by default. Local and MCP actions share a routing adapter. A tool alias has a fixed delegate and each execution receipt stays with that delegate. The shared server does not load the desktop catalog or inherit these permissions. See the [capability catalog](capabilities.md).
 
@@ -85,6 +95,10 @@ Requests use an Authorization bearer token and JSON bodies. The integrated path 
 | POST /v1/approve | Accepts session, id and boolean allow. A stale or mismatched decision returns 409. |
 
 The event stream carries thinking, optional provider-supplied reasoning text, answer text, tool, approval, result and one terminal done or error event. The view matches tool output by ID and groups adjacent text chunks. It never synthesizes a private reasoning trace. An empty content fragment carries no visible text. The gateway and client ignore it, preserve whitespace and keep reading until the terminal event. If the stream ends without a terminal event, the client keeps partial text and flags the incomplete response. The gateway reports model authentication, rate limits, provider outages, rejected requests, transport failures and malformed responses using fixed error codes. It never forwards upstream error bodies. A stopped or disconnected stream cancels the active request. Cancellation cannot undo a committed write. A turn has a three-minute deadline including approvals.
+
+The initial thinking event marks a request awaiting provider data. The UI displays a wait indicator and shows elapsed time and a stop button after ten seconds. The gateway cancels a model request after 45 seconds of silence. The client has a 60-second idle fallback and a 195-second total limit. Tool execution and approval suspend model idle checks. When an action may have run, the timeline warns about side effects and avoids offering a one-click retry.
+
+Chat enables the SDK's `allowTextStop` compatibility option. With an explicit text stop, a clean close or a one-second grace period for usage can complete a response even when a gateway omits the final SSE sentinel. Partial responses and unterminated tool requests still fail. Closing a response reader cannot hold up an already completed reply.
 
 ![Reviewing an explicit tool call](approval.png)
 

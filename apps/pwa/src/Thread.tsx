@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Check,
   ChevronRight,
@@ -114,7 +114,10 @@ const errors = new Map(
     TIMEOUT: '本轮对话超时，请缩短输入或稍后重试。',
     OUTPUT_LIMIT: '输出超过限制',
     STOP: '已停止生成',
-    INTERRUPTED: '本轮对话已中断，操作可能已执行。请先检查结果。',
+    INTERRUPTED: '回复中断，未收到完整回答。',
+    INTERRUPTED_TOOL: '本轮对话已中断。',
+    STREAM_IDLE: '模型长时间未响应，已停止等待。',
+    STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
     RUN_FAILED: '本轮执行失败',
     INVALID_ENDPOINT: 'Agent 地址无效，请使用 HTTPS 或本机地址。',
@@ -136,15 +139,63 @@ const errors = new Map(
   }),
 )
 
+function Waiting({ stop }: { stop?: () => void }) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="thinking">
+      <LoaderCircle className="spin" />
+      <span role="status">等待模型响应…</span>
+      {seconds >= 10 && (
+        <>
+          <span aria-hidden="true">已等待 {seconds} 秒</span>
+          {stop && (
+            <button className="btn ghost small" onClick={stop}>
+              停止等待
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () => void }) {
+  const risk =
+    error === 'INTERRUPTED_TOOL' ||
+    error === 'STREAM_IDLE_TOOL' ||
+    (error !== 'DENIED' && turn.parts.some((part) => part.type === 'tool'))
+  const code = error === 'INTERRUPTED' && risk ? 'INTERRUPTED_TOOL' : error
+  const interrupted = code === 'INTERRUPTED'
+  return (
+    <div className={interrupted ? 'row-center muted' : 'failure'}>
+      {!interrupted && <CircleAlert />}
+      {errors.get(code) ?? '连接中断，请检查 Agent'}
+      {risk && '操作可能已执行。请先检查结果。'}
+      {!risk && code !== 'HISTORY_UNAVAILABLE' && (
+        <button className="btn ghost small" onClick={retry}>
+          重试
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function AgentTurn({
   turn,
   vote,
   reuse,
+  stop,
   reply,
 }: {
   turn: Turn
   vote: Vote
   reuse: (s: string) => void
+  stop?: () => void
   reply?: OptionsReplyHandler
 }) {
   const active = !turn.error && !turn.usage
@@ -169,28 +220,13 @@ export function AgentTurn({
           </div>
         )
       })}
-      {turn.thinking && (
-        <div className="thinking">
-          <LoaderCircle className="spin" />
-          正在思考…
-        </div>
-      )}
+      {turn.thinking && <Waiting stop={stop} />}
       {turn.usage && (
         <div className="metrics">
           {turn.usage.steps} 步 · {turn.usage.used} tokens
         </div>
       )}
-      {turn.error && (
-        <div className="failure">
-          <CircleAlert />
-          {errors.get(turn.error) ?? '连接中断，请检查 Agent'}
-          {turn.error !== 'INTERRUPTED' && turn.error !== 'HISTORY_UNAVAILABLE' && (
-            <button className="btn ghost small" onClick={() => reuse(turn.message)}>
-              重试
-            </button>
-          )}
-        </div>
-      )}
+      {turn.error && <Failure turn={turn} error={turn.error} retry={() => reuse(turn.message)} />}
     </div>
   )
 }

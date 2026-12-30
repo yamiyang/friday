@@ -334,7 +334,7 @@ export function ChatView({
                   message={{ id: 'answer-' + i, createdAt: turn.createdAt, text: answer }}
                   onCopy={answer ? () => copy(answer) : undefined}
                 >
-                  <AgentTurn turn={turn} vote={vote} reuse={send} reply={ask} />
+                  <AgentTurn turn={turn} vote={vote} reuse={send} stop={onStop} reply={ask} />
                 </MessageItem>
               </Fragment>
             )

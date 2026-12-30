@@ -156,7 +156,7 @@ test('partially completed work survives a crash without leaving active approvals
     message: 'unfinished',
     thinking: false,
     parts: [text('preface')],
-    error: 'INTERRUPTED',
+    error: 'INTERRUPTED_TOOL',
   })
   const denied = b.begin(session, 'denied write')
   expect(denied.previous).toEqual([{ user: 'before', assistant: 'complete' }])
@@ -170,7 +170,7 @@ test('partially completed work survives a crash without leaving active approvals
   abort.finish({ type: 'error', code: 'DISCONNECTED' })
   expect(b.read(session)!.turns.map((t) => t.error)).toEqual([
     undefined,
-    'INTERRUPTED',
+    'INTERRUPTED_TOOL',
     'DENIED',
     'PROVIDER_NETWORK',
     'INTERRUPTED',
@@ -387,4 +387,14 @@ test('binds encrypted rows to their scope and rolls back failed writes atomicall
   expect(a.begin(session, 'retry').previous).toEqual([{ user: 'unchanged', assistant: 'before' }])
   f.db.exec('UPDATE messages SET body=(SELECT body FROM messages ORDER BY seq DESC LIMIT 1)')
   expect(() => a.read(other)).toThrow()
+})
+
+test('timeouts after tool dispatch keep the side effect warning even before the first result', () => {
+  const a = fixture().store()
+  const pending = a.begin(session, 'write to disk')
+  pending.event(tool)
+  pending.finish({ type: 'error', code: 'TIMEOUT' })
+  const empty = a.begin(session, 'before tool')
+  empty.finish({ type: 'error', code: 'TIMEOUT' })
+  expect(a.read(session)!.turns.map((t) => t.error)).toEqual(['INTERRUPTED_TOOL', 'TIMEOUT'])
 })

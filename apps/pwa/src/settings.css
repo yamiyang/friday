@@ -233,3 +233,39 @@
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
+
+.auto-memory {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.auto-memory label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.auto-memory .auto-assist {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.auto-memory input {
+  margin: 0;
+}
+.auto-memory ul {
+  margin: 0;
+  list-style: none;
+  padding: 0;
+  max-height: 210px;
+  overflow: auto;
+}
+.auto-memory li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}

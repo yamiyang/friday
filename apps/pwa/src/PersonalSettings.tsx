@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus } from 'lucide-react'
 import { Avatar } from './components/Avatar'
+import { AutoMemory } from './AutoMemory'
 import {
   availableGrants,
   agentSeed,
@@ -282,6 +283,8 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
       gender: draft.gender.trim(),
       persona: draft.persona.trim(),
       ...(draft.memory !== undefined && { memory: draft.memory.trim() }),
+      ...(draft.autoMemory !== undefined && { autoMemory: draft.autoMemory }),
+      ...(draft.modelMemory !== undefined && { modelMemory: draft.modelMemory }),
       ...(draft.skills && { skills: availableGrants(state.catalog, 'skills', draft.skills) }),
       ...(draft.mcp && { mcp: availableGrants(state.catalog, 'mcp', draft.mcp) }),
     }
@@ -487,8 +490,15 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
               />
             </label>
             <div className="personal-counter muted small">{screen.persona.length} / 2000</div>
+            <AutoMemory
+              agent={editing?.id}
+              enabled={screen.autoMemory ?? true}
+              onToggle={(autoMemory) => setScreen({ ...screen, autoMemory })}
+              assisted={screen.modelMemory ?? false}
+              onAssist={(modelMemory) => setScreen({ ...screen, modelMemory })}
+            />
             <label className="field">
-              长期记忆
+              手动笔记（选填）
               <textarea
                 rows={3}
                 maxLength={4000}
@@ -500,7 +510,7 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
               />
             </label>
             <div className="profile-note muted small">
-              <span>手动填写，仅在与这个 Agent 对话时发给模型。请勿填写密钥。</span>
+              <span>仅供这个 Agent 使用，自动记忆不会覆盖你的笔记。请勿填写密钥。</span>
               <span>{screen.memory?.length ?? 0} / 4000</span>
             </div>
             <ProfileAccess state={state} draft={screen} update={setScreen} />

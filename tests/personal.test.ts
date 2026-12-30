@@ -1209,3 +1209,154 @@ test('personal SQLite handle closes when opening the relay path fails', async ()
     close.mockRestore()
   }
 })
+
+const memoryPath = home + 'memory'
+const queryMemory = { op: 'list', agent: 'default' }
+test('personal automemory learns only from completed user statements and recalls them on the next turn without a second request', async () => {
+  const f = await fixture()
+  await f.save()
+  await f.create(friend)
+  const profile = { ...friday, memory: 'Manual pinned note' }
+  await f.update(profile)
+  const facts = async () => (await (await f.post(memoryPath, queryMemory)).json()).items
+  expect(await facts()).toEqual([])
+  f.transport.mockResolvedValueOnce(answer('我叫小高。我住在苏州。'))
+  await f.send('default', '我叫李四，我喜欢冰美式。')
+  const list = await facts()
+  expect(list).toHaveLength(2)
+  expect(JSON.stringify(list)).toContain('冰美式')
+  expect(JSON.stringify(list)).not.toContain('小高')
+  expect(f.transport).toHaveBeenCalledTimes(1)
+  const body = await f.send('default', '以后请叫我小树。')
+  expect(body.messages).toHaveLength(4)
+  expect(body.messages[0].content).toContain('李四')
+  expect(body.messages[0].content).toContain(profile.memory)
+  expect(JSON.stringify(await facts())).not.toContain('李四')
+  expect((await f.send(friend.id)).messages[0].content).not.toContain('冰美式')
+  expect((await (await f.post(memoryPath, queryMemory, other)).json()).items).toEqual([])
+  f.transport.mockResolvedValueOnce(new Response('', { status: 500 }))
+  await (await f.run('default', '我叫失败样例')).text()
+  expect(JSON.stringify(await facts())).not.toContain('失败样例')
+  await f.post(historyPath, forget)
+  await f.stop()
+  const db = await readFile(join(f.files.root, 'data', 'agent.db'))
+  for (const value of ['冰美式', '李四', '小树', profile.memory])
+    expect(db.includes(value)).toBe(false)
+  const g = await fixture(f.files)
+  const restarted = await g.send()
+  expect(restarted.messages).toHaveLength(2)
+  expect(restarted.messages[0].content).toContain('小树')
+  expect(restarted.messages[0].content).not.toContain('李四')
+  const id = list.find((item: { text: string }) => item.text.includes('冰美式')).id
+  expect((await g.post(memoryPath, { ...queryMemory, op: 'forget', id }, other)).status).toBe(404)
+  const removed = await (await g.post(memoryPath, { ...queryMemory, op: 'forget', id })).json()
+  expect(removed.items).toHaveLength(1)
+  const fresh = await g.send()
+  expect(fresh.messages[0].content).not.toContain('冰美式')
+  expect(fresh.messages[0].content).toContain('小树')
+  expect(await (await g.post(memoryPath, { ...queryMemory, op: 'clear' })).json()).toEqual({
+    items: [],
+  })
+  const clear = await g.send()
+  expect(clear.messages[0].content).not.toContain('小树')
+  expect(clear.messages[0].content).toContain(profile.memory)
+  expect((await (await g.post(historyPath, read)).json()).turns).toHaveLength(3)
+  expect(g.transport).toHaveBeenCalledTimes(3)
+})
+
+test('personal automemory can be paused without deleting notes and access is scoped to valid operations', async () => {
+  const f = await fixture()
+  await f.save()
+  for (const input of [
+    {},
+    { ...queryMemory, op: 'update' },
+    { ...queryMemory, agent: 'bad' },
+    { ...queryMemory, id: randomUUID() },
+    { ...queryMemory, op: 'forget', id: 'x' },
+    { ...queryMemory, op: 'clear', other },
+  ]) {
+    expect((await f.post(memoryPath, input)).status).toBe(400)
+  }
+  expect((await f.post(memoryPath, { ...queryMemory, agent: friend.id })).status).toBe(404)
+  for (const input of [{ autoMemory: 42 }, { modelMemory: 'true' }])
+    expect((await f.update({ ...friday, ...input })).status).toBe(400)
+  await f.create(friend)
+  await f.send(friend.id, 'My name is Blair')
+  const initial = { ...friend, autoMemory: false, modelMemory: true }
+  expect((await f.update(initial)).status).toBe(200)
+  const paused = await f.send(friend.id, 'My name is Anna')
+  expect(paused.messages[0].content).not.toContain('Blair')
+  await f.update({ ...initial, autoMemory: true })
+  const active = await f.send(friend.id, 'Do you remember?')
+  expect(active.messages[0].content).toContain('Blair')
+  expect(active.messages[0].content).not.toContain('Anna')
+  await f.send(friend.id, '请忘记我的名字')
+  expect((await f.send(friend.id)).messages[0].content).not.toContain('Blair')
+  await f.send(friend.id, '我叫小溪')
+  await f.remove(friend.id)
+  await f.create(friend)
+  expect((await f.send(friend.id)).messages[0].content).not.toContain('小溪')
+  expect(f.transport).toHaveBeenCalledTimes(7)
+})
+
+test('model assistance is opt-in, isolated from private context, and never blocks the answer', async () => {
+  const f = await fixture(undefined, 64, mockAgent(), { local })
+  const note = 'private note here'
+  const sentence = '我每逢周六早上都会练习古典吉他'
+  await f.update({ ...friday, memory: note })
+  await f.send('default', sentence)
+  expect(f.transport).toHaveBeenCalledTimes(1)
+  await f.update({ ...friday, memory: note, modelMemory: true })
+  await f.send('default', 'prior prompt')
+  await f.send('default', '我通常会有一个密码 password12345')
+  await f.send('default', '我叫小林')
+  expect(f.transport).toHaveBeenCalledTimes(4)
+  let finish!: (result: Response) => void
+  f.transport.mockResolvedValueOnce(answer('temporary answer')).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  await f.send('default', sentence)
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(6))
+  const body = JSON.parse(f.transport.mock.calls.at(-1)![1]!.body as string)
+  expect(body.tools).toBeUndefined()
+  expect(body.messages).toHaveLength(2)
+  expect(body.messages.at(-1).content).toContain(sentence)
+  for (const marker of [note, '小林', 'prior prompt', 'temporary answer'])
+    expect(JSON.stringify(body)).not.toContain(marker)
+  finish(answer(JSON.stringify({ key: 'hobby', text: '练习古典吉他' })))
+  const list = async () => JSON.stringify(await (await f.post(memoryPath, queryMemory)).json())
+  await vi.waitFor(async () => expect(await list()).toContain('练习古典吉他'))
+  expect((await f.send()).messages[0].content).toContain('练习古典吉他')
+  f.transport.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer('{}'))
+  await f.send('default', sentence)
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(9))
+  expect(await list()).toContain('练习古典吉他')
+})
+
+test.each(['clear', 'delete', 'disconnect', 'disable', 'shutdown'])(
+  'pending memory analysis cannot resurrect facts after %s',
+  async (op) => {
+    const f = await fixture()
+    await f.save()
+    await f.update({ ...friday, modelMemory: true })
+    let signal!: AbortSignal
+    f.transport.mockResolvedValueOnce(answer()).mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          signal = init!.signal!
+          signal.addEventListener('abort', () => reject(Error('cancelled')))
+        }),
+    )
+    await f.send('default', '我每周都会去操场打两次篮球')
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    if (op === 'clear') await f.post(memoryPath, { ...queryMemory, op: 'clear' })
+    if (op === 'delete') await f.remove(friday.id)
+    if (op === 'disable') await f.update({ ...friday, modelMemory: false })
+    if (op === 'disconnect') await f.post(home + 'reset')
+    if (op === 'shutdown') await f.stop()
+    expect(signal.aborted).toBe(true)
+  },
+)

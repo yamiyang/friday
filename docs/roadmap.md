@@ -1,6 +1,6 @@
 # Phase two proposal
 
-Agents have independent identities, explicit long-term notes, stable profile IDs and per-Agent skills and MCP grants. The next experiments explore collaboration and relationship memory.
+Agents have independent identities, automatic memory and manual notes, stable profile IDs and per-Agent skills and MCP grants. The next experiments explore collaboration and relationship memory.
 
 A character should have a stable Agent ID, an editable name, optional self-described gender, and an explicit way to change or reset its profile without losing identity. Keep character data separate from tool authority. A profile edit must never grant workspace permissions.
 

@@ -16,6 +16,8 @@ const profile = z.object({
   gender: z.string().max(20),
   persona: z.string().max(2000),
   memory: z.string().max(4000).optional(),
+  autoMemory: z.boolean().optional(),
+  modelMemory: z.boolean().optional(),
   skills: grants.optional(),
   mcp: grants.optional(),
 })

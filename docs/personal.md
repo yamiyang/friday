@@ -76,6 +76,18 @@ Choose **+ → 新建 Agent** or click your name → **Agent 管理 → 新建 A
 
 All local Agents share the configured model. Each conversation has its own session, draft and live stream. Human conversations stay in a separate channel. Use **连接远程 Agent** and the [gateway guide](deployment.md#standalone-gateway) to connect a remote gateway. It appears in a separate conversation for this page. Its identity and tools are managed by its operator.
 
+## Automatic memory
+
+Open **Agent 设置** and choose **查看自动记忆** to see what this Agent has learned. Use **忘记** to remove a fact or **清空自动记忆** to clear the list. The switch **自动记忆** is on by default for local Agents. Turning it off pauses learning and recall while preserving the list. Save the Agent after changing either switch.
+
+<img src="agent-auto-memory.png" width="402" alt="Inspecting learned facts and forgetting individual entries">
+
+Local extraction uses Chinese and English rules for explicit names, preferences, occupations, projects and other stable facts. For example, send “我叫小南，以后用中文回复我。” After the answer finishes, start a new conversation. The Agent can use that name and language. Say “以后叫我小树” to update your name. Up to 24 entries are kept per Agent. Your manual notes are independent and take priority.
+
+**模型辅助提炼** is off by default. Enabling it permits one additional background request for an eligible first-person statement missed by local rules. The configured provider receives the current statement and extraction instructions. There is no history, workspace access or tool access in this request. This may incur a charge. Automatic extraction can miss details or retain an unintended fact. Keep sensitive data out of chat and review the list when needed.
+
+Forgetting an item removes it from automatic memory. Earlier conversations, their model context and provider logs are separate. Start a new thread after forgetting to avoid including the original messages. Learning begins with new successful conversations after this upgrade.
+
 ## Resume a conversation
 
 Open a local Agent after reloading the page or restarting the app. Chat loads its most recently active conversation. Use **历史对话** in the chat header to switch threads. Choose **更早的对话** for more threads or **加载更早的消息** inside a long conversation. Reading history makes no model or tool calls.
@@ -88,9 +100,9 @@ Choose **新对话** for a clean thread. The previous one stays in the list. A c
 | --- | --- | --- |
 | History | One conversation, including messages, completed tool results and usage | Deleting a conversation removes its timeline and results |
 | Model context | Recent completed exchanges and short excerpts of older ones in that conversation | Deleting the thread also removes this context. Changes to the model or Agent settings reset the affected context |
-| Long-term memory | Notes you explicitly save in **Agent 设置**, shared across that Agent’s conversations | Deleting a conversation keeps notes. Edit or clear the field to change them |
+| Long-term memory | Manual notes and optional learned facts, shared across one Agent’s conversations | Deleting a conversation keeps both. Manage them separately in **Agent 设置** |
 
-Chat never turns a private message or a model response into a pinned note on its own. An interrupted exchange may show only part of the answer. It stays out of future model context. Check the actual workspace before repeating any interrupted action. Approval requests and live thinking are never restored.
+Only your own statements in completed Agent exchanges can become automatic memories. The status **等待模型响应** means Chat is waiting for provider data. After ten seconds, the elapsed time and a stop button appear. A 45-second gap without model progress ends the model wait. Approval time does not count toward that gap. An interrupted exchange may show only part of the answer. It stays out of future model context. Check the actual workspace before repeating any interrupted action. Approval requests and live thinking are never restored.
 
 ### Upgrading
 

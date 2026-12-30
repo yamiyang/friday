@@ -16,6 +16,7 @@ interface BridgeOptions {
   brain?: {
     identity: { name: string; gender: string; persona: string }
     memory?: string
+    recall?: () => string
     skills: Catalog['skills']
     mcp: Catalog['mcp']
   }
@@ -23,6 +24,7 @@ interface BridgeOptions {
   mcpTransport?: typeof fetch
   transport?: typeof fetch
   turnMs?: number
+  modelIdleMs?: number
   idleMs?: number
   maxSessions?: number
   maxStreamBytes?: number
@@ -83,7 +85,13 @@ function conversation(
   limits: Required<
     Pick<
       BridgeOptions,
-      'transport' | 'turnMs' | 'idleMs' | 'maxSessions' | 'maxStreamBytes' | 'maxProviderBytes'
+      | 'transport'
+      | 'turnMs'
+      | 'modelIdleMs'
+      | 'idleMs'
+      | 'maxSessions'
+      | 'maxStreamBytes'
+      | 'maxProviderBytes'
     >
   > &
     BridgeOptions,
@@ -97,6 +105,7 @@ function conversation(
   let pending: Review | undefined
   let failure: string
   let actionId: string
+  let silence: NodeJS.Timeout
   function decide(id: string, allow: boolean) {
     if (pending?.id !== id) return false
     pending.resolve(allow)
@@ -137,10 +146,23 @@ function conversation(
   const config: FridayOptions = {
     ...provider,
     ...adapter,
+    timeoutMs: limits.turnMs,
+    allowTextStop: true,
     async transport(url, init) {
       const signal = AbortSignal.any([controller.signal, init!.signal!])
       signal.throwIfAborted()
-      const response = await limits.transport(url, { ...init, signal })
+      // An injected transport can ignore AbortSignal. Release the session even then.
+      let failed: () => void
+      const promise = new Promise<never>((_, reject) => {
+        failed = () => reject(signal.reason)
+      })
+      signal.addEventListener('abort', failed!, { once: true })
+      let response
+      try {
+        response = await Promise.race([limits.transport(url, { ...init, signal }), promise])
+      } finally {
+        signal.removeEventListener('abort', failed!)
+      }
       if (!response.ok || !response.body) return response
       // Bound even an unterminated SSE frame or a non-streaming JSON reply.
       const limiter = new TransformStream<Uint8Array, Uint8Array>({
@@ -154,8 +176,18 @@ function conversation(
       })
       return new Response(response.body.pipeThrough(limiter, { signal }), response)
     },
-    onModelStart: () => emit({ type: 'thinking' }),
+    onModelStart() {
+      emit({ type: 'thinking' })
+      silence = setTimeout(
+        () => cancel(actionId ? 'STREAM_IDLE_TOOL' : 'STREAM_IDLE'),
+        limits.modelIdleMs,
+      )
+    },
     onEvent(event) {
+      // Pauses for tools and human decisions only count towards the overall limit.
+      if (event.type === 'completed' || event.type === 'error') clearTimeout(silence)
+      if (('text' in event && event.text.trim()) || (event.type === 'tool.delta' && event.fragment))
+        silence.refresh()
       if (event.type === 'reasoning.delta') emit({ type: 'reasoning', text: event.text })
       // Empty deltas can accompany roles, reasoning and finish markers. Preserve real whitespace.
       if (event.type === 'text.delta' && event.text !== '') emit({ type: 'text', text: event.text })
@@ -179,6 +211,7 @@ function conversation(
     res: ServerResponse,
     turn?: ReturnType<typeof beginRecording>,
   ) {
+    actionId = ''
     recording = turn
     stream = res
     controller = new AbortController()
@@ -195,7 +228,11 @@ function conversation(
     let final: Record<string, unknown> | undefined
     let answer: string | undefined
     try {
-      friday ??= createFridaySession({ ...config, previous: recording?.previous })
+      const learned = brain?.recall?.()
+      const prompt = learned
+        ? { ...config.prompt, memory: [config.prompt!.memory, learned].filter(Boolean).join('\n') }
+        : config.prompt
+      friday ??= createFridaySession({ ...config, prompt, previous: recording?.previous })
       const state = await friday.send(message, async ({ name, args }) => {
         if (local && !name.startsWith('mcp.') && (local.trust || !needsReview({ name, args })))
           return true
@@ -213,6 +250,7 @@ function conversation(
       // Keep the generic error. SDK exceptions may contain sensitive configuration.
     } finally {
       clearTimeout(timer)
+      clearTimeout(silence)
       res.off('close', disconnected)
       pending = undefined
       stream = undefined
@@ -304,6 +342,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
   const limits = {
     transport: fetch,
     turnMs: 180000,
+    modelIdleMs: 45000,
     idleMs: 1800000,
     maxSessions: 16,
     maxStreamBytes: 1048576,

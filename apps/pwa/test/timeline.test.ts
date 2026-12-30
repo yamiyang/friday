@@ -38,3 +38,14 @@ describe('Agent timeline', () => {
     })
   })
 })
+
+it('keeps the waiting indicator until actual content arrives and preserves leading whitespace', () => {
+  let turn = beginTurn('hello')
+  turn = progress(turn, { type: 'text', text: ' ' })
+  expect(turn.thinking).toBe(true)
+  turn = progress(turn, { type: 'text', text: 'hello' })
+  expect(turn.thinking).toBe(false)
+  turn = progress(turn, { type: 'text', text: ' ' })
+  expect(turn.thinking).toBe(false)
+  expect(turn.parts).toEqual([{ type: 'text', text: ' hello ' }])
+})

@@ -41,6 +41,7 @@ async function fixture(
   options: {
     history?: History
     turnMs?: number
+    modelIdleMs?: number
     idleMs?: number
     maxSessions?: number
     maxStreamBytes?: number
@@ -793,4 +794,89 @@ test('a rejected tool result stops further model requests after the original ope
   expect((await lines(await run())).at(-1)).toEqual(terminal)
   expect(history.finish.mock.calls).toEqual([[terminal, undefined]])
   expect(transport).toHaveBeenCalledOnce()
+})
+
+test('ends a silent model request, records the reason and allows the same session to continue', async () => {
+  const history = archive()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(
+      () => new Promise<Response>((resolve) => setTimeout(() => resolve(text('late answer')), 300)),
+    )
+    .mockResolvedValueOnce(text('after stall'))
+  const { run, server } = await fixture(transport, {}, { history, modelIdleMs: 50, turnMs: 800 })
+  const stalled = await lines(await run())
+  expect(stalled).toEqual([{ type: 'thinking' }, { type: 'error', code: 'STREAM_IDLE' }])
+  expect(history.finish).toHaveBeenCalledWith(stalled[1], undefined)
+  expect(transport.mock.calls[0]![1]!.signal!.aborted).toBe(true)
+  expect(server.busySession(session)).toBe(false)
+  expect((await lines(await run())).at(-1).type).toBe('done')
+  expect(history.finish).toHaveBeenCalledTimes(2)
+})
+test('a stream of keep-alives alone is not progress, but useful deltas refresh the model wait', async () => {
+  const frame = (content: string) =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: null }] }) + '\n\n'
+  function live(progress: boolean) {
+    let count = 0
+    const source = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await delay(40)
+        if (++count === 6) {
+          controller.enqueue(
+            Buffer.from(
+              'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            ),
+          )
+          controller.close()
+        } else controller.enqueue(Buffer.from(progress ? frame('yes') : ': ping\n\n' + frame('')))
+      },
+    })
+    return new Response(source, { headers: { 'content-type': 'text/event-stream' } })
+  }
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(async () => live(false))
+    .mockImplementationOnce(async () => live(true))
+  const { run } = await fixture(transport, {}, { modelIdleMs: 150, turnMs: 1200 })
+  expect((await lines(await run())).at(-1)).toEqual({ type: 'error', code: 'STREAM_IDLE' })
+  expect((await lines(await run())).at(-1).type).toBe('done')
+})
+test('does not count an approval as model silence, and flags stalled follow-ups after tool execution', async () => {
+  const history = archive()
+  const root = await workspace()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(tool('fs_write', args))
+    .mockResolvedValueOnce(
+      new Response(new ReadableStream(), { headers: { 'content-type': 'text/event-stream' } }),
+    )
+  const { run, post } = await fixture(
+    transport,
+    { FRIDAY_WORKSPACE: root },
+    { history, modelIdleMs: 70, turnMs: 700 },
+  )
+  const turn = await pending(await run())
+  await delay(140)
+  expect((await post('approve', { session, id: turn.id, allow: true })).status).toBe(200)
+  expect((await turn.finish()).at(-1)).toEqual({ type: 'error', code: 'STREAM_IDLE_TOOL' })
+  expect(history.finish).toHaveBeenCalledWith(
+    { type: 'error', code: 'STREAM_IDLE_TOOL' },
+    undefined,
+  )
+  expect(await readFile(join(root, args.path), 'utf8')).toBe(args.content)
+})
+
+test('accepts a complete plain-text stop if the proxy closes before the optional DONE sentinel', async () => {
+  const reply =
+    'data: {"choices":[{"delta":{"content":"你好"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3}}\n\n'
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      new Response(reply, { headers: { 'content-type': 'text/event-stream' } }),
+    )
+  const history = archive()
+  const { run } = await fixture(transport, {}, { history })
+  const last = (await lines(await run('你好'))).at(-1)
+  expect(last).toEqual({ type: 'done', steps: 1, used: 3 })
+  expect(history.finish).toHaveBeenCalledWith(last, '你好')
 })

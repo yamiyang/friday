@@ -62,6 +62,10 @@ const provider = createServer(async (req, res) => {
   calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) })
   res.writeHead(200, { 'content-type': 'text/event-stream' })
   const last = calls.at(-1).body.messages.at(-1)
+  if (last.content === 'test idle') {
+    res.write(': connected\n\n')
+    return
+  }
   const command = last.role === 'user' && commands.get(last.content)
   const delta = command
     ? {
@@ -85,6 +89,10 @@ const provider = createServer(async (req, res) => {
     'data: {"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
   )
   res.write('data: ' + JSON.stringify(token) + '\n\n')
+  if (last.content === '你好，我叫小南。以后请用中文回答。') {
+    res.write('data: ' + JSON.stringify(message) + '\n\n')
+    return
+  }
   res.end('data: ' + JSON.stringify(message) + '\n\ndata: [DONE]\n\n')
 })
 
@@ -636,6 +644,43 @@ async function verifyRestart(origin) {
   await row(page, restart.id).click()
   await page.getByText('Local answer 11', { exact: true }).waitFor()
   assert.equal(calls.length, 12)
+  const fresh = page.getByRole('button', { name: '新对话', exact: true })
+  await fresh.click()
+  await send(page, '你好，我叫小南。以后请用中文回答。', { asExtra: true })
+  assert.equal(calls.length, 13)
+  await fresh.click()
+  await send(page, '称呼我试试看', { asExtra: true })
+  assert.match(calls.at(-1).body.messages[0].content, /小南/)
+  await stateAfter(page, 'state', () => page.reload())
+  await row(page, restart.id).click()
+  await page.getByText('Local answer 14', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Agent 设置', exact: true }).click()
+  assert(await page.getByTestId('agent-auto-memory').isChecked())
+  assert(!(await page.getByTestId('agent-model-memory').isChecked()))
+  await page.getByTestId('memory-list').click()
+  const notes = page.getByTestId('memory-item')
+  await notes.nth(1).waitFor()
+  await screenshot(page, 'auto-memory', page.locator('.auto-memory'))
+  assert.equal(await notes.count(), 2)
+  await notes.filter({ hasText: '小南' }).getByTestId('memory-forget').click()
+  await notes.nth(1).waitFor({ state: 'hidden' })
+  assert.match(await notes.first().innerText(), /中文/)
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await fresh.click()
+  await send(page, '再试一次', { asExtra: true })
+  assert.doesNotMatch(calls.at(-1).body.messages[0].content, /小南/)
+  assert.match(calls.at(-1).body.messages[0].content, /中文/)
+  const composer = page.getByTestId('composer')
+  await composer.fill('test idle')
+  await composer.press('Enter')
+  await page.getByText('等待模型响应…').waitFor()
+  await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  await page.getByText('已停止生成', { exact: false }).waitFor()
+  await stateAfter(page, 'state', () => page.reload())
+  await row(page, restart.id).click()
+  await page.getByText('回复中断，未收到完整回答。', { exact: false }).waitFor()
+  assert.equal(await page.getByText(/操作可能已执行/).count(), 0)
+  assert.equal(calls.length, 16)
   assert.deepEqual(failures, [])
 }
 
@@ -686,7 +731,7 @@ try {
   })
   await launch(executable, env, verifyRestart, restart.port)
   console.log(
-    'PASS  SQLite across process restarts, restored model context and tool results, history switching and deletion, offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
+    'PASS  Auto memory, forgetting, missing SSE terminator, manual stop, SQLite across process restarts, restored model context and tool results, history switching and deletion, offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
   )
 } finally {
   await browser?.close()

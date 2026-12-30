@@ -22,6 +22,8 @@ const failures = {
   INVALID_APPROVAL: 'Invalid approval.',
   INVALID_REQUEST: 'Invalid agent request.',
   TIMEOUT: 'Agent request timed out.',
+  STREAM_IDLE: 'The model stopped responding.',
+  STREAM_IDLE_TOOL: 'The model stopped responding after a tool request.',
   NETWORK: 'Could not reach the agent.',
 }
 class AgentError extends Error {
@@ -39,6 +41,8 @@ export function agentErrorCode(error: unknown) {
 const bridgeErrors = new Set([
   'DENIED',
   'TIMEOUT',
+  'STREAM_IDLE',
+  'STREAM_IDLE_TOOL',
   'RUN_FAILED',
   'HISTORY_UNAVAILABLE',
   'OUTPUT_LIMIT',
@@ -82,6 +86,22 @@ function label(data: unknown): data is string {
   return typeof data === 'string' && data.trim().length > 0
 }
 
+// A fetch implementation can delay rejecting an aborted request before headers arrive.
+// Always release the waiting UI on cancellation, including for a silent transport.
+async function fetchHeaders(url: string, init: RequestInit & { signal: AbortSignal }) {
+  const { signal } = init
+  let abort!: () => void
+  const interrupted = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+  try {
+    return await Promise.race([fetch(url, init), interrupted])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
 async function request<T>(
   config: AgentConfig,
   action: 'info' | 'approve' | 'run',
@@ -94,7 +114,7 @@ async function request<T>(
   const active = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     active.throwIfAborted()
-    const response = await fetch(url, {
+    const response = await fetchHeaders(url, {
       method: body ? 'POST' : 'GET',
       headers: {
         Authorization: 'Bearer ' + config.token,
@@ -255,22 +275,51 @@ export async function runAgent(
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > 12000)
     throw new AgentError('INVALID_REQUEST')
-  await request(config, 'run', { session, message }, signal, async (response, active) => {
-    let pending = ''
-    const dispatch = (line: string) => {
-      active.throwIfAborted()
-      if (!line.trim()) return false
-      const event = eventFrom(line)
-      if (!event) return false
-      onEvent(event)
-      return event.type === 'error' || event.type === 'done'
+  const idle = new AbortController()
+  const stop = () => idle.abort()
+  let timer = setTimeout(stop, 60_000)
+  let tool = false
+  function progress(event: AgentEvent) {
+    // Model silence does not include time spent waiting for a user decision. The
+    // overall request deadline remains active throughout a tool or approval.
+    if ('id' in event) tool = true
+    if (event.type === 'tool' || event.type === 'approval') {
+      clearTimeout(timer)
+    } else if (event.type === 'result' || ('text' in event && event.text.trim())) {
+      clearTimeout(timer)
+      timer = setTimeout(stop, 60_000)
     }
-    for await (const part of chunks(response, active, 2 * 1024 * 1024)) {
-      const lines = part.split('\n')
-      lines[0] = pending + lines[0]
-      pending = lines.pop()!
-      for (const line of lines) if (dispatch(line)) return
-    }
-    if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
-  })
+    onEvent(event)
+  }
+  try {
+    await request(
+      config,
+      'run',
+      { session, message },
+      AbortSignal.any([signal, idle.signal]),
+      async (response, active) => {
+        let pending = ''
+        const dispatch = (line: string) => {
+          active.throwIfAborted()
+          if (!line.trim()) return false
+          const event = eventFrom(line)
+          if (!event) return false
+          progress(event)
+          return event.type === 'error' || event.type === 'done'
+        }
+        for await (const part of chunks(response, active, 2 * 1024 * 1024)) {
+          const lines = part.split('\n')
+          lines[0] = pending + lines[0]
+          pending = lines.pop()!
+          for (const line of lines) if (dispatch(line)) return
+        }
+        if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
+      },
+    )
+  } catch (error) {
+    if (idle.signal.aborted) throw new AgentError(tool ? 'STREAM_IDLE_TOOL' : 'STREAM_IDLE')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 }

@@ -12,6 +12,7 @@ Friday Chat keeps the original Friday conversation list, message bubbles, Markdo
 - **Private conversations.** Open the app without signing up. Share an invitation or scan its QR code on a second device. Exchange end-to-end encrypted text, quote messages and resume encrypted drafts.
 - **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject sensitive actions. The Agent sees only what you send to its conversation and any tool context it is granted.
 - **Pick up where you left off.** The personal edition saves Agent conversations in local SQLite. Open **历史对话** to resume a thread. **新对话** gives you a fresh model context and keeps the Agent’s pinned notes. [How history works](docs/personal.md#resume-a-conversation)
+- **Automatic memory.** Local Agents can learn names and preferences from completed conversations. Inspect or forget individual items in **Agent 设置**. Local extraction is on by default. [Optional model assistance](docs/personal.md#automatic-memory) uses an extra provider request.
 - **One deployment.** A Node process serves the installable web app and a SQLite-backed relay. Turn on the bundled Friday SDK gateway only when needed.
 
 ## Install Friday Chat
