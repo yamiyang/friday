@@ -1,8 +1,14 @@
+import type { BeingJournal, HostedObservation } from '../apps/bridge/src/recording'
 import type { DatabaseSync } from 'node:sqlite'
 
 // The conversation index contains encrypted user snippets. A monotonically increasing
 // message ID gives stable ordering even when multiple requests share a timestamp.
 export const transcriptSchema = `
+CREATE TABLE IF NOT EXISTS being_journals (
+  owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
+  PRIMARY KEY(owner,agent),
+  FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS conversations (
   owner TEXT NOT NULL, agent TEXT NOT NULL, session TEXT NOT NULL,
   title BLOB NOT NULL, preview BLOB NOT NULL, updated INTEGER NOT NULL, latest INTEGER NOT NULL,
@@ -60,6 +66,7 @@ type Event = Record<string, unknown>
 type Header = { session: string; title: string; preview: string; updatedAt: number }
 type Page<T> = { before?: number } & T
 type Writer = {
+  being: BeingJournal
   previous: Pair[]
   event(event: Event): void
   finish(event: Event, answer?: string): void
@@ -232,11 +239,36 @@ export function transcripts(
         fresh = true
       }
     }
+    // A concurrent conversation can finish first. Reload the latest journal inside
+    // the transcript savepoint and never let an evicted turn resurrect a deleted Agent.
+    let observation: HostedObservation | undefined
+    const journalLabel = JSON.stringify(['being-v1', owner, agent])
+    const being: BeingJournal = {
+      now: Date.now,
+      read() {
+        const row = db
+          .prepare('SELECT payload FROM being_journals WHERE owner=? AND agent=?')
+          .get(owner, agent)
+        return row ? codec.open<HostedObservation[]>(journalLabel, row.payload as Uint8Array) : []
+      },
+      append(row) {
+        observation = row
+      },
+    }
     function finish(e: Event, answer?: string) {
       if (closed) throw Error('STALE_TURN')
       closed = true
       const success = atomic(db, () => {
-        if (e.type === 'done' && answer?.trim()) {
+        const delivered = e.type === 'done' && answer?.trim()
+        if (observation) {
+          const outcome =
+            !delivered && observation.outcome === 'delivered' ? 'stopped' : observation.outcome
+          const records = [...being.read().slice(-127), { ...observation, outcome }]
+          db.prepare(
+            'INSERT INTO being_journals VALUES(?,?,?) ON CONFLICT(owner,agent) DO UPDATE SET payload=excluded.payload',
+          ).run(owner, agent, codec.seal(journalLabel, records))
+        }
+        if (delivered && answer) {
           if (fresh) body.parts.push({ type: 'text', text: answer })
           delete body.error
           body.usage = { steps: e.steps as number, used: e.used as number }
@@ -260,7 +292,7 @@ export function transcripts(
       })
       if (success) completed?.(message, seq, session)
     }
-    return { previous: previous(context), event, finish }
+    return { being, previous: previous(context), event, finish }
   }
   function headers(count: number, before: number) {
     return db

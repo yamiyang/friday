@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Body, BodyRequest, BodyStatus, FridayOptions } from '@friday/agent'
+import type { Body, BodyRequest, BodyStatus, FridayOptions } from 'friday-being'
 
 const modern = '2026-07-28'
 const legacy = '2025-11-25'

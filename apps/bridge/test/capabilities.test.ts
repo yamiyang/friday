@@ -5,7 +5,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createFridaySession, type Body, type BodyRequest } from '@friday/agent'
+import { createBeingSession, type Body, type BodyRequest } from 'friday-being'
 import { afterEach, expect, test, vi } from 'vitest'
 import { bindMcp, readCatalog, type Catalog } from '../src/capabilities'
 
@@ -237,7 +237,7 @@ test('real SDK requires approval before the pinned modern MCP POST and consumes 
     .mockResolvedValueOnce(
       Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'sunny' } }], usage }),
     )
-  const sdk = createFridaySession({
+  const sdk = createBeingSession({
     baseURL: 'https://mock.invalid/v1',
     apiKey: randomUUID(),
     model: 'mock',

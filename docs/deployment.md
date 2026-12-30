@@ -19,6 +19,22 @@ Run the commands in the [quick start](../README.md#run-a-shared-server). The def
 
 The optional gateway requires all four token and provider fields. Only the gateway receives the provider key. A workspace grants automatic file reads to the model and allows writes after per-action review. Give it a dedicated directory containing only files the model may see. Keep environment files, credentials and relay data outside it. No shell tools are granted.
 
+### Enable the bundled gateway
+
+Copy `.env.example` to a private `.env` file. Set `FRIDAY_WITH_AGENT=1`, supply your provider settings, and generate a separate `FRIDAY_CHAT_TOKEN` with `openssl rand -hex 32`. Apply the changes with `docker compose up -d --build`. In the Friday conversation, connect to the default gateway using the chat token. Keep the provider key on the server.
+
+### Run without Docker
+
+Use Node.js 22.23.2 and pnpm 11.20.0 in the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start
+```
+
+Use `node --env-file=.env dist/chat.mjs` in place of `pnpm start` to load a local environment file.
+
 ## Standalone gateway
 
 On the Agent host, build this repository and supply the four credential and provider fields above. Set FRIDAY_CHAT_ORIGIN to the actual origin of the Chat web app. The standalone process always starts an Agent, independent of FRIDAY_WITH_AGENT.

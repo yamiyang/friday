@@ -44,6 +44,7 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
   const [failed, fail] = useState('')
   const waiting = tool.status === 'approval' && active
   const done = tool.status === 'done'
+  const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
   const status = done
     ? '已完成'
     : !active
@@ -69,8 +70,8 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
     <div className={'tool ' + (waiting ? 'ask' : '')}>
       <details open={waiting || done}>
         <summary>
-          {waiting ? <ShieldAlert /> : <Terminal />}
-          <strong>{tool.name}</strong>
+          {waiting ? <ShieldAlert /> : feeling ? <Sparkles /> : <Terminal />}
+          <strong>{feeling ? '内省' : tool.name}</strong>
           <small>
             {done && <Check />}
             {status}
@@ -78,8 +79,12 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
           <ChevronRight className="caret" />
         </summary>
         <div className="tool-body">
-          <span>调用参数</span>
-          <pre>{JSON.stringify(tool.args, null, 2)}</pre>
+          {!feeling && (
+            <>
+              <span>调用参数</span>
+              <pre>{JSON.stringify(tool.args, null, 2)}</pre>
+            </>
+          )}
           {done && (
             <>
               <div>

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Body, BodyRequest, FridayOptions } from '@friday/agent'
+import type { Body, BodyRequest, FridayOptions } from 'friday-being'
 import { LocalBody } from '@friday/body'
 import { bindMcp, type Catalog } from './capabilities'
 

@@ -115,7 +115,7 @@ test('profile display names are public while private preferences only enter the 
   expect(await (await request('/v1/info', { headers: auth })).json()).toEqual({
     name: 'Robin',
     model: env.FRIDAY_MODEL,
-    tools: [],
+    tools: ['introspect'],
   })
   await lines(await run())
   const body = JSON.parse(String(transport.mock.calls[0]![1]!.body))
@@ -150,7 +150,11 @@ test('only the owner can inspect, submit or approve and info never exposes crede
   const response = await request('/v1/info', { headers: auth })
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('no-store')
-  expect(await response.json()).toEqual({ name: 'Friday', model: 'test-model', tools: [] })
+  expect(await response.json()).toEqual({
+    name: 'Friday',
+    model: 'test-model',
+    tools: ['introspect'],
+  })
   expect((await request('/v1/info?token=' + token, { headers: auth })).status).toBe(404)
 })
 
@@ -233,7 +237,9 @@ test('streams provider events through the SDK and scopes conversation history by
   expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + env.FRIDAY_API_KEY)
   const body = (i: number) => JSON.parse(String(transport.mock.calls[i]![1]!.body))
   expect(body(0)).toMatchObject({ stream: true, model: env.FRIDAY_MODEL })
-  expect(body(0)).not.toHaveProperty('tools')
+  expect(body(0).tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   expect(body(1).messages.slice(1)).toEqual([
     { role: 'user', content: 'hello' },
     { role: 'assistant', content: '你 好' },
@@ -295,7 +301,7 @@ test('real LocalBody approval is tied to one session and action and is consumed 
   expect(await (await request('/v1/info', { headers: { origin, ...auth } })).json()).toEqual({
     model: 'test-model',
     name: 'Friday',
-    tools: ['fs.read', 'fs.write'],
+    tools: ['fs.read', 'fs.write', 'introspect'],
   })
   const turn = await pending(await run())
   const id = turn.id
@@ -470,7 +476,7 @@ test('official client receives approval while streaming and can resume the turn'
     .mockResolvedValueOnce(text('Saved'))
   const { base } = await fixture(transport, { FRIDAY_WORKSPACE: root })
   const config = { url: base, token }
-  expect((await probe(config)).tools).toEqual(['fs.read', 'fs.write'])
+  expect((await probe(config)).tools).toEqual(['fs.read', 'fs.write', 'introspect'])
   const events: string[] = []
   const decisions: Promise<void>[] = []
   await runAgent(
@@ -524,10 +530,12 @@ test('a personal brain never inherits operator host tools or legacy instructions
   }
   const { run, request } = await fixture(transport, { FRIDAY_WORKSPACE: root }, options)
   const metadata = await (await request('/v1/info', { headers: auth })).json()
-  expect(metadata).toEqual({ name: 'Cam', model: env.FRIDAY_MODEL, tools: [] })
+  expect(metadata).toEqual({ name: 'Cam', model: env.FRIDAY_MODEL, tools: ['introspect'] })
   await lines(await run())
   const input = JSON.parse(String(transport.mock.calls[0]![1]!.body))
-  expect(input.tools).toBeUndefined()
+  expect(input.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   expect(input.messages[0].content).toContain('Cam')
   expect(input.messages[0].content).not.toContain('unrelated instructions')
 })

@@ -1,89 +1,55 @@
 <div align="center">
-  <img src="apps/pwa/public/icon.svg" width="66" alt="">
   <h1>Friday Chat</h1>
-  <p>The official web client for <a href="https://github.com/yamiyang/friday">Friday Agent</a> and a lightweight place for private conversations.</p>
-  <p><a href="docs/personal.md">Install Friday Chat</a> · <a href="#connect-your-agent">Connect your Agent</a> · <a href="docs/deployment.md">Deploy</a> · <a href="docs/architecture.md">Architecture</a></p>
+  <p><strong>One place to talk to people and work with your agents.</strong></p>
+  <p><a href="https://github.com/yamiyang/friday">Friday Agent</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <strong>Friday Chat</strong></p>
+  <p><a href="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml"><img src="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml/badge.svg?branch=main" alt="Build and tests on main"></a></p>
 </div>
 
-![Friday Agent rendering a file operation, result and answer in the original Friday conversation view](docs/agent.png)
+[Install](#install-friday-chat) · [Personal setup](docs/personal.md) · [Self-hosting](docs/deployment.md) · [Privacy](docs/architecture.md#privacy-and-storage)
 
-Friday Chat keeps the original Friday conversation list, message bubbles, Markdown, keyboard behavior, light and dark themes, and mobile layout. The desktop and phone screenshots show isolated browser sessions from an automated test with a local model fixture.
+Friday Chat is a self-hosted messenger with end-to-end encrypted conversations between people and a workspace for personal agents. Bring your own model. No Friday account required.
 
-- **Private conversations.** Open the app without signing up. Share an invitation or scan its QR code on a second device. Exchange end-to-end encrypted text, quote messages and resume encrypted drafts.
-- **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject sensitive actions. The Agent sees only what you send to its conversation and any tool context it is granted.
-- **Pick up where you left off.** The personal edition saves Agent conversations in local SQLite. Open **历史对话** to resume a thread. **新对话** gives you a fresh model context and keeps the Agent’s pinned notes. [How history works](docs/personal.md#resume-a-conversation)
-- **Automatic memory.** Local Agents can learn names and preferences from completed conversations. Inspect or forget individual items in **Agent 设置**. Local extraction is on by default. [Optional model assistance](docs/personal.md#automatic-memory) uses an extra provider request.
-- **One deployment.** A Node process serves the installable web app and a SQLite-backed relay. Turn on the bundled Friday SDK gateway only when needed.
+[See a tool call](docs/agent.png) · [Review a sensitive action](docs/approval.png) · [Browse conversation history](docs/agent-history.png)
 
 ## Install Friday Chat
 
-[Download a passing build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml) and extract its **friday-chat** artifact. The personal edition includes Friday Agent. It requires Node.js 22.18 or later.
+Download the **friday-chat** artifact from a [passing GitHub Actions build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml) and extract it. Use Node.js 22.18 or later.
 
-On macOS, unzip **Friday-Chat-Mac.zip** and double-click **Friday Chat.command**. Or install the bundled tarball from its download folder.
+On macOS, unzip **Friday-Chat-Mac.zip** and open **Friday Chat.command**. On macOS or Linux, you can install from the extracted folder with npm.
 
 ```sh
 npm install --global --offline --ignore-scripts ./friday-chat.tgz
 friday-chat
 ```
 
-Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday** and start chatting. A model you saved separately in Chat still takes precedence.
+The launcher opens your browser. Choose **Friday** to use an [existing provider profile](docs/personal.md#reuse-friday-agent), or enter an OpenAI-compatible base URL, API key, and model in settings.
 
-For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Friday is the first Agent created for you. Choose **+ → 新建 Agent** to add another. Each Agent has its own identity, pinned memory, conversations, skill selection and MCP permissions. Open **Agent 设置** from a conversation or click your name → **Agent 管理** to edit or delete any Agent, including Friday.
+## Work with your agents
 
-<img src="docs/agent-roster.png" width="440" alt="Agent management showing Friday and a second Agent in one list">
+- **Give each agent its own space.** Choose its name, personality, workspace, [skills, and MCP tools](docs/capabilities.md). Friday is the first agent. You can edit or replace it.
+- **Follow the work.** Watch replies stream in, inspect tool inputs and results, and approve or reject sensitive actions.
+- **Keep what matters.** A new thread clears the dialogue context. Each agent keeps its own [learned preferences](docs/personal.md#automatic-memory), which you can inspect or delete.
 
-**Local access.** The paired browser gets real file tools and a host terminal. Agents start in separate workspaces. Use `friday-chat --workspace ./project` for a shared project. Ordinary edits and safe inspections run directly, sensitive operations require approval. An approved shell command can reach beyond the workspace. See [local tools and permissions](docs/personal.md#local-files-and-terminal) and [skills and MCP](docs/capabilities.md). [Personal setup, screenshots and data locations](docs/personal.md)
+The personal edition runs real file and terminal tools. Ordinary edits can run automatically. An approved shell command can reach beyond the workspace. [Local permissions](docs/personal.md#local-files-and-terminal)
+
+## Talk privately
+
+Share an invitation link or QR code to start an encrypted conversation with another person. Back up your recovery phrase privately. **Messages sent to an agent are readable by its operator and model provider.** [Privacy and storage](docs/architecture.md#privacy-and-storage)
 
 ## Run a shared server
 
-With Docker Compose, run this from the repository root.
+With Docker Compose installed, start the web client and relay together.
 
 ```sh
+git clone https://github.com/yamiyang/friday-chat.git
+cd friday-chat
 docker compose up --build -d
 ```
 
-Or use Node 22.23.2 and pnpm 11.20.0.
+Open [localhost:8080](http://localhost:8080). The shared server starts with messaging and a relay. Follow the [deployment guide](docs/deployment.md) to enable an agent gateway or set up HTTPS for other devices.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm start
-```
+## The Friday ecosystem
 
-Open [localhost:8080](http://localhost:8080). Use the same hostname throughout. Different browser origins have separate identities.
+**Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Agent](https://github.com/yamiyang/friday) runs the tools and checks permissions. The personal edition bundles both. Its journals stay separate from the Being CLI.
 
-1. Open your profile and back up the recovery phrase privately. Anyone with it can use your identity.
-2. Choose **我的邀请链接**. Open the link in a separate browser profile, review the contact and send a message. Accept the request on the first device.
-3. For another physical device, use a shared HTTPS deployment. A localhost invitation always points at the device opening it.
-
-## Connect your Agent
-
-The shared server defaults to private chat and relay only. To enable the integrated gateway, copy the example once and fill in the settings in your private environment file.
-
-```sh
-cp -n .env.example .env
-openssl rand -hex 32
-```
-
-Use the generated value for `FRIDAY_CHAT_TOKEN`. Set `FRIDAY_WITH_AGENT=1` and provide `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for your OpenAI-compatible model. Restart with `docker compose up -d --build` or `node --env-file=.env dist/chat.mjs`.
-
-Select **Friday → 连接 Agent**. Keep the default gateway address and paste only the chat token. For an existing installation of Friday, run the [standalone gateway](docs/deployment.md#standalone-gateway) on its machine. The gateway starts its own Friday SDK session. It does not attach to a running CLI terminal.
-
-**Trust boundary.** Person-to-person messages are encrypted on the client. Messages sent to an Agent are readable by its operator and model provider. Protect the browser profile, use a trusted HTTPS origin and verify your contacts' public keys. Read the [storage and privacy notes](docs/architecture.md#privacy-and-storage) before deploying.
-
-## Development
-
-```sh
-pnpm typecheck
-pnpm coverage
-pnpm build
-pnpm exec playwright install chromium
-pnpm smoke
-node scripts/pack.mjs
-pnpm smoke:personal
-pnpm pack:mac
-```
-
-The coverage gate requires 100% of statements, branches, lines and functions across the application, local libraries, server and runtime entry points. Tests exercise the pinned Friday SDK with model doubles. The browser test runs the built server, two browser profiles, a temporary database, and a disposable workspace on loopback.
-
-[Deployment](docs/deployment.md) · [Protocol and architecture](docs/architecture.md) · [Development guide](docs/development.md) · [Phase two](docs/roadmap.md)
+[Architecture](docs/architecture.md) · [Development and browser tests](docs/development.md) · [Roadmap](docs/roadmap.md)

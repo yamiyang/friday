@@ -1,4 +1,4 @@
-import { createFridaySession } from '@friday/agent'
+import { extractMemory } from 'friday-being'
 
 const keys = [
   'occupation',
@@ -61,30 +61,32 @@ export async function extractFact(
     active.addEventListener('abort', stop, { once: true })
   })
   try {
-    const session = createFridaySession({
-      baseURL,
-      apiKey,
-      model,
-      timeoutMs,
-      limits: { steps: 1, retries: 0, reserve: 256, tokens: 256, context: 4096 },
-      prompt: { projectRules },
-      async transport(url, init) {
-        const signal = AbortSignal.any([active, init!.signal!])
-        signal.throwIfAborted()
-        const response = await transport(url, { ...init, signal })
-        if (!response.body) return response
-        let remaining = 16 * 1024
-        const limit = new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, sink) {
-            remaining -= chunk.byteLength
-            if (remaining < 0) throw Error('Response too large')
-            sink.enqueue(chunk)
-          },
-        })
-        return new Response(response.body.pipeThrough(limit, { signal }), response)
+    const extraction = extractMemory(
+      {
+        baseURL,
+        apiKey,
+        model,
+        timeoutMs,
+        async transport(url, init) {
+          const signal = AbortSignal.any([active, init!.signal!])
+          signal.throwIfAborted()
+          const response = await transport(url, { ...init, signal })
+          if (!response.body) return response
+          let remaining = 16 * 1024
+          const limit = new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, sink) {
+              remaining -= chunk.byteLength
+              if (remaining < 0) throw Error('Response too large')
+              sink.enqueue(chunk)
+            },
+          })
+          return new Response(response.body.pipeThrough(limit, { signal }), response)
+        },
       },
-    })
-    const result = await Promise.race([session.send(statement), cancelled])
+      projectRules,
+      statement,
+    )
+    const result = await Promise.race([extraction, cancelled])
     if (result?.status === 'completed') return validate(result.output, statement)
   } catch {
     // Failed extraction must not affect the completed turn or expose provider errors.

@@ -13,10 +13,17 @@ flowchart LR
     H --> A[(agent.db)]
     H --> F
     SDK <-->|Authenticated HTTPS stream| GW[Friday gateway]
-    GW --> F[Friday SDK]
-    F --> P[Configured model]
-    F --> B[Optional scoped LocalBody]
+    GW --> F[Friday Being]
+    F --> E[Friday Agent SDK]
+    E --> P[Configured model]
+    E --> B[Optional scoped LocalBody]
 ```
+
+## Runtime boundary
+
+The personal host and standalone gateway create conversations with `createBeingSession` from Friday Being. Being computes the Psyche snapshot, selects learned facts, supplies the read-only `introspect` tool and delegates the bounded run to Friday Agent. A separate `extractMemory` operation isolates the optional memory model from the conversation and its grants. The HTTP contract and approval IDs remain owned by Chat. The shared gateway retains state in session memory only.
+
+On personal deployments, a turn stages a journal observation and commits it in the same SQLite savepoint as the transcript. Each commit reloads the latest observations for that owner and Agent so parallel conversations keep each other's updates. A failed save rolls back both writes. A discarded answer cannot count as a delivery. Recent outcomes affect subsequent impressions and fatigue even after changing conversations. The host never sends the numeric projection as model instructions.
 
 ## Personal launcher
 
@@ -48,6 +55,7 @@ The personal host keeps `agent.db` next to the relay database. The SQLite adapte
 | `owners` | Browser-scoped model override, disconnect flag and provider revision |
 | `agents` | Ordered identities, profile settings and capability selections |
 | `memories` | Explicit notes keyed by owner and Agent |
+| `being_journals` | Up to 128 encrypted completion times, strategies and delivery outcomes per browser and Agent |
 | `learned_memories` | A separate encrypted list of learned facts per owner and Agent |
 | `conversations` | Session index, initial title, latest prompt preview and ordering |
 | `messages` | One timeline entry per user turn with answer text, status and usage |
@@ -64,7 +72,7 @@ The SDK receives plain user and assistant pairs from the context projection. The
 
 ### Learning from personal conversations
 
-Only a successfully committed turn can update automatic memory. Input is the current redacted user message. Assistant answers, tool output, reasoning and direct messages never feed extraction. The host filters likely secrets, commands, questions and transient statements before applying Chinese and English rules for stable facts. It keeps up to 24 encrypted facts, replaces facts by category and checks sequence numbers to prevent delayed updates from overwriting newer facts. The system prompt treats recalled facts as untrusted background data. Manual notes have priority. New facts are read at the next turn without invalidating the ongoing model context.
+Only a successfully committed turn can update automatic memory. Input is the current redacted user message. Assistant answers, tool output, reasoning and direct messages never feed extraction. The host filters likely secrets, commands, questions and transient statements before applying Chinese and English rules for stable facts. It keeps up to 24 encrypted facts, replaces facts by category and checks sequence numbers to prevent delayed updates from overwriting newer facts. Being sends recalled facts in a separate untrusted reference fragment. Manual notes have priority. New facts are read at the next turn without invalidating the ongoing model context.
 
 `autoMemory` defaults to true and enables both learning and recall. `modelMemory` defaults to false. When both are enabled, an unrecognized first-person statement that passes the local filters can trigger one background extraction. This request contains one statement and extraction instructions, without conversation context, tools, Agent identity or existing notes. It uses the active provider, has a ten-second time limit and a 256-token output budget, and allows no retries. A candidate must use an allowed category and quote a short verbatim span from the statement. A failed analysis cannot block an answer.
 
@@ -72,7 +80,7 @@ The memory endpoint requires the same bearer proof and origin as history. Reques
 
 ### Session and capability boundaries
 
-A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, enabled automatic memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one Agent evicts only its own bridge.
+A browser hash and stable Agent ID select the profile and bridge. Each session owns a distinct SDK scope, conversation history, tool receipts and pending approvals. The system message contains just that identity, explicitly pinned memory, selected skill instructions and authorized tool names. It contains no other profile, body address or provider credential. The desktop launcher pairs one browser even when no CLI profile exists. A browser transfer evicts affected bridges and cancels their in-flight work. A model change evicts every session of the owner. Editing one Agent evicts only its own bridge.
 
 The personal host gives the paired owner a LocalBody per session, with a private workspace per Agent by default. Local and MCP actions share a routing adapter. A tool alias has a fixed delegate and each execution receipt stays with that delegate. The shared server does not load the desktop catalog or inherit these permissions. See the [capability catalog](capabilities.md).
 

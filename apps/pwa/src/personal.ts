@@ -134,6 +134,6 @@ export function localConnection(
       token: token(),
       personal: true,
     },
-    info: { name: profile.name, model: settings.model.model, tools },
+    info: { name: profile.name, model: settings.model.model, tools: [...tools, 'introspect'] },
   }
 }

@@ -398,3 +398,25 @@ test('timeouts after tool dispatch keep the side effect warning even before the 
   empty.finish({ type: 'error', code: 'TIMEOUT' })
   expect(a.read(session)!.turns.map((t) => t.error)).toEqual(['INTERRUPTED_TOOL', 'TIMEOUT'])
 })
+
+test('Being observations commit with delivery, merge concurrent sessions and roll back stale effects', () => {
+  const f = fixture(),
+    log = f.store()
+  const a = log.begin(session, 'first'),
+    b = log.begin(randomUUID(), 'second')
+  const delivered = { finished: 1, strategy: 'direct', outcome: 'delivered' } as const
+  a.being.append(delivered)
+  b.being.append({ ...delivered, finished: 2 })
+  expect(a.being.read()).toEqual([])
+  b.finish(done, 'ok')
+  a.finish({ type: 'error', code: 'DISCONNECTED' })
+  expect(a.being.read()).toEqual([
+    { ...delivered, finished: 2 },
+    { ...delivered, outcome: 'stopped' },
+  ])
+  const stale = log.begin(session, 'old')
+  stale.being.append(delivered)
+  log.begin(session, 'new')
+  expect(() => stale.finish(done, 'late')).toThrow('STALE_TURN')
+  expect(stale.being.read()).toHaveLength(2)
+})

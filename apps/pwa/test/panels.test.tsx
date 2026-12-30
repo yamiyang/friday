@@ -361,3 +361,15 @@ it.each(['INTERRUPTED_TOOL', 'STREAM_IDLE_TOOL', 'STREAM_IDLE', 'TIMEOUT', 'STOP
     expect(screen.queryByText('重试')).toBeNull()
   },
 )
+
+it('labels self-observation in chat and keeps any approval request explicit', () => {
+  const { update } = turnView()
+  const look = { ...tool, name: 'introspect', args: {} }
+  update({ parts: [{ ...look, status: 'done', result: 'Content. Well rested.' }] })
+  expect(screen.getByText('内省')).toBeTruthy()
+  expect(screen.getByText('Content. Well rested.')).toBeTruthy()
+  expect(screen.queryByText('调用参数')).toBeNull()
+  update({ parts: [look] })
+  expect(screen.getByText('需要授权')).toBeTruthy()
+  expect(screen.getByText('调用参数')).toBeTruthy()
+})

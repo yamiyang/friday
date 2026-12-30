@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createFridaySession, type Body, type BodyRequest } from '@friday/agent'
+import { createBeingSession, type Body, type BodyRequest } from 'friday-being'
 import { afterEach, expect, test, vi } from 'vitest'
 import { execution } from '../src/execution'
 
@@ -80,7 +80,7 @@ test('the SDK can review and execute file, terminal and MCP tools in one session
     .mockResolvedValueOnce(done())
   const mcp = mcpMock()
   const review = vi.fn(async (_action: BodyRequest['action']) => true)
-  const session = createFridaySession({
+  const session = createBeingSession({
     baseURL: 'https://model.invalid/v1',
     model: 'mock',
     apiKey: 'fake',

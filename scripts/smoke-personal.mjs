@@ -67,21 +67,33 @@ const provider = createServer(async (req, res) => {
     return
   }
   const command = last.role === 'user' && commands.get(last.content)
-  const delta = command
+  const feeling = last.content === '你现在感觉如何？'
+  const delta = feeling
     ? {
         tool_calls: [
           {
             index: 0,
-            id: 'terminal-' + calls.length,
+            id: 'self',
             type: 'function',
-            function: { name: 'sandbox_exec', arguments: JSON.stringify({ command }) },
+            function: { name: 'introspect', arguments: '{}' },
           },
         ],
       }
-    : { content: 'Local answer ' + calls.length }
+    : command
+      ? {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'terminal-' + calls.length,
+              type: 'function',
+              function: { name: 'sandbox_exec', arguments: JSON.stringify({ command }) },
+            },
+          ],
+        }
+      : { content: 'Local answer ' + calls.length }
   const token = { choices: [{ delta, finish_reason: null }] }
   const message = {
-    choices: [{ delta: { content: '' }, finish_reason: command ? 'tool_calls' : 'stop' }],
+    choices: [{ delta: { content: '' }, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' }],
     usage: { prompt_tokens: 8, completion_tokens: 3 },
   }
   // Compatible providers can send role-only or empty content before the first token.
@@ -207,11 +219,16 @@ async function send(page, prompt, { asExtra = false, linked = false, profile, pr
     assert.deepEqual(body.tools.map((t) => t.function.name).sort(), [
       'fs_read',
       'fs_write',
+      'introspect',
       'sandbox_exec',
     ])
-  else assert.equal(body.tools, undefined)
+  else
+    assert.deepEqual(
+      body.tools.map((t) => t.function.name),
+      ['introspect'],
+    )
   assert.deepEqual(
-    body.messages.filter((m) => m.role === 'user'),
+    body.messages.filter((m) => m.role === 'user' && !m.content.startsWith('Reference data only.')),
     [...prior, prompt].map((content) => ({ role: 'user', content })),
   )
   const system = body.messages.find((m) => m.role === 'system').content
@@ -650,7 +667,7 @@ async function verifyRestart(origin) {
   assert.equal(calls.length, 13)
   await fresh.click()
   await send(page, '称呼我试试看', { asExtra: true })
-  assert.match(calls.at(-1).body.messages[0].content, /小南/)
+  assert.match(calls.at(-1).body.messages.at(-2).content, /小南/)
   await stateAfter(page, 'state', () => page.reload())
   await row(page, restart.id).click()
   await page.getByText('Local answer 14', { exact: true }).waitFor()
@@ -668,8 +685,8 @@ async function verifyRestart(origin) {
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await fresh.click()
   await send(page, '再试一次', { asExtra: true })
-  assert.doesNotMatch(calls.at(-1).body.messages[0].content, /小南/)
-  assert.match(calls.at(-1).body.messages[0].content, /中文/)
+  assert.doesNotMatch(calls.at(-1).body.messages.at(-2).content, /小南/)
+  assert.match(calls.at(-1).body.messages.at(-2).content, /中文/)
   const composer = page.getByTestId('composer')
   await composer.fill('test idle')
   await composer.press('Enter')
@@ -681,6 +698,27 @@ async function verifyRestart(origin) {
   await page.getByText('回复中断，未收到完整回答。', { exact: false }).waitFor()
   assert.equal(await page.getByText(/操作可能已执行/).count(), 0)
   assert.equal(calls.length, 16)
+  const decisions = approvals.length
+  await fresh.click()
+  await composer.fill('你现在感觉如何？')
+  await composer.press('Enter')
+  await page.getByText('内省', { exact: true }).waitFor()
+  await page.getByText('Local answer 18', { exact: true }).waitFor()
+  const inspected = calls.at(-1).body.messages
+  assert.doesNotMatch(inspected[0].content, /psyche|pleasure|valence|fatigue|signals/i)
+  const impression = inspected.at(-1)
+  assert.equal(impression.role, 'tool')
+  assert.equal(impression.tool_call_id, 'self')
+  assert.match(
+    impression.content,
+    /^(Calm and steady|Content|A little down|Uneasy|Relieved)\. (Well rested|Tired)\.$/,
+  )
+  assert.equal(approvals.length, decisions)
+  await stateAfter(page, 'state', () => page.reload())
+  await row(page, restart.id).click()
+  await page.getByText('内省', { exact: true }).waitFor()
+  await page.getByText(impression.content, { exact: true }).waitFor()
+  assert.equal(calls.length, 18)
   assert.deepEqual(failures, [])
 }
 
@@ -731,7 +769,7 @@ try {
   })
   await launch(executable, env, verifyRestart, restart.port)
   console.log(
-    'PASS  Auto memory, forgetting, missing SSE terminator, manual stop, SQLite across process restarts, restored model context and tool results, history switching and deletion, offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
+    'PASS  Being introspection and replay, auto memory, forgetting, missing SSE terminator, manual stop, SQLite across process restarts, restored model context and tool results, history switching and deletion, offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
   )
 } finally {
   await browser?.close()

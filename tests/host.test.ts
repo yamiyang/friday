@@ -120,7 +120,11 @@ test('same-origin Agent bridge authenticates owner requests independently', asyn
       })
     ).status,
   ).toBe(403)
-  expect(await probe({ url, token })).toEqual({ name: 'Friday', model: 'test-model', tools: [] })
+  expect(await probe({ url, token })).toEqual({
+    name: 'Friday',
+    model: 'test-model',
+    tools: ['introspect'],
+  })
   expect((await fetch(base + '/v1/info')).status).toBe(404)
 })
 

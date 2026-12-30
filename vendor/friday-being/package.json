@@ -1,0 +1,8 @@
+{
+  "name":"friday-being",
+  "version":"0.6.0",
+  "private":true,
+  "type":"module",
+  "exports":"./src/index.ts",
+  "dependencies":{"fridai-sdk":"file:../fridai-sdk-3.1.0.tgz"}
+}

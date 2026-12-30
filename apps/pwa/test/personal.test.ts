@@ -67,7 +67,7 @@ it('uses one stable browser capability and never stores or returns the model key
   expect('Bearer ' + conn!.config.token).toBe(headers.Authorization)
   const persona = localConnection(state, friend)!
   expect(persona.config.url).toBe(location.origin + '/local/' + friend.id)
-  expect(persona.info).toEqual({ name: friend.name, model: 'small', tools: [] })
+  expect(persona.info).toEqual({ name: friend.name, model: 'small', tools: ['introspect'] })
   expect(localConnection({ model: null, agents: [first] }, first)).toBeUndefined()
   request.mockResolvedValueOnce(Response.json(persona.info))
   await probe(persona.config)
@@ -185,7 +185,11 @@ it('round-trips the default profile independently and exposes only public connec
     }),
   )
   const local = localConnection(saved, saved.agents[0]!)!
-  expect(local.info).toEqual({ name: 'Nimbus', model: model.model, tools: ['mcp.library'] })
+  expect(local.info).toEqual({
+    name: 'Nimbus',
+    model: model.model,
+    tools: ['mcp.library', 'introspect'],
+  })
   expect(local.config.url).toBe(location.origin + '/local/default')
   expect(JSON.stringify(local)).not.toContain(primary.memory)
   expect(localConnection(saved, friend)!.info.name).toBe(friend.name)
@@ -223,21 +227,29 @@ it('projects a local tool list for each profile using only present capabilities'
     'fs.write',
     'sandbox.exec',
     'mcp.library',
+    'introspect',
   ])
-  expect(localConnection(data, friend)?.info.tools).toEqual(['fs.read', 'fs.write', 'sandbox.exec'])
+  expect(localConnection(data, friend)?.info.tools).toEqual([
+    'fs.read',
+    'fs.write',
+    'sandbox.exec',
+    'introspect',
+  ])
   expect(
     localConnection(
       { ...data, local: { exec: false, trust: true } },
       { ...friend, mcp: ['removed'] },
     )?.info.tools,
-  ).toEqual(['fs.read', 'fs.write'])
+  ).toEqual(['fs.read', 'fs.write', 'introspect'])
   expect(localConnection({ ...data, catalog: undefined }, primary)?.info.tools).toEqual([
     'fs.read',
     'fs.write',
     'sandbox.exec',
+    'introspect',
   ])
   expect(localConnection({ ...data, local: undefined }, primary)?.info.tools).toEqual([
     'mcp.library',
+    'introspect',
   ])
 })
 

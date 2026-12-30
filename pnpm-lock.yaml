@@ -42,12 +42,12 @@ importers:
 
   apps/bridge:
     dependencies:
-      '@friday/agent':
-        specifier: workspace:*
-        version: link:../../vendor/friday/packages/agent
       '@friday/body':
         specifier: workspace:*
         version: link:../../vendor/friday/packages/body
+      friday-being:
+        specifier: workspace:*
+        version: link:../../vendor/friday-being
 
   apps/pwa:
     dependencies:
@@ -201,6 +201,12 @@ importers:
       '@friday/core':
         specifier: workspace:*
         version: link:../core
+
+  vendor/friday-being:
+    dependencies:
+      fridai-sdk:
+        specifier: file:../fridai-sdk-3.1.0.tgz
+        version: file:vendor/fridai-sdk-3.1.0.tgz
 
   vendor/friday/packages/agent:
     dependencies:
@@ -1896,6 +1902,11 @@ packages:
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
+
+  fridai-sdk@file:vendor/fridai-sdk-3.1.0.tgz:
+    resolution: {integrity: sha512-mfcfCPSqp+lX2V1IGFpjoLszYvYbJSriOxqHPmM4WaNpJfG6DJPy6aAyBkQW7Chld9Wjtnz4AjYnYHma7XE2jg==, tarball: file:vendor/fridai-sdk-3.1.0.tgz}
+    version: 3.1.0
+    engines: {node: '>=22.18'}
 
   fs-extra@9.1.0:
     resolution: {integrity: sha512-hcg3ZmepS30/7BSFqRvoo3DOMQu7IjqxO5nCDt+zM9XWjb33Wg7ziNT+Qvqbuc3+gWpzO02JubVyk2G4Zvo1OQ==}
@@ -4931,6 +4942,8 @@ snapshots:
     dependencies:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
+
+  fridai-sdk@file:vendor/fridai-sdk-3.1.0.tgz: {}
 
   fs-extra@9.1.0:
     dependencies:

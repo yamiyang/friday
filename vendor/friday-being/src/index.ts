@@ -1,0 +1,345 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { createFriday, type ModelProvider, type Plugin, type State } from 'fridai-sdk'
+import {
+  initialize,
+  digest,
+  text,
+  type OwnerScope,
+  type Identity,
+  type Observation,
+  type Note,
+} from './store.js'
+import { ledger, type Allowance, type Activity } from './ledger.js'
+import { critic, type Candidate, type CriticOptions } from './critic.js'
+export type { CriticOptions, TickOptions }
+import { dreaming } from './dream.js'
+import { lifecycle, type TickOptions } from './lifecycle.js'
+import { psychology, selfObservation, tired } from './psyche.js'
+export type { Psyche, Rating, Strategy, Controls } from './psyche.js'
+import { memory, type View } from './memory.js'
+export type { Identity, Observation, Note, OwnerScope, Allowance, View }
+
+export interface Options {
+  scope: OwnerScope
+  identity?: Identity
+  now: () => number
+  allowance?: Allowance
+  teamNotes?: readonly Note[]
+  maxOutput?: number
+  learnFromOwner?: boolean
+  timeZone?: string
+  critic?: CriticOptions
+}
+export interface Turn extends View {
+  domain?: string
+  user: string
+  event: string
+}
+
+export type Outcome =
+  | { status: 'deferred'; reason: 'budget' }
+  | { status: 'unsettled'; event: string }
+  | { status: 'cancelled' | 'invalidated'; usage: number }
+  | { status: State['status']; output: string; usage: number }
+
+const active = new Set<{ database: DatabaseSync | string; key: string }>()
+const steps = 3
+
+export function openBeing(
+  db: DatabaseSync,
+  {
+    scope,
+    identity,
+    now,
+    allowance,
+    teamNotes,
+    learnFromOwner,
+    critic: criticOptions,
+    timeZone,
+    maxOutput: reserve = 64,
+  }: Options,
+) {
+  if (!Number.isSafeInteger(reserve * steps) || !Number.isSafeInteger(reserve) || reserve < 1)
+    throw Error('INVALID_BUDGET')
+  const store = initialize(db, scope, identity)
+  const lock = { database: db.location() ?? db, key: store.key }
+  const dream = dreaming(db, store.key)
+  const graph = memory(store, teamNotes, dream.edges)
+  const recent: { view: string; pairs: { user: string; assistant: string }[] } = {
+    view: '',
+    pairs: [],
+  }
+  const account = ledger(db, store.key, allowance)
+  const evaluator = critic(db, store.key, now, criticOptions)
+  let candidate: Candidate | undefined
+  const life = lifecycle(db, store.key, now, timeZone)
+  const mind = psychology(db, store.key, now, steps * reserve, life.inspect)
+  function consolidate() {
+    mind.sleep()
+    dream.consolidate()
+  }
+  async function act(
+    { session, audience, user, event, domain = 'general' }: Turn,
+    provider: ModelProvider,
+    activity: Activity,
+    signal?: AbortSignal,
+  ): Promise<Outcome> {
+    if (signal?.aborted) return { status: 'cancelled', usage: 0 } as const
+    if (audience !== 'owner' && audience !== 'team') throw Error('INVALID_VIEW')
+    text(user, 4096)
+    text(session)
+    const view = { session, audience }
+    const profile = store.profile()
+    if (audience === 'team' && !profile.team) throw Error('TEAM_DENIED')
+    const windowKey = () =>
+      digest(session, audience, profile.policy, audience === 'owner' ? profile.revision : 0)
+    const previous = activity === 'interactive' && recent.view === windowKey() ? recent.pairs : []
+    let outstanding = false
+    let usage = 0
+    function stale() {
+      const current = store.profile()
+      return (
+        profile.policy !== current.policy ||
+        (audience === 'owner' && profile.revision !== current.revision)
+      )
+    }
+    const individual = digest(store.key)
+    const learn = learnFromOwner === true && audience === 'owner' && activity === 'interactive'
+    const started = now()
+    const internal =
+      audience === 'owner' && activity === 'interactive' ? mind.psyche(domain) : undefined
+    const focused = internal !== undefined && tired(internal)
+    const grants = ['memory.read']
+    if (learn) grants.push('memory.remember')
+    if (internal) grants.push('introspect')
+    let observed = 0
+    const plugin: Plugin = {
+      name: 'being.memory',
+      version: '2',
+      setup() {
+        return {
+          contextProviders: [
+            {
+              name: 'memory',
+              version: '2',
+              provide: () => [
+                {
+                  id: 'directory',
+                  content: JSON.stringify(graph.directory(view, user, internal?.strategy, focused)),
+                  required: true,
+                },
+              ],
+            },
+          ],
+          toolProviders: [
+            {
+              name: 'memory',
+              version: '2',
+              tools: [
+                {
+                  name: 'memory.read',
+                  description:
+                    'Look up evidence by ref in the current directory. Tentative associations are hypotheses only.',
+                  fields: ['ref'],
+                  write: false,
+                  approval: false,
+                  execute({ ref }) {
+                    const note = graph.recall(
+                      view,
+                      user,
+                      ref!,
+                      internal?.strategy,
+                      (revision) => {
+                        observed = revision
+                      },
+                      focused,
+                    )
+                    return JSON.stringify(note)
+                  },
+                },
+                {
+                  name: 'memory.remember',
+                  description:
+                    'Save one durable preference or fact from this conversation as an unverified private claim.',
+                  fields: ['label', 'detail'],
+                  write: true,
+                  approval: true,
+                  execute({ label, detail }, { operationId }) {
+                    const at = now()
+                    if (stale()) throw Error('STALE_VIEW')
+                    profile.revision = store.record(
+                      {
+                        event: operationId,
+                        id: operationId,
+                        source: operationId,
+                        label: label!,
+                        detail: detail!,
+                        expected: 0,
+                        status: 'claim',
+                      },
+                      at,
+                    )
+                    return 'Saved as a private claim.'
+                  },
+                },
+                ...(internal
+                  ? [
+                      selfObservation(() => {
+                        if (stale()) throw Error('STALE_VIEW')
+                        return internal
+                      }),
+                    ]
+                  : []),
+              ],
+            },
+          ],
+        }
+      },
+    }
+    const run = createFriday({
+      onModelStart() {
+        if (stale()) throw Error('STALE_VIEW')
+        outstanding = true
+      },
+      onEvent(e) {
+        if (
+          e.type === 'completed' &&
+          Number.isSafeInteger(e.usage) &&
+          e.usage >= 0 &&
+          e.usage <= reserve
+        ) {
+          outstanding = false
+          usage += e.usage
+        }
+      },
+      provider,
+      previous,
+      plugins: [plugin],
+      grants,
+      scope: { tenant: 'local', workspace: individual, principal: individual, session, run: event },
+      prompt: {
+        identity: {
+          name: profile.name,
+          gender: audience === 'owner' ? profile.gender : '',
+          persona: audience === 'owner' ? profile.persona : '',
+        },
+      },
+      limits: { steps, reserve, tokens: steps * reserve, context: 24576 },
+    })
+    if (
+      !account.reserve(event, activity, steps * reserve, () => {
+        if (internal) {
+          life.contact(event, started)
+          mind.begin(event, domain, internal)
+        }
+      })
+    )
+      return { status: 'deferred', reason: 'budget' } as const
+    // Only consecutive deliveries in the same authorized view can be related.
+    const prior = previous.length ? candidate : undefined
+    candidate = undefined
+    active.add(lock)
+    const stop = () => run.cancel()
+    signal?.addEventListener('abort', stop, { once: true })
+    try {
+      let state = await run.run(user)
+      while (state.approval) {
+        const action = state.approval
+        let allow = learn && action.name === 'memory.remember' && !stale()
+        try {
+          text(action.args.label!)
+          text(action.args.detail!, 4096)
+        } catch {
+          allow = false
+        }
+        const review = allow ? run.approve : run.deny
+        state = await review('tool-' + state.step, action)
+      }
+      const finished = now()
+      const outdated = stale()
+      if (outstanding) {
+        if (internal) mind.finish(event, 'interrupted', observed, finished)
+        return { status: 'unsettled', event } as const
+      }
+      account.settle(event, usage, () => {
+        if (internal)
+          mind.finish(
+            event,
+            !outdated && state.status === 'completed' ? 'delivered' : 'stopped',
+            observed,
+            finished,
+          )
+      })
+      if (outdated) return { status: 'invalidated', usage } as const
+      if (activity === 'interactive' && state.status === 'completed') {
+        candidate = internal
+          ? { event, domain, request: user, answer: state.output, strategy: internal.strategy }
+          : undefined
+        if (candidate) evaluator.consider(candidate, prior, provider, () => !stale())
+        recent.view = windowKey()
+        recent.pairs = [...previous, { user, assistant: state.output }].slice(-4)
+      }
+      return { status: state.status, output: state.output, usage }
+    } finally {
+      active.delete(lock)
+      signal?.removeEventListener('abort', stop)
+    }
+  }
+  function requireIdle() {
+    for (const item of active)
+      if (item.database === lock.database && item.key === lock.key) throw Error('RUN_ACTIVE')
+  }
+  return {
+    life: life.life,
+    start: (options: TickOptions, notify: (notice: 'check-in') => void) =>
+      life.run(consolidate, options, notify),
+    stop: life.stop,
+    tick: (options?: TickOptions) => life.tick(consolidate, options),
+    criticStatus: () => evaluator.status(),
+    drain: evaluator.drain,
+    psyche: mind.psyche,
+    decision: mind.decision,
+    feedback: mind.feedback,
+    sleep() {
+      requireIdle()
+      life.sleep(consolidate)
+    },
+    profile: store.profile,
+    grantTeam: store.grant,
+    record: (input: Observation) => store.record(input, now()),
+    forget: store.forget,
+    ...graph,
+    balance: account.balance,
+    fund: account.fund,
+    holds: account.holds,
+    hold(event: string) {
+      requireIdle()
+      account.hold(event)
+    },
+    reconcile(event: string, used: number) {
+      requireIdle()
+      account.settle(event, used)
+    },
+    send: (turn: Turn, provider: ModelProvider, signal?: AbortSignal) =>
+      act(turn, provider, 'interactive', signal),
+    maintain: (event: string, provider: ModelProvider) =>
+      act(
+        {
+          event,
+          session: 'maintenance',
+          audience: 'owner',
+          user: 'Review the memory directory for unresolved evidence. Suggest follow-up only.',
+        },
+        provider,
+        'maintenance',
+      ),
+  }
+}
+
+export {
+  createBeingSession,
+  extractMemory,
+  type HostedObservation,
+  type BeingJournal,
+} from './hosted.js'
+export type { FridayOptions, Body, BodyRequest, BodyStatus } from 'fridai-sdk'

@@ -6,7 +6,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@friday/agent": "workspace:*",
+    "friday-being": "workspace:*",
     "@friday/body": "workspace:*"
   }
 }

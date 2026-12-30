@@ -1,6 +1,6 @@
 # Friday Chat personal edition
 
-The personal package includes the web client, local message relay and Friday Agent SDK. A single process starts them together. No separate Agent CLI, Docker, npm login, Chat token or environment file is required. The runtime requires Node.js 22.18 or later. The interface uses Chinese labels.
+The personal package includes the web client, local message relay, Friday Being and the Friday Agent SDK. A single process starts them together. No separate Agent CLI, Docker, npm login, Chat token or environment file is required. The runtime requires Node.js 22.18 or later. The interface uses Chinese labels.
 
 ## Start
 
@@ -16,6 +16,16 @@ friday-chat
 ```
 
 The alias `fridai-chat` runs the same package. The tarball bundles all application dependencies. The npm version stores its data under ~/.friday-chat by default. Set FRIDAY_CHAT_HOME to choose another directory. The launcher accepts `--no-open` and `--port 8081`. Stop the service with Ctrl+C.
+
+## Friday Being
+
+Each local Agent runs through the bundled Friday Being library. No separate `friday-being` process or second set of credentials is required. The existing Agent editor, capabilities and workspace approvals remain available.
+
+Ask how the Agent is feeling. If the model chooses `introspect`, the conversation shows a read-only **内省** card. It displays a short impression. The tool runs locally, and the follow-up model call counts toward the normal turn budget. The model must support tool calls.
+
+The personal edition keeps a separate encrypted journal of recent outcomes for each browser and Agent. A new conversation starts with fresh dialogue context and retains the Agent’s state. Renaming the Agent preserves this journal. Deleting it removes the journal. Previous Chat messages remain readable. The upgrade starts learning from new outcomes without replaying prior chats.
+
+Chat keeps its own identity, history, memory and permissions. A matching terminal name grants no access to a private CLI database. The hosted mode starts no scheduled worker, outbound check-ins or extra Critic calls. Optional automatic memory extraction has its own setting.
 
 ## Reuse Friday Agent
 

@@ -8,7 +8,7 @@ Use the Node and pnpm versions pinned at the repository root. Write a failing re
 - Keep the original styles.css as the source of chat geometry and theme variables. Limit agent.css to new dialog and timeline elements. Preserve the existing layout, Markdown safety, keyboard, IME and encrypted draft tests.
 - Treat the client, gateway and model as separate trust boundaries. Validate network input at each boundary. Bind decisions to a live session and action. Never render model or contact data as raw HTML.
 
-The monorepo contains the PWA, relay, gateway and their shared chat libraries. The SDK snapshot under vendor is an upstream dependency. Its own unit suite runs in Friday Agent. Chat coverage includes the application and local libraries, including the Agent adapter. The smoke test exercises the actual SDK with a local model fixture.
+The monorepo contains the PWA, relay, gateway and their shared chat libraries. The pinned dependencies under vendor have separate upstream unit suites in Friday Being and Friday Agent. Refresh the [Being snapshot](../vendor/friday-being/README.md) from a passing upstream checkout. Chat coverage includes the application and local libraries, including the Agent adapter. The smoke test exercises the actual SDK with a local model fixture.
 
 ## Personal packaging
 

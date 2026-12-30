@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createFridaySession, type FridayOptions } from '@friday/agent'
+import { createBeingSession, type FridayOptions } from 'friday-being'
 
 import { needsReview } from '@friday/body'
 import type { Catalog } from './capabilities'
@@ -16,7 +16,7 @@ interface BridgeOptions {
   brain?: {
     identity: { name: string; gender: string; persona: string }
     memory?: string
-    recall?: () => string
+    recall?: () => string[]
     skills: Catalog['skills']
     mcp: Catalog['mcp']
   }
@@ -58,7 +58,7 @@ export function bridgeSettings(env: Env) {
     grants: tools,
   }
   // Have the SDK validate endpoint, credentials and the optional workspace before listening.
-  createFridaySession(provider)
+  createBeingSession(provider)
   if ([token, provider.apiKey].includes(provider.model)) throw Error('Invalid FRIDAY_MODEL')
   return { provider, tools, origin, available, expected: Buffer.from('Bearer ' + token) }
 }
@@ -98,7 +98,7 @@ function conversation(
 ) {
   let stream: ServerResponse | undefined
   let recording: ReturnType<typeof beginRecording> | undefined
-  let friday: ReturnType<typeof createFridaySession> | undefined
+  let friday: ReturnType<typeof createBeingSession> | undefined
   let controller: AbortController
   let bytes: number
   let upstreamBytes: number
@@ -228,19 +228,19 @@ function conversation(
     let final: Record<string, unknown> | undefined
     let answer: string | undefined
     try {
-      const learned = brain?.recall?.()
-      const prompt = learned
-        ? { ...config.prompt, memory: [config.prompt!.memory, learned].filter(Boolean).join('\n') }
-        : config.prompt
-      friday ??= createFridaySession({ ...config, prompt, previous: recording?.previous })
-      const state = await friday.send(message, async ({ name, args }) => {
-        if (local && !name.startsWith('mcp.') && (local.trust || !needsReview({ name, args })))
-          return true
-        return new Promise<boolean>((resolve) => {
-          pending = { id: actionId, resolve }
-          emit({ type: 'approval', id: actionId, name, args })
-        })
-      })
+      friday ??= createBeingSession({ ...config, previous: recording?.previous }, recording?.being)
+      const state = await friday.send(
+        message,
+        async ({ name, args }) => {
+          if (local && !name.startsWith('mcp.') && (local.trust || !needsReview({ name, args })))
+            return true
+          return new Promise<boolean>((resolve) => {
+            pending = { id: actionId, resolve }
+            emit({ type: 'approval', id: actionId, name, args })
+          })
+        },
+        brain?.recall?.(),
+      )
       if (state.status === 'completed') {
         answer = recording ? recording.visible(state.output) : state.output
         if (recording && !answer.trim()) failure = 'PROVIDER_RESPONSE'
@@ -378,7 +378,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
       return reply(res, 200, {
         name: brain?.identity.name ?? persona?.name ?? 'Friday',
         model: provider.model,
-        tools,
+        tools: [...tools, 'introspect'],
       })
     if (req.method !== 'POST' || (req.url !== '/v1/run' && req.url !== '/v1/approve'))
       return fail(404, 'NOT_FOUND')

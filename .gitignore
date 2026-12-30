@@ -22,3 +22,5 @@ secrets/
 *.tgz
 playwright-report/
 test-results/
+
+!vendor/fridai-sdk-3.1.0.tgz

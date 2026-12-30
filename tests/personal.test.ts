@@ -264,7 +264,7 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   expect(await (await restarted.info(friend.id)).json()).toEqual({
     name: friend.name,
     model: model.model,
-    tools: [],
+    tools: ['introspect'],
   })
   expect(await (await restarted.post(home + 'reset')).json()).toEqual({
     model: null,
@@ -399,7 +399,9 @@ test('agent sessions are isolated by token and character even when a session ID 
   expect((await info(friend.id, other)).status).toBe(404)
   expect((await info('bad-id')).status).toBe(404)
   const first = await send(friend.id, 'from Ivy')
-  expect(first.tools).toBeUndefined()
+  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   expect(first.messages[0].content).toContain(friend.persona)
   expect(first.messages[0].content).toContain(friend.gender)
   expect(first.messages[0].content).toContain(friend.name)
@@ -493,7 +495,11 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   const agent = mockAgent()
   const f = await fixture(undefined, 64, agent)
   expect(await (await f.post(home + 'state')).json()).toEqual(linkedState)
-  expect(await (await f.info()).json()).toEqual({ name: 'Friday', model: agent.model, tools: [] })
+  expect(await (await f.info()).json()).toEqual({
+    name: 'Friday',
+    model: agent.model,
+    tools: ['introspect'],
+  })
   expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
   expect((await f.info('default', other)).status).toBe(409)
   expect((await f.post(home + 'inherit', {}, other)).status).toBe(404)
@@ -508,7 +514,9 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   })
   const first = await f.send(friend.id, 'first')
   expect(first.model).toBe(inherited.model)
-  expect(first.tools).toBeUndefined()
+  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   const [url, init] = f.transport.mock.calls[0]!
   expect(url).toBe(inherited.baseURL + '/chat/completions')
   expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + agent.apiKey)
@@ -752,8 +760,10 @@ test('primary and peer brains use isolated identities, memories and explicitly s
   expect(await (await next.post(home + 'state')).json()).toEqual(state)
   const a = await next.send('default', 'intro-primary')
   const b = await next.send(friend.id, 'intro-peer')
-  expect(a.tools.map((t: any) => t.function.name)).toEqual(['mcp_dictionary'])
-  expect(b.tools).toBeUndefined()
+  expect(a.tools.map((t: any) => t.function.name)).toEqual(['mcp_dictionary', 'introspect'])
+  expect(b.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   for (const [self, another, current, foreign] of [
     [a, b, primary, peer],
     [b, a, peer, primary],
@@ -783,7 +793,9 @@ test('primary and peer brains use isolated identities, memories and explicitly s
   await next.stop()
   const removed = await fixture(f.files, 64, agent)
   const after = await removed.send()
-  expect(after.tools).toBeUndefined()
+  expect(after.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'introspect',
+  ])
   expect(after.messages[0].content).not.toContain(catalog.skills[0]!.instructions)
   expect((await removed.send(friend.id)).messages[0].content).toContain(peer.memory)
 })
@@ -817,9 +829,13 @@ test('the paired desktop exposes real CLI tools only to its owner, isolated acro
   expect(await (await f.post(home + 'state')).json()).toMatchObject({ local })
   expect(await (await f.post(home + 'state', {}, other)).json()).not.toHaveProperty('local')
   expect(await (await f.info()).json()).toMatchObject({
-    tools: ['fs.read', 'fs.write', 'sandbox.exec'],
+    tools: ['fs.read', 'fs.write', 'sandbox.exec', 'introspect'],
   })
-  expect((await f.send('default', 'guest', other)).tools).toBeUndefined()
+  expect(
+    (await f.send('default', 'guest', other)).tools.map(
+      (tool: { function: { name: string } }) => tool.function.name,
+    ),
+  ).toEqual(['introspect'])
   for (const [id, name, args, expected] of [
     ['default', 'fs_write', { path: 'a.txt', content: 'primary-only' }, 'written'],
     [friend.id, 'fs_read', { path: 'a.txt' }, 'NOT_FOUND'],
@@ -832,8 +848,14 @@ test('the paired desktop exposes real CLI tools only to its owner, isolated acro
     expect(result.messages[0].content).toContain('sandbox_exec')
   }
   binding.owner = digest(other)
-  expect((await f.send()).tools).toBeUndefined()
-  expect((await f.send('default', 'transfer', other)).tools).toHaveLength(3)
+  expect(
+    (await f.send()).tools.map((tool: { function: { name: string } }) => tool.function.name),
+  ).toEqual(['introspect'])
+  expect(
+    (await f.send('default', 'transfer', other)).tools
+      .map((tool: { function: { name: string } }) => tool.function.name)
+      .sort(),
+  ).toEqual(['fs_read', 'fs_write', 'introspect', 'sandbox_exec'])
 })
 
 test('sensitive writes request approval until explicitly trusted, and terminal access can be switched off', async () => {
@@ -842,7 +864,9 @@ test('sensitive writes request approval until explicitly trusted, and terminal a
   const agent = mockAgent()
   const options = { local: { workspace: root, trust: false, exec: false } }
   const f = await fixture(files, 64, agent, options)
-  expect(await (await f.info()).json()).toMatchObject({ tools: ['fs.read', 'fs.write'] })
+  expect(await (await f.info()).json()).toMatchObject({
+    tools: ['fs.read', 'fs.write', 'introspect'],
+  })
   const write = () => toolResponse('fs_write', { path: 'package.json', content: '{}' })
   f.transport.mockResolvedValueOnce(write())
   const res = await f.run()
@@ -1228,8 +1252,9 @@ test('personal automemory learns only from completed user statements and recalls
   expect(JSON.stringify(list)).not.toContain('小高')
   expect(f.transport).toHaveBeenCalledTimes(1)
   const body = await f.send('default', '以后请叫我小树。')
-  expect(body.messages).toHaveLength(4)
-  expect(body.messages[0].content).toContain('李四')
+  expect(body.messages).toHaveLength(5)
+  expect(body.messages[0].content).not.toContain('李四')
+  expect(body.messages.at(-2).content).toContain('李四')
   expect(body.messages[0].content).toContain(profile.memory)
   expect(JSON.stringify(await facts())).not.toContain('李四')
   expect((await f.send(friend.id)).messages[0].content).not.toContain('冰美式')
@@ -1244,16 +1269,16 @@ test('personal automemory learns only from completed user statements and recalls
     expect(db.includes(value)).toBe(false)
   const g = await fixture(f.files)
   const restarted = await g.send()
-  expect(restarted.messages).toHaveLength(2)
-  expect(restarted.messages[0].content).toContain('小树')
-  expect(restarted.messages[0].content).not.toContain('李四')
+  expect(restarted.messages).toHaveLength(3)
+  expect(restarted.messages.at(-2).content).toContain('小树')
+  expect(restarted.messages.at(-2).content).not.toContain('李四')
   const id = list.find((item: { text: string }) => item.text.includes('冰美式')).id
   expect((await g.post(memoryPath, { ...queryMemory, op: 'forget', id }, other)).status).toBe(404)
   const removed = await (await g.post(memoryPath, { ...queryMemory, op: 'forget', id })).json()
   expect(removed.items).toHaveLength(1)
   const fresh = await g.send()
-  expect(fresh.messages[0].content).not.toContain('冰美式')
-  expect(fresh.messages[0].content).toContain('小树')
+  expect(fresh.messages.at(-2).content).not.toContain('冰美式')
+  expect(fresh.messages.at(-2).content).toContain('小树')
   expect(await (await g.post(memoryPath, { ...queryMemory, op: 'clear' })).json()).toEqual({
     items: [],
   })
@@ -1288,8 +1313,8 @@ test('personal automemory can be paused without deleting notes and access is sco
   expect(paused.messages[0].content).not.toContain('Blair')
   await f.update({ ...initial, autoMemory: true })
   const active = await f.send(friend.id, 'Do you remember?')
-  expect(active.messages[0].content).toContain('Blair')
-  expect(active.messages[0].content).not.toContain('Anna')
+  expect(active.messages.at(-2).content).toContain('Blair')
+  expect(active.messages.at(-2).content).not.toContain('Anna')
   await f.send(friend.id, '请忘记我的名字')
   expect((await f.send(friend.id)).messages[0].content).not.toContain('Blair')
   await f.send(friend.id, '我叫小溪')
@@ -1329,7 +1354,7 @@ test('model assistance is opt-in, isolated from private context, and never block
   finish(answer(JSON.stringify({ key: 'hobby', text: '练习古典吉他' })))
   const list = async () => JSON.stringify(await (await f.post(memoryPath, queryMemory)).json())
   await vi.waitFor(async () => expect(await list()).toContain('练习古典吉他'))
-  expect((await f.send()).messages[0].content).toContain('练习古典吉他')
+  expect((await f.send()).messages.at(-2).content).toContain('练习古典吉他')
   f.transport.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer('{}'))
   await f.send('default', sentence)
   await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(9))
@@ -1360,3 +1385,56 @@ test.each(['clear', 'delete', 'disconnect', 'disable', 'shutdown'])(
     expect(signal.aborted).toBe(true)
   },
 )
+
+test('Being survives chat restart and profile edits, isolates browsers and resets only the deleted Agent', async () => {
+  const files = await prepare()
+  const f = await fixture(files)
+  await f.save()
+  await f.save(model, other)
+  await f.create(friend)
+  const inspect = async (service: typeof f, id: string, token = owner) => {
+    service.transport.mockResolvedValueOnce(toolResponse('introspect', {}))
+    const result = await service.send(id, 'How are you?', token)
+    expect(result.messages[0].content).not.toMatch(/Psyche|pleasure|strategy|fatigue|reward/i)
+    expect(result.messages.at(-1).role).toBe('tool')
+    return result.messages.at(-1).content
+  }
+  expect(await inspect(f, friend.id)).toBe('Calm and steady. Well rested.')
+  expect(await inspect(f, 'default')).toBe('Calm and steady. Well rested.')
+  expect(await inspect(f, 'default', other)).toBe('Calm and steady. Well rested.')
+  const archive = await (await f.post(historyPath, { ...read, agent: friend.id })).json()
+  expect(archive.turns[0].parts[0]).toMatchObject({
+    type: 'tool',
+    name: 'introspect',
+    args: {},
+    result: 'Calm and steady. Well rested.',
+  })
+  await f.stop()
+  const g = await fixture(files)
+  await g.update({ ...friend, name: 'New name' })
+  expect(await inspect(g, friend.id)).toBe('Content. Well rested.')
+  expect(await inspect(g, 'default')).toBe('Content. Well rested.')
+  await g.remove(friend.id)
+  await g.create(friend)
+  expect(await inspect(g, friend.id)).toBe('Calm and steady. Well rested.')
+  expect(g.transport).toHaveBeenCalledTimes(6)
+  await g.stop()
+  const bytes = await readFile(join(files.root, 'data', 'agent.db'))
+  for (const s of ['Calm and steady', 'Content. Well rested.', 'delivered', 'strategy'])
+    expect(bytes.includes(s)).toBe(false)
+})
+test('a failed exchange affects Being across sessions without carrying the failed text', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  await (await f.run('default', 'private failure')).text()
+  f.transport.mockResolvedValueOnce(toolResponse('introspect', {}))
+  const result = await f.post('/local/default/v1/run', {
+    session: randomUUID(),
+    message: 'How are you?',
+  })
+  const events = await result.text()
+  expect(events).toContain('Uneasy. Well rested.')
+  expect(events).not.toContain('approval')
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
+})
