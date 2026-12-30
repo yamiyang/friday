@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Direct, DirectState } from '../direct'
 import { listTime, previewText, shortNpub } from '../lib/format'
+import { agentSeed } from '../personal'
 import { Avatar } from './Avatar'
 
 export const CONNECTION_LABEL = {
@@ -22,11 +23,7 @@ export interface SidebarProps {
   onSelect(id: string): void
   onNew(): void
   onSettings(): void
-  agentName?: string
-  connected: boolean
-  busy: boolean
-  friends?: { id: string; name: string; busy: boolean; lastPrompt?: string }[]
-  lastPrompt?: string
+  agents: { id: string; name: string; connected: boolean; busy: boolean; lastPrompt?: string }[]
 }
 
 export function Sidebar({
@@ -37,22 +34,18 @@ export function Sidebar({
   onSelect,
   onNew,
   onSettings,
-  agentName = 'Friday Agent',
-  connected,
-  busy,
-  lastPrompt,
-  friends = [],
+  agents,
 }: SidebarProps) {
   const [query, setQuery] = useState('')
   const me = direct.identity.pubkey
   const connection = snapshot.connected ? 'online' : 'offline'
   const q = query.trim().toLowerCase()
   const items = [
-    {
+    ...agents.map(({ id, name, connected, busy, lastPrompt }) => ({
       type: 'agent',
-      id: 'agent',
-      title: agentName,
-      seed: 'friday-agent',
+      id,
+      title: name,
+      seed: agentSeed(id),
       time: '',
       isRequest: false,
       preview: busy
@@ -63,16 +56,6 @@ export function Sidebar({
             ? '已连接'
             : '未连接',
       text: lastPrompt ?? '',
-    },
-    ...friends.map((f) => ({
-      type: 'friend',
-      id: f.id,
-      title: f.name,
-      seed: f.id,
-      time: '',
-      isRequest: false,
-      preview: f.busy ? '正在处理…' : f.lastPrompt ? lastLine(f.lastPrompt, true) : '虚拟好友',
-      text: f.lastPrompt ?? '',
     })),
     ...snapshot.peers.map((peer) => {
       const message = peer.messages.at(-1)
@@ -134,6 +117,7 @@ export function Sidebar({
             type="button"
             key={c.id}
             data-testid={c.type}
+            data-agent-id={c.type === 'agent' ? c.id : undefined}
             className={c.id === selectedId ? 'conv active' : 'conv'}
             onClick={() => onSelect(c.id)}
           >
@@ -145,9 +129,7 @@ export function Sidebar({
               </span>
               <span className="conv-bottom">
                 <span className="conv-preview">{c.preview}</span>
-                {c.type !== 'peer' && (
-                  <span className="badge">{c.type === 'agent' ? 'Agent' : 'AI'}</span>
-                )}
+                {c.type === 'agent' && <span className="badge">Agent</span>}
                 {c.isRequest && <span className="badge tone-warning">陌生人</span>}
               </span>
             </span>

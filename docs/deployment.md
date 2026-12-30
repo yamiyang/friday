@@ -1,6 +1,6 @@
 # Shared deployment
 
-For a single-user installation with visual model setup and virtual friends, see the [personal edition](personal.md). This guide covers a shared Chat and relay service.
+For a single-user installation with visual model setup and Agent management, see the [personal edition](personal.md). This guide covers a shared Chat and relay service.
 
 ## Chat and relay
 

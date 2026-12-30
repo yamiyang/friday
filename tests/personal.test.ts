@@ -1,4 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  hkdfSync,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
   mkdir,
@@ -27,7 +34,8 @@ const model = {
 const publicModel = { baseURL: model.baseURL, model: model.model }
 const friend = { id: randomUUID(), name: 'Ivy', gender: 'she/her', persona: 'Answer with haiku.' }
 const second = { id: randomUUID(), name: 'Alex', gender: '', persona: '' }
-const empty = { model: null, friends: [] }
+const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
+const empty = { model: null, agents: [friday] }
 const home = '/local/v1/'
 const session = randomUUID()
 const roots: string[] = []
@@ -89,8 +97,12 @@ async function fixture(
       body: JSON.stringify(body),
     })
   const save = (body: unknown = model, token: string = owner) => post(home + 'model', body, token)
-  const friends = (values: unknown, token: string = owner) =>
-    post(home + 'friends', { friends: values }, token)
+  const create = (agent: unknown, token: string = owner) =>
+    post(home + 'agents', { op: 'create', agent }, token)
+  const update = (agent: unknown, token: string = owner) =>
+    post(home + 'agents', { op: 'update', agent }, token)
+  const remove = (id: string, token: string = owner) =>
+    post(home + 'agents', { op: 'delete', id }, token)
   const info = (id = 'default', token: string = owner) =>
     request('/local/' + id + '/v1/info', { headers: auth(token) })
   const run = (id = 'default', message = 'test', token: string = owner) =>
@@ -109,7 +121,22 @@ async function fixture(
     servers.delete(host)
     await host.close()
   }
-  return { files, base, request, auth, post, save, friends, info, run, send, transport, stop }
+  return {
+    files,
+    base,
+    request,
+    auth,
+    post,
+    save,
+    create,
+    update,
+    remove,
+    info,
+    run,
+    send,
+    transport,
+    stop,
+  }
 }
 
 test('personal service has a dedicated launch mode and marks only personal HTML', async () => {
@@ -218,9 +245,9 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   const f = await fixture()
   expect((await f.info()).status).toBe(409)
   expect((await f.run()).status).toBe(409)
-  expect(await (await f.save()).json()).toEqual({ model: publicModel, friends: [] })
-  const expected = { model: publicModel, friends: [friend] }
-  expect(await (await f.friends([friend])).json()).toEqual(expected)
+  expect(await (await f.save()).json()).toEqual({ model: publicModel, agents: [friday] })
+  const expected = { model: publicModel, agents: [friday, friend] }
+  expect(await (await f.create(friend)).json()).toEqual(expected)
   expect(f.transport).not.toHaveBeenCalled()
   const { directory } = f.files
   const names = await readdir(directory)
@@ -243,7 +270,7 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   })
   expect(await (await restarted.post(home + 'reset')).json()).toEqual({
     model: null,
-    friends: [friend],
+    agents: [friday, friend],
   })
   expect((await restarted.info()).status).toBe(409)
   expect((await restarted.save(publicModel)).status).toBe(400)
@@ -287,37 +314,89 @@ test('model validation refuses ambiguous fields, insecure endpoints and migratin
   expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + model.apiKey)
 })
 
-test('friend lists are strictly validated before atomic replacement', async () => {
-  const { friends, post } = await fixture()
-  expect((await friends([friend])).status).toBe(200)
-  for (const list of [
+test('Agent mutations validate one profile at a time and reject stale or ambiguous changes', async () => {
+  const f = await fixture()
+  expect((await f.create(friend)).status).toBe(200)
+  for (const invalid of [
     null,
+    [],
     {},
-    [null],
-    [friend, friend],
-    [{ ...friend, id: 'default' }],
-    [{ ...friend, name: ' ' }],
-    [{ ...friend, name: 'x'.repeat(41) }],
-    [{ ...friend, gender: 'x'.repeat(21) }],
-    [{ ...friend, persona: 'x'.repeat(2001) }],
-    [{ ...friend, gender: 0 }],
-    [{ ...friend, extra: true }],
-    Array.from({ length: 21 }, () => ({ ...friend, id: randomUUID() })),
-  ]) {
-    expect((await friends(list)).status).toBe(400)
-  }
-  expect(await (await post(home + 'state')).json()).toEqual({ model: null, friends: [friend] })
+    friend,
+    { ...friend, id: friend.id.toUpperCase() },
+    { ...friend, id: 'default' },
+    { ...friend, id: 'not-an-id' },
+    { ...second, name: ' ' },
+    { ...second, name: 'x'.repeat(41) },
+    { ...second, gender: 'x'.repeat(21) },
+    { ...second, persona: 'x'.repeat(2001) },
+    { ...second, gender: 0 },
+    { ...second, extra: true },
+  ])
+    expect((await f.create(invalid)).status).toBe(400)
+  for (const invalid of [
+    { op: 'delete', id: 'missing' },
+    { op: 'delete', id: second.id },
+    { op: 'delete', id: 'default', agent: second },
+    { op: 'update', agent: second },
+    { op: 'update', agent: friend, id: 'default' },
+    { op: 'replace', agent: second },
+    { agent: second },
+    { op: 'create' },
+    { agents: [friend, second] },
+  ])
+    expect((await f.post(home + 'agents', invalid)).status).toBe(400)
+  expect((await f.post(home + 'friends', { friends: [] })).status).toBe(404)
+  expect(await (await f.post(home + 'state')).json()).toEqual({
+    model: null,
+    agents: [friday, friend],
+  })
+  expect((await f.remove(friend.id)).status).toBe(200)
+  expect((await f.update(friend)).status).toBe(400)
+  expect((await f.remove(friend.id)).status).toBe(400)
+  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
+})
+
+test('concurrent edits preserve each other and capacity counts every Agent equally', async () => {
+  const f = await fixture()
   const max = Array.from({ length: 20 }, () => ({
     ...friend,
     id: randomUUID(),
     persona: '界'.repeat(2000),
   }))
-  expect(await (await friends(max)).json()).toEqual({ model: null, friends: max })
+  const concurrent = await Promise.all(max.map((agent) => f.create(agent)))
+  for (const result of concurrent) expect(result.status).toBe(200)
+  expect((await f.create(second)).status).toBe(400)
+  const renamed = { ...friday, name: 'Nova' }
+  const state = await (await f.update(renamed)).json()
+  expect(state.agents).toHaveLength(21)
+  expect(state.agents[0]).toEqual(renamed)
+  expect(state.agents.slice(1)).toEqual(expect.arrayContaining(max))
+  expect((await f.remove('default')).status).toBe(200)
+  expect((await f.create(second)).status).toBe(200)
+  expect((await f.create(friend)).status).toBe(400)
+})
+
+test('Friday is only the initial Agent and deleting the last one survives restart and model changes', async () => {
+  const f = await fixture()
+  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
+  expect(await (await f.remove('default')).json()).toEqual({ model: null, agents: [] })
+  expect((await f.update(friday)).status).toBe(400)
+  expect((await f.create(friday)).status).toBe(400)
+  expect((await f.info()).status).toBe(404)
+  expect(await (await f.save()).json()).toEqual({ model: publicModel, agents: [] })
+  await f.stop()
+  const next = await fixture(f.files)
+  expect((await next.run()).status).toBe(404)
+  expect(await (await next.post(home + 'reset')).json()).toEqual({ model: null, agents: [] })
+  expect(await (await next.create(friend)).json()).toEqual({ model: null, agents: [friend] })
+  expect((await next.info()).status).toBe(404)
+  expect((await next.info(friend.id)).status).toBe(409)
+  expect(await (await next.post(home + 'state', {}, other)).json()).toEqual(empty)
 })
 
 test('agent sessions are isolated by token and character even when a session ID is reused', async () => {
-  const { save, send, post, friends, info, transport } = await fixture()
-  await Promise.all([save(), friends([friend, second])])
+  const { save, send, post, create, update, remove, info, transport } = await fixture()
+  await Promise.all([save(), create(friend), create(second)])
   await save({ ...model, apiKey: randomUUID() }, other)
   expect((await info(friend.id, other)).status).toBe(404)
   expect((await info('bad-id')).status).toBe(404)
@@ -334,7 +413,7 @@ test('agent sessions are isolated by token and character even when a session ID 
   expect(
     (await post('/local/default/v1/approve', { session, id: randomUUID(), allow: true })).status,
   ).toBe(409)
-  await friends([{ ...friend, persona: 'Be concise.' }, second])
+  await update({ ...friend, persona: 'Be concise.' })
   const changed = await send(friend.id)
   expect(changed.messages).toHaveLength(2)
   expect(changed.messages[0].content).toContain('Be concise.')
@@ -344,7 +423,7 @@ test('agent sessions are isolated by token and character even when a session ID 
   await save({ ...model, apiKey: randomUUID() })
   expect((await send('default')).messages).toHaveLength(2)
   expect((await send('default', 'next', other)).messages[1].content).toBe('from second browser')
-  await friends([])
+  await remove(friend.id)
   expect((await info(friend.id)).status).toBe(404)
   expect(
     JSON.stringify(transport.mock.calls.map((call) => JSON.parse(String(call[1]!.body)))),
@@ -352,9 +431,9 @@ test('agent sessions are isolated by token and character even when a session ID 
 })
 
 test('the least recently used idle agent is evicted while an active stream retains its slot', async () => {
-  const { save, friends, send, info, transport, run } = await fixture(undefined, 1)
+  const { save, create, send, info, transport, run } = await fixture(undefined, 1)
   await save()
-  await friends([friend])
+  await create(friend)
   await send()
   await send(friend.id)
   expect((await send()).messages).toHaveLength(2)
@@ -411,7 +490,7 @@ test('stored profiles reject tampering and symlinks without returning filesystem
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 const inherited = { model: 'agent-fixture', baseURL: 'https://agent.invalid/v1' }
-const linkedState = { agent: 'linked', model: inherited, friends: [] }
+const linkedState = { agent: 'linked', model: inherited, agents: [friday] }
 function mockAgent() {
   return { ...inherited, apiKey: randomUUID(), owner: digest(owner) }
 }
@@ -428,7 +507,10 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
     expect((await f.save(payload)).status).toBe(400)
   expect(f.transport).not.toHaveBeenCalled()
   expect(await readdir(f.files.directory)).toEqual([])
-  expect(await (await f.friends([friend])).json()).toEqual({ ...linkedState, friends: [friend] })
+  expect(await (await f.create(friend)).json()).toEqual({
+    ...linkedState,
+    agents: [friday, friend],
+  })
   const first = await f.send(friend.id, 'first')
   expect(first.model).toBe(inherited.model)
   expect(first.tools).toBeUndefined()
@@ -438,14 +520,14 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect(String(init!.body)).not.toContain(agent.apiKey)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({
     ...linkedState,
-    friends: [friend],
+    agents: [friday, friend],
   })
   expect((await f.send(friend.id)).messages[1].content).toBe('first')
   await f.stop()
   const unlinked = await fixture(f.files)
   expect(await (await unlinked.post(home + 'state')).json()).toEqual({
     model: null,
-    friends: [friend],
+    agents: [friday, friend],
   })
   expect((await unlinked.info(friend.id)).status).toBe(409)
   expect((await unlinked.save(inherited)).status).toBe(400)
@@ -496,7 +578,7 @@ test('a preexisting custom model wins over a newly available Agent and reset per
   expect(await (await f.post(home + 'state')).json()).toEqual({
     model: publicModel,
     agent: 'available',
-    friends: [],
+    agents: [friday],
   })
   expect((await f.send()).model).toBe(model.model)
   expect(await (await f.post(home + 'reset', {}, other)).json()).toEqual(empty)
@@ -544,7 +626,7 @@ test('only an authenticated empty state POST can present a single binding ticket
   expect((await link('state', { ticket })).status).toBe(400)
   expect((await link('state', {}, 'bad')).status).toBe(401)
   expect((await link('state', {}, other, 'https://foreign.invalid')).status).toBe(403)
-  expect((await link('friends', { friends: [] })).status).toBe(200)
+  expect((await link('agents', { op: 'update', agent: friday })).status).toBe(200)
   expect((await link('inherit')).status).toBe(404)
   await new Promise<void>((resolve, reject) => {
     const req = httpRequest(
@@ -628,11 +710,10 @@ const catalog = {
 test('primary and peer brains use isolated identities, memories and explicitly selected skills across restarts', async () => {
   const agent = mockAgent()
   const f = await fixture(undefined, 64, agent, { catalog })
-  expect((await f.post(home + 'friends', { primary })).status).toBe(200)
-  const state = await (await f.friends([peer])).json()
+  expect((await f.update(primary)).status).toBe(200)
+  const state = await (await f.create(peer)).json()
   expect(state).toMatchObject({
-    primary,
-    friends: [peer],
+    agents: [primary, peer],
     catalog: {
       skills: [
         { id: 'edit', name: 'Editing' },
@@ -643,10 +724,8 @@ test('primary and peer brains use isolated identities, memories and explicitly s
   })
   expect(JSON.stringify(state)).not.toMatch(/tools.invalid|Prefer short words/)
   expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
-  expect((await f.friends([peer], other)).status).toBe(400)
-  expect(
-    (await f.post(home + 'friends', { primary: { ...primary, id: randomUUID() } })).status,
-  ).toBe(400)
+  expect((await f.create(peer, other)).status).toBe(400)
+  expect((await f.update({ ...primary, id: randomUUID() })).status).toBe(400)
   for (const patch of [
     { memory: 'x'.repeat(4001) },
     { mcp: ['phantom'] },
@@ -655,8 +734,8 @@ test('primary and peer brains use isolated identities, memories and explicitly s
     { mcp: [null] },
     { mcp: Array(13).fill('dictionary') },
   ])
-    expect((await f.friends([{ ...peer, ...patch }])).status).toBe(400)
-  expect((await f.post(home + 'friends', {})).status).toBe(400)
+    expect((await f.update({ ...peer, ...patch })).status).toBe(400)
+  expect((await f.post(home + 'agents', {})).status).toBe(400)
   const persisted = await readFile(join(f.files.directory, digest(owner) + '.bin'))
   for (const note of [primary.memory, peer.memory]) expect(persisted.includes(note)).toBe(false)
   await f.stop()
@@ -685,15 +764,12 @@ test('primary and peer brains use isolated identities, memories and explicitly s
     expect(system).not.toContain('FridAI, a coding agent')
     expect(system).not.toContain('tools.invalid')
   }
-  expect(
-    (await next.post(home + 'friends', { primary: { ...primary, memory: 'revised' } })).status,
-  ).toBe(200)
+  expect((await next.update({ ...primary, memory: 'revised' })).status).toBe(200)
   expect((await next.send()).messages).toHaveLength(2)
   expect((await next.send(friend.id)).messages[1].content).toBe('intro-peer')
   expect((await next.post(home + 'reset')).status).toBe(200)
   expect(await (await next.post(home + 'inherit')).json()).toMatchObject({
-    primary: { ...primary, memory: 'revised' },
-    friends: [peer],
+    agents: [{ ...primary, memory: 'revised' }, peer],
   })
   await next.stop()
   const removed = await fixture(f.files, 64, agent)
@@ -728,7 +804,7 @@ test('the paired desktop exposes real CLI tools only to its owner, isolated acro
   const f = await fixture(undefined, 64, undefined, { binding, local })
   await f.save()
   await f.save(model, other)
-  await f.friends([friend])
+  await f.create(friend)
   expect(await (await f.post(home + 'state')).json()).toMatchObject({ local })
   expect(await (await f.post(home + 'state', {}, other)).json()).not.toHaveProperty('local')
   expect(await (await f.info()).json()).toMatchObject({
@@ -794,7 +870,10 @@ test('large Unicode profiles fit the declared bounds and symlinked automatic wor
     memory: '界'.repeat(4000),
     persona: '好'.repeat(2000),
   }))
-  expect((await f.friends(profiles)).status).toBe(200)
+  for (const profile of profiles) expect((await f.create(profile)).status).toBe(200)
+  expect(await (await f.post(home + 'state')).json()).toMatchObject({
+    agents: [friday, ...profiles],
+  })
   await symlink(f.files.root, join(f.files.root, 'data', 'workspaces'), 'dir')
   expect((await f.info()).status).toBe(503)
 })
@@ -813,7 +892,8 @@ test('trusted local commands do not bypass separate approval for granted MCP act
     catalog,
     mcpTransport,
   })
-  await f.post(home + 'friends', { primary, friends: [peer] })
+  await f.update(primary)
+  await f.create(peer)
   f.transport.mockResolvedValueOnce(toolResponse('mcp_dictionary', { word: 'sample' }))
   const reader = (await f.run()).body!.getReader()
   let out = ''
@@ -844,4 +924,74 @@ test('trusted local commands do not bypass separate approval for granted MCP act
   expect(url).toBe(catalog.mcp[0]!.url)
   expect(JSON.stringify(init)).not.toContain(primary.memory)
   expect(new Headers(init!.headers).has('authorization')).toBe(false)
+})
+
+test.each([false, true])(
+  'legacy encrypted profile migrates on the first edit (custom Friday %s)',
+  async (custom) => {
+    const f = await fixture(undefined, 64, mockAgent(), { catalog, local })
+    const path = join(f.files.directory, digest(owner) + '.bin')
+    const nonce = randomBytes(12)
+    const key = Buffer.from(hkdfSync('sha256', owner, 'Friday Chat', 'personal profile v1', 32))
+    const cipher = createCipheriv('aes-256-gcm', key, nonce)
+    const legacy = {
+      model: custom ? model : null,
+      detached: true,
+      ...(custom && { primary }),
+      friends: [peer, second],
+    }
+    const bytes = Buffer.concat([cipher.update(JSON.stringify(legacy), 'utf8'), cipher.final()])
+    const original = Buffer.concat([nonce, cipher.getAuthTag(), bytes])
+    await writeFile(path, original, { mode: 0o600 })
+    const first = custom ? primary : friday
+    const state = await (await f.post(home + 'state')).json()
+    expect(state).toMatchObject({
+      agents: [first, peer, second],
+      model: custom ? publicModel : null,
+      agent: 'available',
+    })
+    expect(state).not.toHaveProperty('primary')
+    expect(state).not.toHaveProperty('friends')
+    expect(await readFile(path)).toEqual(original)
+    const updated = { ...second, name: 'New name' }
+    expect((await f.update(updated)).status).toBe(200)
+    const data = await readFile(path)
+    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+    decipher.setAuthTag(data.subarray(12, 28))
+    const decrypted = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()])
+    expect(JSON.parse(decrypted.toString('utf8'))).toEqual({
+      model: legacy.model,
+      detached: true,
+      agents: [first, peer, updated],
+    })
+    if (custom) {
+      const reply = await f.send(peer.id)
+      expect(reply.messages[0].content).toContain(peer.memory)
+      expect(new Headers(f.transport.mock.calls[0]![1]!.headers).get('authorization')).toBe(
+        'Bearer ' + model.apiKey,
+      )
+    } else expect((await f.info(peer.id)).status).toBe(409)
+  },
+)
+
+test('deleting Friday cancels only its own pending work and preserves all other Agent sessions', async () => {
+  const f = await fixture(undefined, 64, mockAgent())
+  await f.create(second)
+  await f.send(second.id, 'keep this')
+  const stopped = vi.fn()
+  f.transport.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((_, reject) => {
+        init!.signal!.addEventListener('abort', () => {
+          stopped()
+          reject(Error('deleted'))
+        })
+      }),
+  )
+  const live = await f.run()
+  expect((await f.remove('default')).status).toBe(200)
+  await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
+  await live.body!.cancel().catch(() => undefined)
+  expect((await f.info()).status).toBe(404)
+  expect((await f.send(second.id)).messages[1].content).toBe('keep this')
 })

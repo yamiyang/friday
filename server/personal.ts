@@ -24,7 +24,7 @@ import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bri
 
 import type { Catalog } from '../apps/bridge/src/capabilities'
 
-type Friend = {
+type AgentProfile = {
   id: string
   name: string
   gender: string
@@ -33,11 +33,13 @@ type Friend = {
   skills?: string[]
   mcp?: string[]
 }
-const friday: Friend = { id: 'default', name: 'Friday', gender: '', persona: '' }
+const friday: AgentProfile = { id: 'default', name: 'Friday', gender: '', persona: '' }
 type Local = { workspace?: string; exec: boolean; trust: boolean }
 const emptyCatalog: Catalog = { skills: [], mcp: [] }
 type Model = { baseURL: string; model: string; apiKey: string }
-type Profile = { model: Model | null; friends: Friend[]; primary?: Friend; detached?: boolean }
+type Profile = { model: Model | null; agents: AgentProfile[]; detached?: boolean }
+type LegacyProfile = Omit<Profile, 'agents'> & { primary?: AgentProfile; friends: AgentProfile[] }
+const maxAgents = 21
 type LinkedAgent = Readonly<Model> & Binding
 type Binding = {
   readonly owner: string
@@ -87,10 +89,15 @@ function selection(input: unknown, resources: { id: string }[]) {
   })
 }
 
-function parseBrain(value: unknown, primary: boolean, catalog: Catalog): Friend {
+function agentId(value: unknown) {
+  const id = text(value, 36).toLowerCase()
+  check(id === 'default' || uuid(id))
+  return id
+}
+
+function parseAgent(value: unknown, catalog: Catalog): AgentProfile {
   fields(value, ['id', 'name', 'gender', 'persona', 'memory', 'skills', 'mcp'])
-  const id = text(value.id, 36).toLowerCase()
-  check(primary ? id === 'default' : uuid(id))
+  const id = agentId(value.id)
   const name = text(value.name, 40).trim()
   check(name)
   return {
@@ -105,7 +112,7 @@ function parseBrain(value: unknown, primary: boolean, catalog: Catalog): Friend 
 }
 
 function brain(profile: Profile, id: string) {
-  return id === 'default' ? (profile.primary ?? friday) : profile.friends.find((f) => f.id === id)
+  return profile.agents.find((agent) => agent.id === id)
 }
 
 function workspace(db: string, owner: string, id: string) {
@@ -141,17 +148,28 @@ function change(
     bridgeSettings(environment(next, token, origin))
     return { ...profile, model: next }
   }
-  if (action === 'friends') {
-    fields(input, ['friends', 'primary'])
-    check('primary' in input || 'friends' in input)
-    const next = { ...profile }
-    if ('primary' in input) next.primary = parseBrain(input.primary, true, catalog)
-    if ('friends' in input) {
-      check(Array.isArray(input.friends) && input.friends.length <= 20)
-      next.friends = input.friends.map((v) => parseBrain(v, false, catalog))
-      check(new Set(next.friends.map((f) => f.id)).size === next.friends.length)
+  if (action === 'agents') {
+    const { op } = input
+    const agents = profile.agents.slice()
+    if (op === 'delete') {
+      fields(input, ['op', 'id'])
+      const id = agentId(input.id)
+      const index = agents.findIndex((item) => item.id === id)
+      check(index >= 0)
+      agents.splice(index, 1)
+    } else {
+      fields(input, ['op', 'agent'])
+      const next = parseAgent(input.agent, catalog)
+      const index = agents.findIndex((item) => item.id === next.id)
+      if (op === 'create') {
+        check(index < 0 && next.id !== 'default' && agents.length < maxAgents)
+        agents.push(next)
+      } else {
+        check(op === 'update' && index >= 0)
+        agents[index] = next
+      }
     }
-    return next
+    return { ...profile, agents }
   }
   fields(input, [])
   if (action === 'state') return profile
@@ -178,7 +196,7 @@ function storage(directory: string, token: string) {
   const path = join(directory, owner + '.bin')
   function load(): Profile {
     const file = lstatSync(path, { throwIfNoEntry: false })
-    if (!file) return { model: null, friends: [] }
+    if (!file) return { model: null, agents: [friday] }
     if (!file.isFile() || file.nlink !== 1 || file.size > maxProfile * 2)
       throw Error('Invalid profile file')
     const descriptor = openSync(
@@ -196,7 +214,11 @@ function storage(directory: string, token: string) {
     })
     decipher.setAuthTag(data.subarray(12, 28))
     const plain = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()])
-    return JSON.parse(plain.toString('utf8')) as Profile
+    const profile = JSON.parse(plain.toString('utf8')) as Profile | LegacyProfile
+    if ('agents' in profile) return profile
+    // Keep the old IDs for sessions and workspaces. Persist only on the next explicit edit.
+    const { primary = friday, friends, ...settings } = profile
+    return { ...settings, agents: [primary, ...friends] }
   }
   function save(profile: Profile) {
     const nonce = randomBytes(12)
@@ -293,8 +315,8 @@ export function createPersonal(
     const authorized = paired(store.owner)
     const available = authorized ? agent : undefined
     const model = activeModel(profile, available)
-    const friend = brain(profile, id)
-    if (!friend) return reply(res, 404, { error: 'NOT_FOUND' })
+    const selected = brain(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
     const key = store.owner + ':' + id
     let entry = cache.get(key)
@@ -309,10 +331,10 @@ export function createPersonal(
         transport,
         mcpTransport,
         brain: {
-          identity: { name: friend.name, gender: friend.gender, persona: friend.persona },
-          memory: friend.memory,
-          skills: resources.skills.filter((s) => friend.skills?.includes(s.id)),
-          mcp: resources.mcp.filter((m) => friend.mcp?.includes(m.id)),
+          identity: { name: selected.name, gender: selected.gender, persona: selected.persona },
+          memory: selected.memory,
+          skills: resources.skills.filter((s) => selected.skills?.includes(s.id)),
+          mcp: resources.mcp.filter((m) => selected.mcp?.includes(m.id)),
         },
         local:
           authorized && local
@@ -352,13 +374,13 @@ export function createPersonal(
 
     const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
     if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|friends|reset|inherit)$/.exec(req.url!)?.[1]
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit)$/.exec(req.url!)?.[1]
     if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
     let body
     try {
-      body = await readBody(req, action === 'friends' ? maxProfile : maxBody)
+      body = await readBody(req, maxBody)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
@@ -393,8 +415,7 @@ export function createPersonal(
     }
     reply(res, 200, {
       model: model && { baseURL: model.baseURL, model: model.model },
-      friends: next.friends,
-      primary: next.primary,
+      agents: next.agents,
       ...(authorized && local && { local }),
       ...(authorized &&
         (catalog.skills.length || catalog.mcp.length) && {

@@ -25,7 +25,7 @@ it('keeps the original conversation list, mobile back stack, header and full-hei
   expect(
     container.querySelector('.app.has-selection .main .chat .chat-head .chat-title h2')!
       .textContent,
-  ).toBe('Friday Agent')
+  ).toBe('Friday')
   expect(container.querySelector('.chat .messages')).toBeTruthy()
   expect(container.querySelector('.chat .composer textarea')?.getAttribute('placeholder')).toBe(
     '输入消息，Enter 发送，Shift+Enter 换行',
@@ -37,4 +37,9 @@ it('keeps the original conversation list, mobile back stack, header and full-hei
   expect(css).toContain('@media (max-width: 760px)')
   expect(css).toContain('@media (prefers-color-scheme: dark)')
   expect(css).toContain('.app:not(.has-selection) .main')
+})
+
+it('describes Agent conversations and encrypted private messages consistently in the page metadata', () => {
+  const page = readFileSync('apps/pwa/index.html', 'utf8')
+  expect(page).toContain('Agent 对话与端到端加密私聊')
 })

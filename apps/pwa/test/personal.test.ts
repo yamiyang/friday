@@ -5,14 +5,15 @@ import {
   inheritModel,
   saveModel,
   resetModel,
-  saveFriends,
-  savePrimary,
+  saveAgent,
+  deleteAgent,
+  agentSeed,
   localConnection,
-  type Friend,
+  type AgentProfile,
 } from '../src/personal'
 import { probe } from '../src/agent'
 
-const friend: Friend = {
+const friend: AgentProfile = {
   id: crypto.randomUUID(),
   name: '夏天',
   gender: '女',
@@ -24,7 +25,8 @@ const config = {
   model: 'small',
 }
 const model = { baseURL: config.baseURL, model: 'small' }
-const state = { model, friends: [friend] }
+const first = { id: 'default', name: 'Friday', gender: '', persona: '' }
+const state = { model, agents: [first, friend] }
 const request = vi.fn<typeof fetch>()
 afterEach(() => {
   request.mockReset()
@@ -34,20 +36,20 @@ afterEach(() => {
 })
 it('uses one stable browser capability and never stores or returns the model key', async () => {
   vi.stubGlobal('fetch', request)
-  request.mockResolvedValueOnce(Response.json({ model: null, friends: [] }))
-  expect(await loadPersonal()).toEqual({ model: null, friends: [] })
+  request.mockResolvedValueOnce(Response.json({ model: null, agents: [] }))
+  expect(await loadPersonal()).toEqual({ model: null, agents: [] })
   const headers = request.mock.calls[0]![1]!.headers as Record<string, string>
   expect(headers.Authorization).toMatch(/^Bearer [a-f0-9-]{36}$/)
   request.mockResolvedValueOnce(Response.json({ ...state, model: config }))
   expect(await saveModel(config)).toEqual(state)
   request.mockResolvedValueOnce(Response.json(state))
-  expect(await saveFriends([friend])).toEqual(state)
-  request.mockResolvedValueOnce(Response.json({ model: null, friends: [friend] }))
-  expect(await resetModel()).toEqual({ model: null, friends: [friend] })
+  expect(await saveAgent('create', friend)).toEqual(state)
+  request.mockResolvedValueOnce(Response.json({ model: null, agents: [first, friend] }))
+  expect(await resetModel()).toEqual({ model: null, agents: [first, friend] })
   expect(request.mock.calls.map(([url, opts]) => [url, JSON.parse(String(opts!.body))])).toEqual([
     ['/local/v1/state', {}],
     ['/local/v1/model', config],
-    ['/local/v1/friends', { friends: [friend] }],
+    ['/local/v1/agents', { op: 'create', agent: friend }],
     ['/local/v1/reset', {}],
   ])
   for (const [, options] of request.mock.calls)
@@ -60,13 +62,13 @@ it('uses one stable browser capability and never stores or returns the model key
       headers,
     })
   expect(JSON.stringify(localStorage)).not.toContain(config.apiKey)
-  const conn = localConnection(state)
+  const conn = localConnection(state, first)
   expect(conn!.config.url).toBe(location.origin + '/local/default')
   expect('Bearer ' + conn!.config.token).toBe(headers.Authorization)
   const persona = localConnection(state, friend)!
   expect(persona.config.url).toBe(location.origin + '/local/' + friend.id)
   expect(persona.info).toEqual({ name: friend.name, model: 'small', tools: [] })
-  expect(localConnection({ model: null, friends: [] })).toBeUndefined()
+  expect(localConnection({ model: null, agents: [first] }, first)).toBeUndefined()
   request.mockResolvedValueOnce(Response.json(persona.info))
   await probe(persona.config)
   expect(request.mock.calls.at(-1)![1]!.referrerPolicy).toBe('same-origin')
@@ -77,8 +79,8 @@ it('rejects failed requests and unexpected profile data', async () => {
     new Response('error', { status: 403 }),
     Response.json({}),
     Response.json({ ...state, agent: 'unknown' }),
-    Response.json({ model: null, friends: [{ ...friend, id: '../agent' }] }),
-    Response.json({ model: { baseURL: 'host' }, friends: [] }),
+    Response.json({ model: null, agents: [{ ...friend, id: '../agent' }] }),
+    Response.json({ model: { baseURL: 'host' }, agents: [] }),
   ]) {
     request.mockResolvedValueOnce(response)
     await expect(loadPersonal()).rejects.toThrow()
@@ -171,33 +173,35 @@ const catalog = {
 }
 it('round-trips the default profile independently and exposes only public connection details', async () => {
   vi.stubGlobal('fetch', request)
-  const full = { ...state, primary, catalog }
+  const full = { ...state, agents: [primary, friend], catalog }
   request.mockResolvedValueOnce(Response.json(full))
-  const saved = await savePrimary(primary)
+  const saved = await saveAgent('update', primary)
   expect(saved).toEqual(full)
   expect(request).toHaveBeenCalledExactlyOnceWith(
-    '/local/v1/friends',
+    '/local/v1/agents',
     expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({ primary }),
+      body: JSON.stringify({ op: 'update', agent: primary }),
     }),
   )
-  const local = localConnection(saved)!
+  const local = localConnection(saved, saved.agents[0]!)!
   expect(local.info).toEqual({ name: 'Nimbus', model: model.model, tools: ['mcp.library'] })
   expect(local.config.url).toBe(location.origin + '/local/default')
   expect(JSON.stringify(local)).not.toContain(primary.memory)
   expect(localConnection(saved, friend)!.info.name).toBe(friend.name)
-  expect(localConnection(state)!.info.name).toBe('Friday Agent')
+  expect(localConnection(state, first)!.info.name).toBe('Friday')
 })
 
 it('rejects invalid default ids, oversized memory, malformed catalog entries and duplicate grants', async () => {
   vi.stubGlobal('fetch', request)
   for (const extra of [
-    { primary: friend },
-    { friends: [primary] },
-    { primary: { ...primary, memory: 'm'.repeat(4001) } },
-    { friends: [{ ...friend, mcp: ['a', 'a'] }] },
-    { primary: { ...primary, skills: ['../bad'] } },
+    { agents: [friend, friend] },
+    { agents: [primary, primary] },
+    { agents: [{ ...primary, id: 'other' }] },
+    { agents: Array.from({ length: 22 }, () => ({ ...friend, id: crypto.randomUUID() })) },
+    { agents: [{ ...primary, memory: 'm'.repeat(4001) }] },
+    { agents: [{ ...friend, mcp: ['a', 'a'] }] },
+    { agents: [{ ...primary, skills: ['../bad'] }] },
     { catalog: { ...catalog, skills: [{ id: 'invalid id', name: 'Read' }] } },
     { catalog: { ...catalog, mcp: [...catalog.mcp, ...catalog.mcp] } },
   ]) {
@@ -209,10 +213,12 @@ it('rejects invalid default ids, oversized memory, malformed catalog entries and
 it('projects a local tool list for each profile using only present capabilities', async () => {
   vi.stubGlobal('fetch', request)
   const local = { exec: true, trust: false, workspace: '/work/shared' }
-  request.mockResolvedValueOnce(Response.json({ ...state, primary, catalog, local }))
+  request.mockResolvedValueOnce(
+    Response.json({ ...state, agents: [primary, friend], catalog, local }),
+  )
   const data = await loadPersonal()
   expect(data.local).toEqual(local)
-  expect(localConnection(data)?.info.tools).toEqual([
+  expect(localConnection(data, primary)?.info.tools).toEqual([
     'fs.read',
     'fs.write',
     'sandbox.exec',
@@ -225,10 +231,24 @@ it('projects a local tool list for each profile using only present capabilities'
       { ...friend, mcp: ['removed'] },
     )?.info.tools,
   ).toEqual(['fs.read', 'fs.write'])
-  expect(localConnection({ ...data, catalog: undefined })?.info.tools).toEqual([
+  expect(localConnection({ ...data, catalog: undefined }, primary)?.info.tools).toEqual([
     'fs.read',
     'fs.write',
     'sandbox.exec',
   ])
-  expect(localConnection({ ...data, local: undefined })?.info.tools).toEqual(['mcp.library'])
+  expect(localConnection({ ...data, local: undefined }, primary)?.info.tools).toEqual([
+    'mcp.library',
+  ])
+})
+
+it('deletes the first Agent using the same resource and respects an intentionally empty list', async () => {
+  vi.stubGlobal('fetch', request)
+  request.mockResolvedValueOnce(Response.json({ model, agents: [] }))
+  expect(await deleteAgent('default')).toEqual({ model, agents: [] })
+  expect(request).toHaveBeenCalledWith(
+    '/local/v1/agents',
+    expect.objectContaining({ body: JSON.stringify({ op: 'delete', id: 'default' }) }),
+  )
+  expect(agentSeed('default')).toBe('friday-agent')
+  expect(agentSeed(friend.id)).toBe(friend.id)
 })

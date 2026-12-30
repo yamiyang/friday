@@ -31,8 +31,7 @@ const primary = {
 const friend = { ...primary, id: crypto.randomUUID(), name: 'River', memory: 'private: River' }
 const state = {
   model: { baseURL: 'https://models.invalid/v1', model: 'fake' },
-  primary,
-  friends: [friend],
+  agents: [primary, friend],
 }
 const http = vi.fn<typeof fetch>()
 const click = (name: string) => fire.click(screen.getByRole('button', { name }))
@@ -47,7 +46,7 @@ const send = async (value: string) => {
 const mount = async (data: unknown) => {
   http.mockResolvedValueOnce(Response.json(data))
   render(<App direct={direct as unknown as Direct} reload={vi.fn()} />)
-  await screen.findByTestId('agent')
+  await screen.findAllByTestId('agent')
 }
 beforeEach(() => {
   const meta = document.createElement('meta')
@@ -70,26 +69,26 @@ afterEach(() => {
 
 it('applies the default identity everywhere and editing it resets only its own live thread', async () => {
   await mount(state)
-  expect(screen.getByTestId('agent').textContent).toContain(primary.name)
-  select('agent')
+  expect(screen.getAllByTestId('agent')[0]!.textContent).toContain(primary.name)
+  fire.click(screen.getAllByTestId('agent')[0]!)
   expect(screen.getByRole('heading', { name: primary.name })).toBeTruthy()
   expect(screen.getByText(/已连接 Nimbus/)).toBeTruthy()
   await send('first')
-  select('friend')
+  fire.click(screen.getAllByTestId('agent')[1]!)
   await send('second')
-  select('agent')
+  fire.click(screen.getAllByTestId('agent')[0]!)
   click('Agent 设置')
-  expect((screen.getByTestId('friend-memory') as HTMLTextAreaElement).value).toBe(primary.memory)
+  expect((screen.getByTestId('agent-memory') as HTMLTextAreaElement).value).toBe(primary.memory)
   const updated = { ...primary, name: 'Cloud' }
-  http.mockResolvedValueOnce(Response.json({ ...state, primary: updated }))
-  fire.change(screen.getByTestId('friend-name'), { target: { value: updated.name } })
-  select('save-friend')
+  http.mockResolvedValueOnce(Response.json({ ...state, agents: [updated, friend] }))
+  fire.change(screen.getByTestId('agent-name'), { target: { value: updated.name } })
+  select('save-agent')
   await screen.findByRole('heading', { name: 'Cloud' })
-  expect(screen.getByTestId('agent').textContent).toContain('Cloud')
+  expect(screen.getAllByTestId('agent')[0]!.textContent).toContain('Cloud')
   expect(screen.queryByText('answer first')).toBeNull()
-  expect(JSON.parse(String(http.mock.calls[1]![1]!.body))).toEqual({ primary: updated })
+  expect(JSON.parse(String(http.mock.calls[1]![1]!.body))).toEqual({ op: 'update', agent: updated })
   await send('third')
-  select('friend')
+  fire.click(screen.getAllByTestId('agent')[1]!)
   expect(screen.getByText('answer second')).toBeTruthy()
   await send('fourth')
   const [first, second, third, fourth] = vi.mocked(runAgent).mock.calls
@@ -108,9 +107,55 @@ it('applies the default identity everywhere and editing it resets only its own l
 it('retains custom identities without a configured model, while opening model setup first', async () => {
   await mount({ ...state, model: null })
   click('关闭')
-  select('agent')
+  fire.click(screen.getAllByTestId('agent')[0]!)
   expect(screen.getByRole('heading', { name: primary.name })).toBeTruthy()
-  expect(screen.getByText(/已内置 Nimbus/)).toBeTruthy()
+  expect(screen.getByText(/配置模型后即可与 Nimbus 对话/)).toBeTruthy()
   click('配置模型')
   expect(screen.getByTestId('model-key')).toBeTruthy()
+})
+
+it('uses the shared editor and removes every profile without bringing Friday back', async () => {
+  await mount(state)
+  for (const [profile, agents] of [
+    [primary, [friend]],
+    [friend, []],
+  ] as const) {
+    fire.click(screen.getAllByTestId('agent')[0]!)
+    click('Agent 设置')
+    expect(screen.getByText('编辑 Agent')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/虚拟好友|默认好友|编辑默认|删除好友/)
+    click('删除 Agent')
+    http.mockResolvedValueOnce(Response.json({ ...state, agents }))
+    click('确认删除')
+    await waitFor(() => expect(screen.queryAllByTestId('agent')).toHaveLength(agents.length))
+    expect(http.mock.calls.at(-1)![0]).toBe('/local/v1/agents')
+    expect(JSON.parse(String(http.mock.calls.at(-1)![1]!.body))).toEqual({
+      op: 'delete',
+      id: profile.id,
+    })
+  }
+  expect(screen.queryByTestId('composer')).toBeNull()
+  select('profile')
+  click('Agent 管理')
+  expect(screen.queryByTestId('agent-name')).toBeNull()
+  click('新建 Agent')
+  const field = screen.getByTestId('agent-name') as HTMLInputElement
+  expect(field.value).toBe('')
+  fire.change(field, { target: { value: 'Echo' } })
+  http.mockImplementationOnce(async (_url, init) =>
+    Response.json({ ...state, agents: [JSON.parse(String(init!.body)).agent] }),
+  )
+  select('save-agent')
+  await screen.findByRole('heading', { name: 'Echo' })
+  expect(screen.getByTestId('agent').getAttribute('data-agent-id')).not.toBe('default')
+  expect(screen.getByTestId('agent').querySelector('.badge')!.textContent).toEqual('Agent')
+})
+it('opens management without a model, including the selected profile from its own settings button', async () => {
+  await mount({ ...state, model: null })
+  click('关闭')
+  fire.click(screen.getAllByTestId('agent')[1]!)
+  click('Agent 设置')
+  expect((screen.getByTestId('agent-name') as HTMLInputElement).value).toEqual(friend.name)
+  click('返回 Agent 列表')
+  expect(screen.getAllByText(friend.name).length).toBeGreaterThan(0)
 })
