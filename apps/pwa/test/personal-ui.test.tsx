@@ -158,6 +158,7 @@ it('opens restored friends, supports switching back from a remote gateway and ke
   fire.change(s.getByTestId('token'), { target: { value: 'f'.repeat(48) } })
   fire.click(s.getByTestId('connect-confirm'))
   await s.findByText('remote-model')
+  expect(s.queryByRole('button', { name: '历史对话' })).toBeNull()
   expect(s.getAllByTestId('agent')).toHaveLength(3)
   expect(s.getByText('Friday')).toBeTruthy()
   click('Agent 设置')

@@ -8,7 +8,10 @@ flowchart LR
     UI --> SDK[Agent HTTP client]
     DM --> IDB[(Browser storage)]
     DM <-->|Encrypted envelopes over WSS| R[Relay]
-    R --> DB[(SQLite)]
+    R --> DB[(messages.db)]
+    SDK --> H[Personal host]
+    H --> A[(agent.db)]
+    H --> F
     SDK <-->|Authenticated HTTPS stream| GW[Friday gateway]
     GW --> F[Friday SDK]
     F --> P[Configured model]
@@ -19,13 +22,14 @@ flowchart LR
 
 The desktop entry point starts a loopback-only host with FRIDAY_PERSONAL enabled. This mode cannot be combined with the shared environment gateway. The host marks the served HTML for visual settings. A network-first navigation cache refreshes the launch mode across restarts. The service worker does not cache local configuration or Agent routes.
 
-The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a local encrypted profile. Each encrypted profile stores an ordered list of up to 21 Agents and an optional provider override. A fresh browser profile starts with Friday. For legacy data, the loader places the former primary profile (or Friday) before the existing entries and preserves their IDs. A saved empty list stays empty. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active Agent. Model changes invalidate all affected bridges, and Agent changes invalidate only the corresponding bridge. A private conversation never enters those histories.
+The client sends a random per-browser bearer credential on same-origin requests. The personal host validates the listener, Host, Origin and credential. It uses the credential to locate and protect a profile in the local Agent database. Each encrypted profile stores an ordered list of up to 21 Agents and an optional provider override. A fresh browser profile starts with Friday. For legacy data, the loader places the former primary profile (or Friday) before the existing entries and preserves their IDs. A saved empty list stays empty. Credentials are never returned by settings APIs. Changing the base URL requires supplying the key again. A separate in-process SDK bridge serves each active Agent. Model changes invalidate all affected bridges, and Agent changes invalidate only the corresponding bridge. A private conversation never enters those histories.
 
 Only the personal launcher can supply an inherited provider to the host. It generates a single-use ticket valid for two minutes and opens a URL with the ticket in the fragment. The PWA removes the fragment and sends the ticket in `X-Friday-Link` on the initial state request. The host stores a hash of the authorized browser credential in `agent-browser` and evicts inherited sessions on a browser transfer. Other profiles cannot use the linked provider. A saved override takes priority over inheritance, and reset persists a disconnected state. Agent edits never serialize the inherited key.
 
 | Personal endpoint | Purpose |
 | --- | --- |
-| POST /local/v1/state | Fetch provider metadata and current Agent list |
+| POST /local/v1/state | Fetch provider metadata, current Agents and latest conversation previews |
+| POST /local/v1/history | List, read or delete one Agent’s conversations without contacting a model |
 | POST /local/v1/model | Validate and persist provider settings |
 | POST /local/v1/agents | Create, update or delete a single Agent by ID |
 | POST /local/v1/reset | Disconnect the provider and leave Agents in place |
@@ -33,6 +37,28 @@ Only the personal launcher can supply an inherited provider to the host. It gene
 | /local/{Agent ID}/v1/* | Run the Agent protocol below with that Agent's preferences |
 
 The Agent endpoint accepts `{op: "create", agent}`, `{op: "update", agent}` or `{op: "delete", id}`. The host applies one mutation to the latest encrypted list and returns the updated state. Creation requires a fresh UUID. The original `default` ID remains valid for editing, routing and deletion to preserve existing workspaces. The client never resubmits unrelated profiles. Older clients using batch updates must reload the matching web app.
+
+### Personal history
+
+The personal host keeps `agent.db` next to the relay database. The SQLite adapter owns connection setup, schema versioning, foreign keys, WAL and full synchronous commits. One service owns the directory. Request authorization, active work and approval state are process-local. The shared server and standalone gateway do not open this database.
+
+| Table | Purpose |
+| --- | --- |
+| `owners` | Browser-scoped model override, disconnect flag and provider revision |
+| `agents` | Ordered identities, profile settings and capability selections |
+| `memories` | Explicit notes keyed by owner and Agent |
+| `conversations` | Session index, initial title, latest prompt preview and ordering |
+| `messages` | One timeline entry per user turn with answer text, status and usage |
+| `tool_calls` | Completed tool arguments and results, positioned within their turn |
+| `summaries` | A bounded projection of completed exchanges for each session |
+
+A SHA-256 digest of the browser credential selects the owner. HKDF derives separate keys for AES-256-GCM payloads and the model context fingerprint. Encrypted records use a random nonce and authenticated labels. Database metadata such as opaque identifiers, ordering, sizes and timestamps remains visible. Inherited provider keys stay outside the database. The first successful migration retains the previous encrypted profile as a separate backup.
+
+History requests require the same loopback origin and browser bearer proof as settings. Use JSON with `agent` and `op`. The `list` operation returns conversation headers, newest first. The `read` operation requires `session` and returns a page of turns in chronological order. Both accept an optional positive integer `before` cursor returned by the previous page. Pages contain at most 20 items. Timeline pages target 2 MiB and keep an individual turn intact. The `delete` operation requires `session`. It returns 409 for a busy conversation and 404 for inaccessible or missing data. Cascading deletes remove results and context along with their parent conversation. Deleting an Agent also removes its notes.
+
+The bridge starts a turn before contacting the provider. Its initial durable state records the user message and an interruption marker. Adjacent text deltas are buffered to filter credential echoes and inline reasoning tags. Completed tool results and the final answer are checkpointed. A crash can lose unflushed text. The final timeline update and context update commit together. A late response cannot overwrite a newer turn or recreate a deleted conversation. Restored tool cards are view-only. Reading history never submits an approval.
+
+The SDK receives plain user and assistant pairs from the context projection. The recent window holds up to 12 pairs within 20,000 serialized UTF-16 units. An extractive summary keeps short aligned excerpts from the first and up to seven more recent displaced exchanges. This deterministic operation needs no extra model call. The SDK can trim the projection further to fit the active prompt budget. Failed and interrupted exchanges, raw tool cards and provider reasoning are excluded. The scope covers the model, credential, Agent settings and capability selections. Changing settings clears the affected projections while preserving the visible timeline. Only explicit note edits update long-term memory.
 
 ### Session and capability boundaries
 

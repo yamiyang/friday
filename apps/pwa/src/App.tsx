@@ -59,7 +59,6 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const [tab, setTab] = useState<{ initial: 'model' | 'agents' | 'new'; agentId?: string }>({
     initial: 'model',
   })
-  const { threads, reset, send, stop, vote } = useConversations()
   const [snapshot, setSnapshot] = useState<DirectState>({ connected: false, peers: [] })
   const [selected, setSelected] = useState<string>()
   const [panel, show] = useState<Panel | undefined>(
@@ -80,6 +79,10 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const agent = agents.find((a) => a.id === selected)
   const profile = personal?.agents.find((a) => a.id === selected)
   const room = selected ?? gatewayId
+  const { threads, reset, archive, send, stop, vote } = useConversations(
+    profile?.id,
+    personal?.history?.[room]?.session,
+  )
   const current = threads[room]
   const link = profile ? localConnection(personal!, profile) : remote
   const now = new Date()
@@ -155,11 +158,16 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
         onSelect={open}
         onNew={add}
         onSettings={() => show('我的资料与设置')}
-        agents={agents.map((a) => ({
-          ...a,
-          busy: !!threads[a.id]?.busy,
-          lastPrompt: threads[a.id]?.turns.at(-1)?.message,
-        }))}
+        agents={agents.map((a) => {
+          const thread = threads[a.id]
+          const head = personal?.history?.[a.id]
+          const pending = !thread || (thread.read && thread.session === head?.session)
+          return {
+            ...a,
+            busy: !!thread?.busy,
+            lastPrompt: thread?.turns.at(-1)?.message ?? (pending ? head?.preview : undefined),
+          }
+        })}
       />
       <main className="main">
         {peer || agent ? (
@@ -172,6 +180,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
             agent={agent}
             onConfigure={profile ? configureModel : undefined}
             turns={current?.turns ?? []}
+            history={archive}
             notify={notify}
             onBack={() => open()}
             onSettings={settings}

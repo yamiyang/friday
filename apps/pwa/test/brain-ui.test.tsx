@@ -125,6 +125,7 @@ it('uses the shared editor and removes every profile without bringing Friday bac
     expect(screen.getByText('编辑 Agent')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/虚拟好友|默认好友|编辑默认|删除好友/)
     click('删除 Agent')
+    expect(screen.getByText(/历史对话.*长期记忆/)).toBeTruthy()
     http.mockResolvedValueOnce(Response.json({ ...state, agents }))
     click('确认删除')
     await waitFor(() => expect(screen.queryAllByTestId('agent')).toHaveLength(agents.length))

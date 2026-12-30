@@ -6,9 +6,13 @@ import { createFridaySession, type FridayOptions } from '@friday/agent'
 import { needsReview } from '@friday/body'
 import type { Catalog } from './capabilities'
 import { execution } from './execution'
+import { beginRecording, type History, type StreamEvent } from './recording'
+
+export type { History } from './recording'
 
 type Env = Record<string, string | undefined>
 interface BridgeOptions {
+  history?: History
   brain?: {
     identity: { name: string; gender: string; persona: string }
     memory?: string
@@ -72,7 +76,8 @@ const providerErrors = new Map([
   ['timeout', 'TIMEOUT'],
 ])
 
-// One SDK session preserves completed turns only. It can own at most one live response.
+// A conversation owns one live response and its approvals. In durable mode it is
+// discarded after each request, so the next model sees only committed context.
 function conversation(
   provider: FridayOptions,
   limits: Required<
@@ -84,6 +89,8 @@ function conversation(
     BridgeOptions,
 ) {
   let stream: ServerResponse | undefined
+  let recording: ReturnType<typeof beginRecording> | undefined
+  let friday: ReturnType<typeof createFridaySession> | undefined
   let controller: AbortController
   let bytes: number
   let upstreamBytes: number
@@ -101,12 +108,18 @@ function conversation(
     pending = undefined
     controller.abort(code)
   }
-  function emit(event: object) {
+  function emit(event: StreamEvent) {
     controller.signal.throwIfAborted()
     const data = line(event)
     bytes += Buffer.byteLength(data)
     if (bytes > limits.maxStreamBytes) {
       cancel('OUTPUT_LIMIT')
+      controller.signal.throwIfAborted()
+    }
+    try {
+      recording?.event(event)
+    } catch {
+      cancel('HISTORY_UNAVAILABLE')
       controller.signal.throwIfAborted()
     }
     stream!.write(data)
@@ -121,7 +134,7 @@ function conversation(
         limits.mcpTransport,
       )
     : {}
-  const friday = createFridaySession({
+  const config: FridayOptions = {
     ...provider,
     ...adapter,
     async transport(url, init) {
@@ -160,8 +173,13 @@ function conversation(
       }
     },
     onToolResult: ({ name }, result) => emit({ type: 'result', id: actionId, name, result }),
-  })
-  async function run(message: string, res: ServerResponse) {
+  }
+  async function run(
+    message: string,
+    res: ServerResponse,
+    turn?: ReturnType<typeof beginRecording>,
+  ) {
+    recording = turn
     stream = res
     controller = new AbortController()
     bytes = 0
@@ -174,8 +192,10 @@ function conversation(
       'x-accel-buffering': 'no',
     })
     failure = 'RUN_FAILED'
-    let final: object | undefined
+    let final: Record<string, unknown> | undefined
+    let answer: string | undefined
     try {
+      friday ??= createFridaySession({ ...config, previous: recording?.previous })
       const state = await friday.send(message, async ({ name, args }) => {
         if (local && !name.startsWith('mcp.') && (local.trust || !needsReview({ name, args })))
           return true
@@ -184,9 +204,11 @@ function conversation(
           emit({ type: 'approval', id: actionId, name, args })
         })
       })
-      if (state.status === 'completed')
-        final = { type: 'done', used: state.used, steps: state.step }
-      else if (state.output === 'denied') failure = 'DENIED'
+      if (state.status === 'completed') {
+        answer = recording ? recording.visible(state.output) : state.output
+        if (recording && !answer.trim()) failure = 'PROVIDER_RESPONSE'
+        else final = { type: 'done', used: state.used, steps: state.step }
+      } else if (state.output === 'denied') failure = 'DENIED'
     } catch {
       // Keep the generic error. SDK exceptions may contain sensitive configuration.
     } finally {
@@ -195,14 +217,20 @@ function conversation(
       pending = undefined
       stream = undefined
     }
-    if (!res.destroyed)
-      res.end(
-        line(
-          controller.signal.aborted
-            ? { type: 'error', code: controller.signal.reason }
-            : (final ?? { type: 'error', code: failure }),
-        ),
-      )
+    try {
+      recording?.flush()
+    } catch {
+      cancel('HISTORY_UNAVAILABLE')
+    }
+    let terminal = controller.signal.aborted
+      ? { type: 'error', code: controller.signal.reason }
+      : (final ?? { type: 'error', code: failure })
+    try {
+      recording?.finish(terminal, terminal.type === 'done' ? answer : undefined)
+    } catch {
+      terminal = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
+    }
+    if (!res.destroyed) res.end(line(terminal))
   }
   return {
     run,
@@ -247,6 +275,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
   const { provider, tools, origin, available, expected } = bridgeSettings(
     options.brain ? { ...env, FRIDAY_WORKSPACE: undefined } : env,
   )
+  const token = env.FRIDAY_CHAT_TOKEN!
   const { persona, ...overrides } = options
   const { brain, local } = options
   if (brain) {
@@ -332,9 +361,21 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
     if (!current && sessions.size >= limits.maxSessions) return fail(429, 'SESSION_LIMIT')
     if (!available()) return fail(503, 'WORKSPACE_UNAVAILABLE')
     const entry = current ?? conversation(provider, limits)
+    let recording
+    if (limits.history) {
+      try {
+        recording = beginRecording(limits.history, session, message, provider.apiKey, token)
+      } catch {
+        return fail(503, 'HISTORY_UNAVAILABLE')
+      }
+    }
     clearTimeout(timers.get(session))
     sessions.set(session, entry)
-    await entry.run(message, res)
+    await entry.run(message, res, recording)
+    if (recording) {
+      sessions.delete(session)
+      return
+    }
     timers.set(
       session,
       setTimeout(() => {
@@ -352,7 +393,7 @@ export function createBridge(env: Env, options: BridgeOptions = {}) {
     timers.clear()
     sessions.clear()
   })
-  return server
+  return Object.assign(server, { busySession: (session: string) => !!sessions.get(session)?.busy })
 }
 
 export function bindAddress(env: Env) {

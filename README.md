@@ -11,6 +11,7 @@ Friday Chat keeps the original Friday conversation list, message bubbles, Markdo
 
 - **Private conversations.** Open the app without signing up. Share an invitation or scan its QR code on a second device. Exchange end-to-end encrypted text, quote messages and resume encrypted drafts.
 - **Your own Friday Agent.** Use an integrated or separate gateway. Follow the streamed answer and provider-supplied progress, inspect tool inputs and results, and allow or reject sensitive actions. The Agent sees only what you send to its conversation and any tool context it is granted.
+- **Pick up where you left off.** The personal edition saves Agent conversations in local SQLite. Open **历史对话** to resume a thread. **新对话** gives you a fresh model context and keeps the Agent’s pinned notes. [How history works](docs/personal.md#resume-a-conversation)
 - **One deployment.** A Node process serves the installable web app and a SQLite-backed relay. Turn on the bundled Friday SDK gateway only when needed.
 
 ## Install Friday Chat
@@ -26,7 +27,7 @@ friday-chat
 
 Already use Friday Agent? Open the browser launched by `friday-chat`. When the launcher can read your [existing provider settings](docs/personal.md#reuse-friday-agent), choose **Friday** and start chatting. A model you saved separately in Chat still takes precedence.
 
-For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Friday is the first Agent created for you. Choose **+ → 新建 Agent** to add another. Each Agent has its own identity, pinned memory, conversation, skill selection and MCP permissions. Open **Agent 设置** from a conversation or click your name → **Agent 管理** to edit or delete any Agent, including Friday.
+For a new setup, enter a trusted OpenAI-compatible base URL, API key and model name, then choose **保存并启用**. Friday is the first Agent created for you. Choose **+ → 新建 Agent** to add another. Each Agent has its own identity, pinned memory, conversations, skill selection and MCP permissions. Open **Agent 设置** from a conversation or click your name → **Agent 管理** to edit or delete any Agent, including Friday.
 
 <img src="docs/agent-roster.png" width="440" alt="Agent management showing Friday and a second Agent in one list">
 

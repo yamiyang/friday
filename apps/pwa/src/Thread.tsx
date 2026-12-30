@@ -114,6 +114,8 @@ const errors = new Map(
     TIMEOUT: '本轮对话超时，请缩短输入或稍后重试。',
     OUTPUT_LIMIT: '输出超过限制',
     STOP: '已停止生成',
+    INTERRUPTED: '本轮对话已中断，操作可能已执行。请先检查结果。',
+    HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
     RUN_FAILED: '本轮执行失败',
     INVALID_ENDPOINT: 'Agent 地址无效，请使用 HTTPS 或本机地址。',
     INVALID_REQUEST: '消息为空或过长，请输入 1 至 12000 个字符。',
@@ -182,9 +184,11 @@ export function AgentTurn({
         <div className="failure">
           <CircleAlert />
           {errors.get(turn.error) ?? '连接中断，请检查 Agent'}
-          <button className="btn ghost small" onClick={() => reuse(turn.message)}>
-            重试
-          </button>
+          {turn.error !== 'INTERRUPTED' && turn.error !== 'HISTORY_UNAVAILABLE' && (
+            <button className="btn ghost small" onClick={() => reuse(turn.message)}>
+              重试
+            </button>
+          )}
         </div>
       )}
     </div>

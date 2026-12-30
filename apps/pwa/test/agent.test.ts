@@ -351,3 +351,21 @@ test.each(['text', 'reasoning'])('an empty %s delta never terminates a turn', as
   await expect(run(receive)).rejects.toMatchObject({ code: 'TRUNCATED_RESPONSE' })
   expect(receive).not.toHaveBeenCalled()
 })
+
+test('reports local persistence failures before or during a run, isolating other service failures', async () => {
+  const local = { ...config, personal: true as const }
+  const emit = vi.fn()
+  const send = () => runAgent(local, session, 'hello', emit, new AbortController().signal)
+  respond(Response.json({ error: 'HISTORY_UNAVAILABLE' }, { status: 503 }))
+  await expect(send()).rejects.toMatchObject({ code: 'HISTORY_UNAVAILABLE' })
+  respond(Response.json({ error: 'WORKSPACE_UNAVAILABLE' }, { status: 503 }))
+  await expect(send()).rejects.toMatchObject({ code: 'HTTP_ERROR' })
+  respond(new Response('not JSON', { status: 503 }))
+  await expect(send()).rejects.toMatchObject({ code: 'HTTP_ERROR' })
+  respond(Response.json({ error: 'HISTORY_UNAVAILABLE' }, { status: 503 }))
+  await expect(run()).rejects.toMatchObject({ code: 'HTTP_ERROR' })
+  const error = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
+  respond(stream(JSON.stringify(error)))
+  await send()
+  expect(emit).toHaveBeenCalledExactlyOnceWith(error)
+})

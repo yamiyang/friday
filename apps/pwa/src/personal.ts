@@ -20,7 +20,13 @@ const profile = z.object({
   mcp: grants.optional(),
 })
 const provider = z.object({ baseURL: z.string(), model: z.string() })
+export const summary = z.object({
+  session: z.uuid(),
+  preview: z.string(),
+  updatedAt: z.int().nonnegative(),
+})
 const state = z.object({
+  history: z.record(z.string(), summary).optional(),
   model: provider.nullable(),
   agents: z
     .array(profile)
@@ -48,8 +54,8 @@ function token(): string {
 }
 
 // No configuration or credentials in URLs, caches, or invitations.
-async function local(action: string, body: object, ticket?: string): Promise<PersonalState> {
-  const response = await fetch('/local/v1/' + action, {
+export function postPersonal(action: string, body: object, signal: AbortSignal, ticket?: string) {
+  return fetch('/local/v1/' + action, {
     method: 'POST',
     mode: 'same-origin',
     referrerPolicy: 'same-origin',
@@ -62,8 +68,12 @@ async function local(action: string, body: object, ticket?: string): Promise<Per
       ...(ticket && { 'X-Friday-Link': ticket }),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
+    signal,
   })
+}
+
+async function local(action: string, body: object, ticket?: string): Promise<PersonalState> {
+  const response = await postPersonal(action, body, AbortSignal.timeout(12000), ticket)
   if (!response.ok) throw new Error('Local settings unavailable')
   return state.parse(await response.json())
 }

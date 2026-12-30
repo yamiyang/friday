@@ -1,44 +1,15 @@
-import {
-  createHash,
-  createCipheriv,
-  createDecipheriv,
-  hkdfSync,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
-import {
-  chmodSync,
-  closeSync,
-  constants,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
+import { lstatSync, mkdirSync } from 'node:fs'
+import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
+import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 
 import type { Catalog } from '../apps/bridge/src/capabilities'
 
-type AgentProfile = {
-  id: string
-  name: string
-  gender: string
-  persona: string
-  memory?: string
-  skills?: string[]
-  mcp?: string[]
-}
-const friday: AgentProfile = { id: 'default', name: 'Friday', gender: '', persona: '' }
 type Local = { workspace?: string; exec: boolean; trust: boolean }
 const emptyCatalog: Catalog = { skills: [], mcp: [] }
-type Model = { baseURL: string; model: string; apiKey: string }
-type Profile = { model: Model | null; agents: AgentProfile[]; detached?: boolean }
-type LegacyProfile = Omit<Profile, 'agents'> & { primary?: AgentProfile; friends: AgentProfile[] }
 const maxAgents = 21
 type LinkedAgent = Readonly<Model> & Binding
 type Binding = {
@@ -56,7 +27,6 @@ export type PersonalOptions = {
   mcpTransport?: typeof fetch
 }
 const maxBody = 256 * 1024
-const maxProfile = 1024 * 1024
 
 // Forward just the selected model. Never inherit the Agent workspace or host tools.
 function environment(model: Model, token: string, origin: string) {
@@ -181,65 +151,20 @@ function activeModel(profile: Profile, agent: LinkedAgent | undefined): Model | 
   return profile.model ?? (profile.detached ? null : (agent ?? null))
 }
 
-function directoryFor(db: string) {
-  const directory = join(dirname(db), 'personal')
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (!lstatSync(directory).isDirectory()) throw Error('Invalid personal profile directory')
-  chmodSync(directory, 0o700)
-  return directory
-}
+type BrowserStore = ReturnType<ReturnType<typeof openAgentStore>['browser']>
 
-// Only the browser holds the random capability. A copied profile is not a usable model key.
-function storage(directory: string, token: string) {
-  const owner = createHash('sha256').update(token).digest('hex')
-  const key = Buffer.from(hkdfSync('sha256', token, 'Friday Chat', 'personal profile v1', 32))
-  const path = join(directory, owner + '.bin')
-  function load(): Profile {
-    const file = lstatSync(path, { throwIfNoEntry: false })
-    if (!file) return { model: null, agents: [friday] }
-    if (!file.isFile() || file.nlink !== 1 || file.size > maxProfile * 2)
-      throw Error('Invalid profile file')
-    const descriptor = openSync(
-      path,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    )
-    let data: Buffer
-    try {
-      data = readFileSync(descriptor)
-    } finally {
-      closeSync(descriptor)
-    }
-    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12), {
-      authTagLength: 16,
-    })
-    decipher.setAuthTag(data.subarray(12, 28))
-    const plain = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()])
-    const profile = JSON.parse(plain.toString('utf8')) as Profile | LegacyProfile
-    if ('agents' in profile) return profile
-    // Keep the old IDs for sessions and workspaces. Persist only on the next explicit edit.
-    const { primary = friday, friends, ...settings } = profile
-    return { ...settings, agents: [primary, ...friends] }
+function historyRequest(input: Record<string, unknown>) {
+  const { op, before, session } = input
+  const agent = agentId(input.agent)
+  check(op === 'list' || op === 'delete' || op === 'read')
+  if (op === 'delete') fields(input, ['agent', 'op', 'session'])
+  else {
+    fields(input, op === 'list' ? ['agent', 'op', 'before'] : ['agent', 'op', 'before', 'session'])
+    check(before === undefined || (Number.isSafeInteger(before) && Number(before) > 0))
   }
-  function save(profile: Profile) {
-    const nonce = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, nonce)
-    const ciphertext = Buffer.concat([
-      cipher.update(JSON.stringify(profile), 'utf8'),
-      cipher.final(),
-    ])
-    const temp = join(directory, randomUUID() + '.tmp')
-    try {
-      writeFileSync(temp, Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]), {
-        flag: 'wx',
-        mode: 0o600,
-        flush: true,
-      })
-      renameSync(temp, path)
-    } finally {
-      rmSync(temp, { force: true })
-    }
-  }
-  return { owner, load, save }
+  if (op === 'list') return { op, agent, before: before as number | undefined } as const
+  check(uuid(session))
+  return { op, agent, session, before: before as number | undefined } as const
 }
 
 type Entry = {
@@ -274,9 +199,40 @@ export function createPersonal(
       launch.port !== Number(address.port || (address.protocol === 'https:' ? 443 : 80)))
   )
     throw Error('FRIDAY_PERSONAL requires a dedicated loopback origin')
-  const directory = directoryFor(launch.db)
+  if (/^agent\.db(?:-wal|-shm|-journal)?$/i.test(basename(launch.db)))
+    throw Error('FRIDAY_PERSONAL requires separate relay and Agent databases')
+  const database = openAgentStore(dirname(launch.db))
   const cache = new Map<string, Entry>()
 
+  function archive(store: BrowserStore, id: string, scope = '') {
+    return transcripts(database.db, store.owner, id, store.codec, scope)
+  }
+  function history(
+    res: ServerResponse,
+    store: BrowserStore,
+    profile: Profile,
+    body: Record<string, unknown>,
+  ) {
+    let request
+    try {
+      request = historyRequest(body)
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    const { agent, op, before, session } = request
+    if (!brain(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
+    const log = archive(store, agent)
+    if (op === 'list') return reply(res, 200, log.list(before))
+    if (op === 'read') {
+      const page = log.read(session, before)
+      return page ? reply(res, 200, page) : reply(res, 404, { error: 'NOT_FOUND' })
+    }
+    if (cache.get(store.owner + ':' + agent)?.bridge.busySession(session))
+      return reply(res, 409, { error: 'SESSION_BUSY' })
+    return log.remove(session)
+      ? reply(res, 200, { ok: true })
+      : reply(res, 404, { error: 'NOT_FOUND' })
+  }
   function evict(key: string, entry: Entry) {
     cache.delete(key)
     for (const res of entry.live) res.destroy()
@@ -292,13 +248,12 @@ export function createPersonal(
   }
   function invalidate(owner: string, before: Profile, after: Profile) {
     const newModel =
-      !!before.detached !== !!after.detached ||
-      JSON.stringify(before.model) !== JSON.stringify(after.model)
+      !!before.detached !== !!after.detached || !isDeepStrictEqual(before.model, after.model)
     for (const [key, entry] of cache) {
       if (entry.owner !== owner) continue
       const previous = brain(before, entry.id)
       const current = brain(after, entry.id)
-      if (newModel || JSON.stringify(previous) !== JSON.stringify(current)) evict(key, entry)
+      if (newModel || !isDeepStrictEqual(previous, current)) evict(key, entry)
     }
   }
 
@@ -310,7 +265,7 @@ export function createPersonal(
     id: string,
     path: string,
   ) {
-    const store = storage(directory, token)
+    const store = database.browser(token)
     const profile = store.load()
     const authorized = paired(store.owner)
     const available = authorized ? agent : undefined
@@ -329,6 +284,7 @@ export function createPersonal(
       const resources = authorized ? catalog : emptyCatalog
       const bridge = createBridge(environment(model, token, origin), {
         transport,
+        history: archive(store, id, store.scope(model, selected)),
         mcpTransport,
         brain: {
           identity: { name: selected.name, gender: selected.gender, persona: selected.persona },
@@ -374,7 +330,7 @@ export function createPersonal(
 
     const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
     if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|agents|reset|inherit)$/.exec(req.url!)?.[1]
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history)$/.exec(req.url!)?.[1]
     if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -386,8 +342,9 @@ export function createPersonal(
     }
     if (!body) return reply(res, 413, { error: 'TOO_LARGE' })
     // No await in this bounded read-modify-replace transaction, so concurrent updates cannot lose data.
-    const store = storage(directory, token)
+    const store = database.browser(token)
     const previous = store.load()
+    if (action === 'history') return history(res, store, previous, body)
     let next: Profile
     try {
       next = change(
@@ -413,7 +370,13 @@ export function createPersonal(
       store.save(next)
       invalidate(store.owner, previous, next)
     }
+    const heads: Record<string, unknown> = {}
+    for (const { id } of next.agents) {
+      const latest = archive(store, id).latest()
+      if (latest) heads[id] = latest
+    }
     reply(res, 200, {
+      ...(Object.keys(heads).length > 0 && { history: heads }),
       model: model && { baseURL: model.baseURL, model: model.model },
       agents: next.agents,
       ...(authorized && local && { local }),
@@ -430,6 +393,7 @@ export function createPersonal(
     },
     close() {
       for (const [key, entry] of cache) evict(key, entry)
+      database.close()
     },
   }
 }

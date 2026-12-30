@@ -77,6 +77,7 @@ export async function startChat(
   const origin = env.FRIDAY_CHAT_ORIGIN ?? 'http://localhost:8080'
   if (!/^https?:\/\//.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin)
     throw new Error('Invalid FRIDAY_CHAT_ORIGIN')
+  const files = await loadAssets(root, env.FRIDAY_PERSONAL === '1')
   const personal =
     env.FRIDAY_PERSONAL === '1'
       ? createPersonal(
@@ -84,7 +85,6 @@ export async function startChat(
           options,
         )
       : undefined
-  const files = await loadAssets(root, Boolean(personal))
   const bridge = env.FRIDAY_WITH_AGENT === '1' ? createBridge(env) : undefined
   const http: RequestListener = (req, res) => {
     res.setHeader('content-security-policy', csp)
@@ -114,13 +114,21 @@ export async function startChat(
     res.writeHead(200, { 'content-type': file.type, 'content-length': file.content.length })
     res.end(file.content)
   }
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  const store = new SqliteEventStore(path)
-  const url = origin.replace(/^http/, 'ws') + '/relay'
-  const relay = await startRelay({ store, host, port, url, http }).catch(async (error) => {
-    await store.close()
-    throw error
-  })
+  async function listen() {
+    let store: SqliteEventStore | undefined
+    try {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      store = new SqliteEventStore(path)
+      const url = origin.replace(/^http/, 'ws') + '/relay'
+      const relay = await startRelay({ store, host, port, url, http })
+      return { store, relay }
+    } catch (error) {
+      personal?.close()
+      await store?.close()
+      throw error
+    }
+  }
+  const { store, relay } = await listen()
   return {
     port: relay.port,
     async close() {

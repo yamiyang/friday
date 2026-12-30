@@ -10,13 +10,21 @@ export interface ComposerProps {
   reply?: { name: string; text: string }
   onCancelReply(): void
   onStop?(): void
+  sendDisabled?: boolean
 }
 
 export function Composer(props: ComposerProps) {
   return <DraftComposer key={props.draft.key} {...props} />
 }
 
-function DraftComposer({ onSend, reply, onCancelReply, draft, onStop }: ComposerProps) {
+function DraftComposer({
+  onSend,
+  reply,
+  onCancelReply,
+  draft,
+  onStop,
+  sendDisabled,
+}: ComposerProps) {
   const [initial] = useState(() => {
     try {
       return { draft: draft.read(), error: false }
@@ -59,7 +67,7 @@ function DraftComposer({ onSend, reply, onCancelReply, draft, onStop }: Composer
   const submit = async () => {
     const { text, version } = current.current
     const value = text.trim()
-    if (!value || pending.current || composing.current || onStop) return
+    if (!value || pending.current || composing.current || onStop || sendDisabled) return
     pending.current = true
     setSending(true)
     try {
@@ -108,7 +116,7 @@ function DraftComposer({ onSend, reply, onCancelReply, draft, onStop }: Composer
           type="button"
           className="icon-btn"
           aria-label={onStop ? '停止生成' : '发送'}
-          disabled={!onStop && (sending || !text.trim())}
+          disabled={!onStop && (sending || sendDisabled || !text.trim())}
           onClick={onStop ?? (() => void submit())}
         >
           <Icon icon={onStop ? Square : Send} />
@@ -117,7 +125,7 @@ function DraftComposer({ onSend, reply, onCancelReply, draft, onStop }: Composer
       <textarea
         placeholder="输入消息，Enter 发送，Shift+Enter 换行"
         aria-label="消息"
-        aria-busy={sending || Boolean(onStop)}
+        aria-busy={sending || Boolean(onStop) || Boolean(sendDisabled)}
         data-testid="composer"
         maxLength={12000}
         value={text}

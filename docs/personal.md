@@ -51,7 +51,7 @@ Saving checks the settings locally. The first chat message contacts the model. A
 
 ## Configure independent Agents
 
-Friday is the first entry in a new Agent list. You can rename, edit or delete it like any other Agent. The list holds up to 21 Agents. Deleting the last one leaves an empty list even after a restart. Open a conversation and select **Agent 设置** to edit its name, optional gender, role and private memory. Write stable facts and preferences in the memory field. Save a blank value to clear those notes. The host injects only that Agent's identity, notes and selected skills into the system prompt. A saved profile replaces the generic coding identity. When you change a profile, Chat starts a fresh session for it and leaves the other conversations running.
+Friday is the first entry in a new Agent list. You can rename, edit or delete it like any other Agent. The list holds up to 21 Agents. Deleting the last one leaves an empty list even after a restart. Open a conversation and select **Agent 设置** to edit its name, optional gender, role and private memory. Write stable facts and preferences in the memory field. Save a blank value to clear those notes. The host injects only that Agent's identity, notes and selected skills into the system prompt. A saved profile replaces the generic coding identity. Editing an Agent clears its model context. Its prior conversations stay available to read. Other Agents keep their own context.
 
 Each Agent can have a different selection from the [local skills and MCP catalog](capabilities.md). A model cannot grant itself tools. MCP calls always require an explicit decision. Configure a capability once in the catalog and opt individual Agents in through their checkboxes. Only the paired browser can use these capabilities.
 
@@ -76,13 +76,31 @@ Choose **+ → 新建 Agent** or click your name → **Agent 管理 → 新建 A
 
 All local Agents share the configured model. Each conversation has its own session, draft and live stream. Human conversations stay in a separate channel. Use **连接远程 Agent** and the [gateway guide](deployment.md#standalone-gateway) to connect a remote gateway. It appears in a separate conversation for this page. Its identity and tools are managed by its operator.
 
+## Resume a conversation
+
+Open a local Agent after reloading the page or restarting the app. Chat loads its most recently active conversation. Use **历史对话** in the chat header to switch threads. Choose **更早的对话** for more threads or **加载更早的消息** inside a long conversation. Reading history makes no model or tool calls.
+
+<img src="agent-history.png" width="440" alt="Two saved conversations in the history picker">
+
+Choose **新对话** for a clean thread. The previous one stays in the list. A conversation is saved when you first send a message. Use the trash button in **历史对话** and confirm to delete one conversation. Wait for any active reply in that conversation to finish first.
+
+| Data | Scope | What happens on deletion |
+| --- | --- | --- |
+| History | One conversation, including messages, completed tool results and usage | Deleting a conversation removes its timeline and results |
+| Model context | Recent completed exchanges and short excerpts of older ones in that conversation | Deleting the thread also removes this context. Changes to the model or Agent settings reset the affected context |
+| Long-term memory | Notes you explicitly save in **Agent 设置**, shared across that Agent’s conversations | Deleting a conversation keeps notes. Edit or clear the field to change them |
+
+Chat never turns a private message or a model response into a pinned note on its own. An interrupted exchange may show only part of the answer. It stays out of future model context. Check the actual workspace before repeating any interrupted action. Approval requests and live thinking are never restored.
+
 ### Upgrading
 
-Restart the personal service and reload Chat. Keep the same browser profile, hostname, port and Chat data directory. Older encrypted profiles load in their existing order with the original IDs, notes, permissions and workspaces. The next successful settings change saves the unified list. Clients built for the earlier settings API need to be updated with the server.
+Before upgrading, copy any text you want to keep from an old tab. Earlier releases held Agent messages only in the page. An upgrade cannot recover lost messages. Restart the personal service and open Chat in the same browser profile on the same hostname and port.
+
+On first access, the app imports that browser’s encrypted settings, Agent IDs, notes and selections into SQLite. It renames the original file to `personal/<browser hash>.bin.migrated` after the transaction commits. This encrypted backup is a snapshot. Later changes and deletions leave it untouched. Keep it private and remove it when you no longer need it. Workspaces remain in place.
 
 ## What persists
 
-- Manually supplied model credentials and Agent profiles are stored in a local encrypted file. Access depends on a random credential kept in this browser profile for this origin. Keep using the same browser profile, hostname, port and data folder. Clearing site storage or changing those settings can make the profile inaccessible. A direct-message recovery phrase cannot restore Agent settings.
-- Never share the browser profile or data directory. Protect the machine and trust software serving the local origin. The model provider can read Agent prompts, character descriptions and responses. Resetting the model clears the active saved provider settings and leaves the Agent list intact.
-- Identities, pinned memory and capability choices persist across restarts. Memory is edited explicitly. Chat never mines private conversations for notes. Agent transcripts are in page memory. Reloading the page or starting a new conversation clears that visible context. Deleting a profile removes its stored notes and revokes its active session. Files in its workspace remain on disk to avoid destroying user work.
-- The personal server listens only on loopback. A localhost invitation cannot connect two different computers. Use a [shared HTTPS deployment](deployment.md#shared-https-installation) for private messaging across devices.
+- The npm launcher stores Agent data in `~/.friday-chat/agent.db` by default. The portable Mac folder uses `.data/agent.db` inside that folder. Set `FRIDAY_CHAT_HOME` to use another directory with the npm launcher. Run one personal service per directory. Stop the service before copying the complete data directory for a backup.
+- The service encrypts content including manually saved model credentials. It uses a random credential in the browser’s site storage. Clearing that storage, moving to another browser profile or switching the origin can make the data inaccessible. The direct-message recovery phrase cannot unlock Agent data. Protect both the browser and the data directory.
+- The model provider can read submitted prompts, the selected Agent’s notes and replies. Disconnecting the provider clears the active override and leaves history readable. Deleting an Agent removes its active settings, notes, conversations, results and context from the database. Workspace files, external logs and separate backups remain.
+- Personal history applies to local Agents. A separately connected remote gateway keeps its previous session behavior. Human messages use their own encrypted relay. For conversations between computers, see [shared HTTPS deployment](deployment.md#shared-https-installation).

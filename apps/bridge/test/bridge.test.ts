@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
-import { bindAddress, createBridge } from '../src/index.js'
+import { bindAddress, createBridge, type History } from '../src/index.js'
 
 const token = randomUUID()
 const env = {
@@ -39,6 +39,7 @@ async function fixture(
   transport = vi.fn<typeof fetch>(),
   overrides: Record<string, string> = {},
   options: {
+    history?: History
     turnMs?: number
     idleMs?: number
     maxSessions?: number
@@ -47,7 +48,8 @@ async function fixture(
     persona?: { name: string; preferences: string }
   } = {},
 ) {
-  const server = createBridge({ ...env, ...overrides }, { transport, ...options })
+  const settings = { ...env, ...overrides }
+  const server = createBridge(settings, { transport, ...options })
   servers.push(server)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -60,7 +62,7 @@ async function fixture(
       body: JSON.stringify(data),
     })
   const run = (message = 'hello', id: string = session) => post('run', { session: id, message })
-  return { request, post, run, base }
+  return { request, post, run, base, server, settings }
 }
 const usage = { completion_tokens: 3, prompt_tokens: 7 }
 const text = (content = 'Hi') =>
@@ -527,4 +529,268 @@ test('a personal brain never inherits operator host tools or legacy instructions
   expect(input.tools).toBeUndefined()
   expect(input.messages[0].content).toContain('Cam')
   expect(input.messages[0].content).not.toContain('unrelated instructions')
+})
+
+function archive(previous: { user: string; assistant: string }[] = []) {
+  const event = vi.fn()
+  const finish = vi.fn()
+  const begin = vi.fn(() => ({ previous, event, finish }))
+  return { begin, event, finish, previous }
+}
+
+test('each durable run uses only the latest committed pairs and releases its slot', async () => {
+  const history = archive([{ user: 'before restart', assistant: 'restored' }])
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(text('first'))
+    .mockResolvedValueOnce(new Response('secret server error', { status: 401 }))
+    .mockResolvedValueOnce(text('third'))
+    .mockResolvedValueOnce(text())
+  const { run, server } = await fixture(transport, {}, { history, maxSessions: 1 })
+  const first = await lines(await run())
+  expect(history.begin).toHaveBeenCalledWith(session, 'hello')
+  expect(history.event.mock.calls).toEqual([[{ type: 'text', text: 'first' }]])
+  expect(history.finish.mock.calls).toEqual([[first.at(-1), 'first']])
+  expect(server.busySession(session)).toBe(false)
+  history.previous.splice(0, 1, { user: 'replaced', assistant: 'fresh' })
+  const error = await lines(await run('second'))
+  expect(error.at(-1)).toEqual({ type: 'error', code: 'PROVIDER_AUTH' })
+  expect(history.finish).toHaveBeenLastCalledWith(error.at(-1), undefined)
+  history.previous.splice(0)
+  await lines(await run('third'))
+  await lines(await run('other', randomUUID()))
+  expect(history.begin).toHaveBeenCalledTimes(4)
+  expect(history.finish).toHaveBeenCalledTimes(4)
+  const messages = (i: number) =>
+    JSON.parse(String(transport.mock.calls[i]![1]!.body)).messages.slice(1)
+  expect(messages(0)).toEqual([
+    { role: 'user', content: 'before restart' },
+    { role: 'assistant', content: 'restored' },
+    { role: 'user', content: 'hello' },
+  ])
+  expect(messages(1)).toEqual([
+    { role: 'user', content: 'replaced' },
+    { role: 'assistant', content: 'fresh' },
+    { role: 'user', content: 'second' },
+  ])
+  expect(messages(2)).toEqual([{ role: 'user', content: 'third' }])
+  expect(messages(3)).toEqual([{ role: 'user', content: 'other' }])
+})
+
+test('durable approvals stay live until resolved, but only the final answer enters context', async () => {
+  const history = archive()
+  const root = await workspace()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(tool('fs_write', args))
+    .mockResolvedValueOnce(text('Saved'))
+  const { run, post, server } = await fixture(
+    transport,
+    { FRIDAY_WORKSPACE: root },
+    { history, maxSessions: 1 },
+  )
+  const turn = await pending(await run())
+  expect(server.busySession(session)).toBe(true)
+  expect((await run('duplicate')).status).toBe(409)
+  expect((await run('other', randomUUID())).status).toBe(429)
+  expect(history.begin).toHaveBeenCalledOnce()
+  expect(history.event.mock.calls.map(([event]) => event)).toEqual(turn.events.slice(1))
+  expect(history.finish).not.toHaveBeenCalled()
+  const decision = { session, id: turn.id, allow: true }
+  expect((await post('approve', decision)).status).toBe(200)
+  const rest = await turn.finish()
+  expect(rest.at(-1)).toEqual({ type: 'done', used: 6, steps: 2 })
+  expect(history.event.mock.calls.map(([event]) => event)).toEqual([
+    ...turn.events.slice(1),
+    rest[0],
+    rest[2],
+  ])
+  expect(history.finish.mock.calls).toEqual([[rest.at(-1), 'Saved']])
+  expect(server.busySession(session)).toBe(false)
+  expect((await post('approve', decision)).status).toBe(409)
+})
+
+test('disconnect while waiting for approval ends a durable turn without a context pair', async () => {
+  const root = await workspace()
+  const history = archive()
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(tool('fs_write', args))
+  const { run, post, server } = await fixture(transport, { FRIDAY_WORKSPACE: root }, { history })
+  const turn = await pending(await run())
+  await turn.reader.cancel()
+  await vi.waitFor(() =>
+    expect(history.finish.mock.calls).toEqual([
+      [{ type: 'error', code: 'DISCONNECTED' }, undefined],
+    ]),
+  )
+  expect(server.busySession(session)).toBe(false)
+  expect((await post('approve', { session, id: turn.id, allow: true })).status).toBe(409)
+  await expect(readFile(join(root, args.path))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+test('reasoning fields, split inline reasoning and reflected credentials stay out of the archive', async () => {
+  const key = env.FRIDAY_API_KEY
+  const frames = [
+    { choices: [{ finish_reason: null, delta: { reasoning_content: 'private' } }] },
+    ...[
+      '<thi',
+      'nk>internal',
+      '</think>Answer ',
+      key.slice(0, 15),
+      key.slice(15),
+      ' <reasoning>secret',
+    ].map((content) => ({ choices: [{ finish_reason: null, delta: { content } }] })),
+    { choices: [{ finish_reason: 'stop', delta: {} }], usage },
+  ]
+  const sse = frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join('') + 'data: [DONE]\n\n'
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(sse, { headers: { 'content-type': 'text/event-stream' } }))
+  const history = archive()
+  const { run } = await fixture(transport, {}, { history })
+  const live = await lines(await run('question ' + token))
+  expect(live).toContainEqual({ type: 'reasoning', text: 'private' })
+  expect(history.begin).toHaveBeenCalledWith(session, 'question [redacted]')
+  const clean = 'Answer [redacted] '
+  expect(history.event.mock.calls).toEqual([[{ type: 'text', text: clean }]])
+  expect(history.finish.mock.calls).toEqual([[{ type: 'done', used: 3, steps: 1 }, clean]])
+})
+
+test('durable tool records redact credentials without changing the live operation', async () => {
+  const root = await workspace()
+  const history = archive()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(tool('fs_write', { ...args, content: token }))
+    .mockResolvedValueOnce(tool('fs_read', { path: args.path }))
+    .mockResolvedValueOnce(text())
+  const { run, post } = await fixture(transport, { FRIDAY_WORKSPACE: root }, { history })
+  const turn = await pending(await run())
+  await post('approve', { session, id: turn.id, allow: true })
+  await turn.finish()
+  expect(await readFile(join(root, args.path), 'utf8')).toBe(token)
+  expect(history.event.mock.calls.map(([event]) => event)).toMatchObject([
+    { type: 'tool', args: { content: '[redacted]' } },
+    { type: 'approval', args: { content: '[redacted]' } },
+    { type: 'result', result: 'written' },
+    { type: 'tool', args: { path: args.path } },
+    { type: 'result', result: '[redacted]' },
+    { type: 'text', text: 'Hi' },
+  ])
+})
+
+test('a rejected begin fails closed without dispatching a model request or holding a slot', async () => {
+  const history = archive()
+  history.begin.mockImplementationOnce(() => {
+    throw Error('private path')
+  })
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text())
+  const { run, server } = await fixture(transport, {}, { history })
+  const failed = await run()
+  expect(failed.status).toBe(503)
+  expect(await failed.json()).toEqual({ error: 'HISTORY_UNAVAILABLE' })
+  expect(server.busySession(session)).toBe(false)
+  expect(transport).not.toHaveBeenCalled()
+  expect(history.finish).not.toHaveBeenCalled()
+  expect((await lines(await run())).at(-1).type).toBe('done')
+})
+
+test('if recording a live operation fails no tool can be run or approved', async () => {
+  const root = await workspace()
+  const history = archive()
+  history.event.mockImplementationOnce(() => {
+    throw Error('write failed')
+  })
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(tool('fs_write', args))
+  const { run, server } = await fixture(
+    transport,
+    { FRIDAY_WORKSPACE: root },
+    { history, turnMs: 300 },
+  )
+  const terminal = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
+  expect(await lines(await run())).toEqual([{ type: 'thinking' }, terminal])
+  expect(history.finish.mock.calls).toEqual([[terminal, undefined]])
+  expect(server.busySession(session)).toBe(false)
+  await expect(readFile(join(root, args.path))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+test.each(['event', 'finish'] as const)(
+  'a failed %s during finalization cannot return a successful response',
+  async (key) => {
+    const history = archive()
+    history[key].mockImplementationOnce(() => {
+      throw Error('private path')
+    })
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text())
+    const { run, server } = await fixture(transport, {}, { history })
+    const terminal = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
+    expect((await lines(await run())).at(-1)).toEqual(terminal)
+    expect(history.finish).toHaveBeenCalledOnce()
+    if (key === 'event') expect(history.finish).toHaveBeenCalledWith(terminal, undefined)
+    expect(server.busySession(session)).toBe(false)
+  },
+)
+
+test('short placeholder API keys are redacted as tokens without damaging ordinary text', async () => {
+  const history = archive()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(text('Took key.test and keyXtest for a spin.'))
+  const { run } = await fixture(transport, { FRIDAY_API_KEY: 'key.test' }, { history })
+  await lines(await run('key.test / key.testing'))
+  expect(history.begin).toHaveBeenCalledWith(session, '[redacted] / key.testing')
+  expect(history.event.mock.calls).toEqual([
+    [{ type: 'text', text: 'Took [redacted] and keyXtest for a spin.' }],
+  ])
+})
+
+test('a reasoning-only reply has no visible answer or context and reports a provider response failure', async () => {
+  const history = archive()
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text('<think>private</think>  '))
+  const { run } = await fixture(transport, {}, { history })
+  const terminal = { type: 'error', code: 'PROVIDER_RESPONSE' }
+  expect((await lines(await run())).at(-1)).toEqual(terminal)
+  expect(history.event).not.toHaveBeenCalled()
+  expect(history.finish.mock.calls).toEqual([[terminal, undefined]])
+})
+
+test('nested and mismatched reasoning tags cannot expose private text in durable replies', async () => {
+  const history = archive()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      text(
+        'before<think>outer<THINK mode="slow">inner</think>private</THINK>after<analysis>hidden</think>secret',
+      ),
+    )
+  const { run } = await fixture(transport, {}, { history })
+  const done = (await lines(await run())).at(-1)
+  expect(history.event.mock.calls).toEqual([[{ type: 'text', text: 'beforeafter' }]])
+  expect(history.finish.mock.calls).toEqual([[done, 'beforeafter']])
+})
+
+test('the authenticated bridge token remains redacted if the caller mutates its settings', async () => {
+  const history = archive()
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(text('Echo ' + token))
+  const { run, settings } = await fixture(transport, {}, { history })
+  settings.FRIDAY_CHAT_TOKEN = randomUUID()
+  const done = (await lines(await run('Sent ' + token))).at(-1)
+  expect(history.begin).toHaveBeenCalledWith(session, 'Sent [redacted]')
+  expect(history.finish.mock.calls).toEqual([[done, 'Echo [redacted]']])
+})
+
+test('a rejected tool result stops further model requests after the original operation', async () => {
+  const root = await workspace()
+  const history = archive()
+  history.event.mockImplementation((event) => {
+    if (event.type === 'result') throw Error('stale')
+  })
+  await writeFile(join(root, args.path), args.content)
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(tool('fs_read', { path: args.path }))
+  const { run } = await fixture(transport, { FRIDAY_WORKSPACE: root }, { history })
+  const terminal = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
+  expect((await lines(await run())).at(-1)).toEqual(terminal)
+  expect(history.finish.mock.calls).toEqual([[terminal, undefined]])
+  expect(transport).toHaveBeenCalledOnce()
 })

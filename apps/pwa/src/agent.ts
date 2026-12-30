@@ -16,6 +16,7 @@ const failures = {
   UNAUTHORIZED: 'Check the agent token.',
   FORBIDDEN: 'Check the agent token.',
   BUSY: 'Agent is busy.',
+  HISTORY_UNAVAILABLE: 'Could not save this conversation.',
   APPROVAL_EXPIRED: 'Approval has expired.',
   HTTP_ERROR: 'Agent request failed.',
   INVALID_APPROVAL: 'Invalid approval.',
@@ -39,6 +40,7 @@ const bridgeErrors = new Set([
   'DENIED',
   'TIMEOUT',
   'RUN_FAILED',
+  'HISTORY_UNAVAILABLE',
   'OUTPUT_LIMIT',
   'PROVIDER_AUTH',
   'PROVIDER_RATE_LIMIT',
@@ -109,6 +111,11 @@ async function request<T>(
     if (response.status === 403) throw new AgentError('FORBIDDEN')
     if (response.status === 409)
       throw new AgentError(action === 'approve' ? 'APPROVAL_EXPIRED' : 'BUSY')
+    if (response.status === 503 && config.personal) {
+      const error = await readJson(response, active).catch(() => null)
+      if (object(error) && error.error === 'HISTORY_UNAVAILABLE')
+        throw new AgentError('HISTORY_UNAVAILABLE')
+    }
     if (!response.ok) throw new AgentError('HTTP_ERROR')
     const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
     if (mime !== (action === 'run' ? 'application/x-ndjson' : 'application/json')) invalid()

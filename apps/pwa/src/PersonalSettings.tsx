@@ -63,7 +63,7 @@ function Actions({ model, agentName, busy, onManual, onRemove, error }: ActionsP
           <p>
             {model
               ? '仅断开 Chat 的模型连接并清除 Chat 单独保存的密钥。不会修改本机 Friday Agent 的配置。'
-              : `确定删除「${agentName}」及其角色设定和长期记忆？工作区文件将保留。此操作无法撤销。`}
+              : `确定删除「${agentName}」及其历史对话、模型上下文、角色设定和长期记忆？工作区文件将保留。此操作无法撤销。`}
           </p>
           <div className="row-end">
             <button type="button" className="btn" onClick={() => setConfirm(false)}>

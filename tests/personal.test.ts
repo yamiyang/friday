@@ -1,11 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  hkdfSync,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
+import { createCipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
   mkdir,
@@ -38,6 +31,9 @@ const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
 const empty = { model: null, agents: [friday] }
 const home = '/local/v1/'
 const session = randomUUID()
+function heads(preview = 'test', id = 'default') {
+  return { history: { [id]: { session, preview, updatedAt: expect.any(Number) } } }
+}
 const roots: string[] = []
 const servers = new Set<Awaited<ReturnType<typeof startChat>>>()
 afterEach(async () => {
@@ -250,14 +246,16 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   expect(await (await f.create(friend)).json()).toEqual(expected)
   expect(f.transport).not.toHaveBeenCalled()
   const { directory } = f.files
-  const names = await readdir(directory)
-  expect(names).toHaveLength(1)
-  expect(names[0]).toMatch(/^[a-f\d]{64}\.bin$/)
-  const path = join(directory, names[0]!)
-  expect((await stat(path)).mode & 0o777).toBe(0o600)
+  expect(await readdir(directory)).toEqual([])
+  const root = join(f.files.root, 'data')
   expect((await stat(directory)).mode & 0o777).toBe(0o700)
-  const raw = await readFile(path)
-  for (const value of [owner, model.apiKey, friend.persona]) expect(raw.includes(value)).toBe(false)
+  for (const name of (await readdir(root)).filter((name) => name.startsWith('agent.db'))) {
+    const path = join(root, name)
+    expect((await stat(path)).mode & 0o777).toBe(0o600)
+    const raw = await readFile(path)
+    for (const value of [owner, model.apiKey, friend.persona])
+      expect(raw.includes(value)).toBe(false)
+  }
   expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
   expect((await f.info('default', other)).status).toBe(409)
   await f.stop()
@@ -436,7 +434,7 @@ test('the least recently used idle agent is evicted while an active stream retai
   await create(friend)
   await send()
   await send(friend.id)
-  expect((await send()).messages).toHaveLength(2)
+  expect((await send()).messages).toHaveLength(4)
   transport.mockImplementationOnce(
     (_url, init) =>
       new Promise((_, reject) =>
@@ -463,20 +461,17 @@ test('reset aborts a live personal turn and removes its cached credentials', asy
       ),
   )
   const live = await run()
-  expect(await (await post(home + 'reset')).json()).toEqual(empty)
+  expect(await (await post(home + 'reset')).json()).toEqual({ ...empty, ...heads() })
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
   await live.body!.cancel().catch(() => undefined)
   expect((await info()).status).toBe(409)
 })
 
 test('stored profiles reject tampering and symlinks without returning filesystem details', async () => {
-  const { files, save, post } = await fixture()
+  const { files, post } = await fixture()
   const { directory } = files
-  await save()
-  const path = join(directory, (await readdir(directory))[0]!)
-  const data = await readFile(path)
-  data[0] = data[0]! ^ 1
-  await writeFile(path, data)
+  const path = join(directory, digest(owner) + '.bin')
+  await writeFile(path, randomBytes(72))
   for (const kind of ['corrupt', 'symlink']) {
     if (kind === 'symlink') {
       await rename(path, path + '.old')
@@ -520,12 +515,14 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect(String(init!.body)).not.toContain(agent.apiKey)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({
     ...linkedState,
+    ...heads('first', friend.id),
     agents: [friday, friend],
   })
   expect((await f.send(friend.id)).messages[1].content).toBe('first')
   await f.stop()
   const unlinked = await fixture(f.files)
   expect(await (await unlinked.post(home + 'state')).json()).toEqual({
+    ...heads('test', friend.id),
     model: null,
     agents: [friday, friend],
   })
@@ -539,7 +536,11 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
   const f = await fixture(undefined, 64, agent)
   await f.send('default', 'inherited')
   const custom = { ...inherited, apiKey: randomUUID() }
-  expect(await (await f.save(custom)).json()).toEqual({ ...linkedState, agent: 'available' })
+  expect(await (await f.save(custom)).json()).toEqual({
+    ...linkedState,
+    ...heads('inherited'),
+    agent: 'available',
+  })
   expect((await f.send('default', 'custom')).messages).toHaveLength(2)
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + custom.apiKey,
@@ -547,25 +548,33 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
   expect((await f.save(inherited)).status).toBe(200)
   expect((await f.send()).messages[1].content).toBe('custom')
   expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
   expect((await f.send()).messages).toHaveLength(2)
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + agent.apiKey,
   )
-  expect(await (await f.post(home + 'reset')).json()).toEqual({ ...empty, agent: 'available' })
+  expect(await (await f.post(home + 'reset')).json()).toEqual({
+    ...empty,
+    ...heads(),
+    agent: 'available',
+  })
   expect((await f.info()).status).toBe(409)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
   expect((await f.send()).messages).toHaveLength(2)
   await f.post(home + 'reset')
   await f.stop()
   const restarted = await fixture(f.files, 64, agent)
   expect(await (await restarted.post(home + 'state')).json()).toEqual({
     ...empty,
+    ...heads(),
     agent: 'available',
   })
   expect((await restarted.save(inherited)).status).toBe(400)
   expect((await restarted.run()).status).toBe(409)
-  expect(await (await restarted.post(home + 'inherit')).json()).toEqual(linkedState)
+  expect(await (await restarted.post(home + 'inherit')).json()).toEqual({
+    ...linkedState,
+    ...heads(),
+  })
   expect((await restarted.info()).status).toBe(200)
 })
 
@@ -662,7 +671,7 @@ test('only an authenticated empty state POST can present a single binding ticket
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
   await live.body!.cancel().catch(() => undefined)
   expect((await f.info()).status).toBe(409)
-  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
+  expect(await (await f.post(home + 'state')).json()).toEqual({ ...empty, ...heads() })
   expect((await f.send('default', 'new browser', other)).messages).toHaveLength(2)
 })
 
@@ -736,7 +745,7 @@ test('primary and peer brains use isolated identities, memories and explicitly s
   ])
     expect((await f.update({ ...peer, ...patch })).status).toBe(400)
   expect((await f.post(home + 'agents', {})).status).toBe(400)
-  const persisted = await readFile(join(f.files.directory, digest(owner) + '.bin'))
+  const persisted = await readFile(join(f.files.root, 'data', 'agent.db'))
   for (const note of [primary.memory, peer.memory]) expect(persisted.includes(note)).toBe(false)
   await f.stop()
   const next = await fixture(f.files, 64, agent, { catalog })
@@ -927,7 +936,7 @@ test('trusted local commands do not bypass separate approval for granted MCP act
 })
 
 test.each([false, true])(
-  'legacy encrypted profile migrates on the first edit (custom Friday %s)',
+  'legacy encrypted profile migrates on the first load (custom Friday %s)',
   async (custom) => {
     const f = await fixture(undefined, 64, mockAgent(), { catalog, local })
     const path = join(f.files.directory, digest(owner) + '.bin')
@@ -952,16 +961,12 @@ test.each([false, true])(
     })
     expect(state).not.toHaveProperty('primary')
     expect(state).not.toHaveProperty('friends')
-    expect(await readFile(path)).toEqual(original)
+    expect(await readFile(path + '.migrated')).toEqual(original)
     const updated = { ...second, name: 'New name' }
     expect((await f.update(updated)).status).toBe(200)
-    const data = await readFile(path)
-    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
-    decipher.setAuthTag(data.subarray(12, 28))
-    const decrypted = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()])
-    expect(JSON.parse(decrypted.toString('utf8'))).toEqual({
-      model: legacy.model,
-      detached: true,
+    expect(await readFile(path + '.migrated')).toEqual(original)
+    expect(await (await f.post(home + 'state')).json()).toEqual({
+      ...state,
       agents: [first, peer, updated],
     })
     if (custom) {
@@ -994,4 +999,213 @@ test('deleting Friday cancels only its own pending work and preserves all other 
   await live.body!.cancel().catch(() => undefined)
   expect((await f.info()).status).toBe(404)
   expect((await f.send(second.id)).messages[1].content).toBe('keep this')
+})
+
+const historyPath = home + 'history'
+const list = { op: 'list', agent: 'default' }
+const read = { op: 'read', agent: 'default', session }
+const forget = { ...read, op: 'delete' }
+test('history is available after restart, replays only completed pairs, and isolates agents, owners and new sessions', async () => {
+  const f = await fixture()
+  await f.save()
+  await f.create(friend)
+  expect(await (await f.post(historyPath, list)).json()).toEqual({ items: [] })
+  await f.send('default', 'remember this')
+  await f.send(friend.id, 'a different topic')
+  await f.stop()
+  const g = await fixture(f.files)
+  const state = await (await g.post(home + 'state')).json()
+  expect(state.history.default).toMatchObject({ session, preview: 'remember this' })
+  expect(state.history[friend.id].preview).toBe('a different topic')
+  const items = await (await g.post(historyPath, list)).json()
+  expect(items.items).toHaveLength(1)
+  expect(items.items[0]).toMatchObject({
+    session,
+    title: 'remember this',
+    preview: 'remember this',
+  })
+  expect((await g.post(historyPath, read, other)).status).toBe(404)
+  expect((await g.post(historyPath, forget, other)).status).toBe(404)
+  expect((await g.post(historyPath, { ...read, agent: second.id })).status).toBe(404)
+  expect((await (await g.post(historyPath, { ...list, before: 1 })).json()).items).toEqual([])
+  expect((await (await g.post(historyPath, { ...read, before: 1 })).json()).turns).toEqual([])
+  const saved = await (await g.post(historyPath, read)).json()
+  expect(saved.turns[0]).toMatchObject({
+    message: 'remember this',
+    thinking: false,
+    parts: [{ type: 'text', text: 'hello' }],
+  })
+  expect(g.transport).not.toHaveBeenCalled()
+  expect((await g.send('default', 'next')).messages.slice(1)).toEqual([
+    { role: 'user', content: 'remember this' },
+    { role: 'assistant', content: 'hello' },
+    { role: 'user', content: 'next' },
+  ])
+  const nextSession = randomUUID()
+  await (
+    await g.post('/local/default/v1/run', { session: nextSession, message: 'a new thread' })
+  ).text()
+  expect(JSON.parse(String(g.transport.mock.calls.at(-1)![1]!.body)).messages).toHaveLength(2)
+  expect((await (await g.post(historyPath, list)).json()).items.map((r: any) => r.session)).toEqual(
+    [nextSession, session],
+  )
+  expect(await (await g.post(historyPath, forget)).json()).toEqual({ ok: true })
+  expect((await g.post(historyPath, read)).status).toBe(404)
+  expect((await g.send()).messages).toHaveLength(2)
+  expect((await g.send(friend.id)).messages[1].content).toBe('a different topic')
+  await g.remove(friend.id)
+  await g.create(friend)
+  expect((await g.post(historyPath, { ...read, agent: friend.id })).status).toBe(404)
+})
+test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
+  const f = await fixture()
+  for (const input of [
+    {},
+    { ...list, op: 'drop' },
+    { ...list, agent: 'x' },
+    { ...list, session },
+    { ...read, session: 1 },
+    { ...list, before: -1 },
+    { ...list, before: 1.9 },
+    { ...list, before: 0 },
+    { ...read, before: '10' },
+    { ...forget, before: 1 },
+    { ...list, owner },
+  ])
+    expect((await f.post(historyPath, input)).status).toBe(400)
+  expect(f.transport).not.toHaveBeenCalled()
+  await f.save()
+  const aborted = vi.fn()
+  f.transport.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((_, reject) =>
+        init!.signal!.addEventListener('abort', () => {
+          aborted()
+          reject(Error('aborted'))
+        }),
+      ),
+  )
+  const live = await f.run()
+  expect((await f.post(historyPath, forget)).status).toBe(409)
+  await live.body!.cancel()
+  await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
+  await vi.waitFor(async () =>
+    expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('INTERRUPTED'),
+  )
+  expect((await f.send()).messages).toHaveLength(2)
+})
+test('tool results survive restart without replaying approvals, commands or raw output as model context', async () => {
+  const agent = mockAgent()
+  const f = await fixture(undefined, 64, agent, { local })
+  f.transport.mockResolvedValueOnce(
+    toolResponse('fs_write', { path: 'saved.txt', content: 'private value' }),
+  )
+  await f.send('default', 'write a note')
+  await f.stop()
+  const g = await fixture(f.files, 64, agent, { local })
+  const data = await (await g.post(historyPath, read)).json()
+  expect(data.turns[0].parts).toContainEqual(
+    expect.objectContaining({
+      type: 'tool',
+      status: 'done',
+      name: 'fs.write',
+      result: expect.stringContaining('written'),
+    }),
+  )
+  const dir = join(f.files.root, 'data', 'workspaces', digest(owner), 'default')
+  await writeFile(join(dir, 'saved.txt'), 'changed')
+  const next = await g.send('default', 'read the conversation')
+  expect(next.messages.slice(1)).toEqual([
+    { role: 'user', content: 'write a note' },
+    { role: 'assistant', content: 'hello' },
+    { role: 'user', content: 'read the conversation' },
+  ])
+  expect(await readFile(join(dir, 'saved.txt'), 'utf8')).toBe('changed')
+  expect(g.transport).toHaveBeenCalledTimes(1)
+})
+
+test('a profile change clears its prior model context even when reverted before the next run, leaving the transcript and notes intact', async () => {
+  const f = await fixture()
+  await f.save()
+  const persona = { ...friday, memory: 'The project is named Friday.' }
+  await f.update(persona)
+  await f.send('default', 'old scope')
+  await f.update({ ...persona, name: 'Different Agent' })
+  await f.update(persona)
+  expect((await f.send('default', 'after undo')).messages).toHaveLength(2)
+  await f.post(home + 'reset')
+  const history = await (await f.post(historyPath, read)).json()
+  expect(history.turns.map((t: { message: string }) => t.message)).toEqual([
+    'old scope',
+    'after undo',
+  ])
+  expect((await (await f.post(home + 'state')).json()).agents).toEqual([persona])
+})
+
+test('saving identical grants and memory preserves a live turn even when the stored field order differs', async () => {
+  const f = await fixture(undefined, 64, mockAgent(), { catalog })
+  const item = { ...primary, id: 'default' }
+  await f.update(item)
+  let release!: (reply: Response) => void
+  const stopped = vi.fn()
+  f.transport.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((resolve, reject) => {
+        release = resolve
+        init!.signal!.addEventListener('abort', () => {
+          stopped()
+          reject(Error('closed'))
+        })
+      }),
+  )
+  const live = await f.run()
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+  expect((await f.update(item)).status).toBe(200)
+  release(answer())
+  expect(stopped).not.toHaveBeenCalled()
+  expect(await live.text()).toContain('"done"')
+  expect((await f.send()).messages).toHaveLength(4)
+})
+
+test('personal history and the encrypted relay must never share the same SQLite path or sidecars', async () => {
+  const files = await prepare()
+  for (const name of ['agent.db', 'AGENT.DB', 'agent.db-wal', 'agent.db-shm', 'agent.db-journal']) {
+    await expect(
+      startChat({ ...files.env, FRIDAY_DB: join(files.root, 'data', name) }, files.dist).then(
+        async (host) => {
+          await host.close()
+        },
+      ),
+    ).rejects.toThrow('FRIDAY_PERSONAL')
+  }
+})
+test('a failed listener releases the personal database alongside the relay', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const f = await fixture()
+  const files = await prepare()
+  const close = vi.spyOn(DatabaseSync.prototype, 'close')
+  try {
+    await expect(
+      startChat(
+        { ...files.env, PORT: new URL(f.base).port, FRIDAY_CHAT_ORIGIN: f.base },
+        files.dist,
+      ),
+    ).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(close).toHaveBeenCalledTimes(2)
+  } finally {
+    close.mockRestore()
+  }
+})
+
+test('personal SQLite handle closes when opening the relay path fails', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const files = await prepare()
+  await mkdir(files.env.FRIDAY_DB, { recursive: true })
+  const close = vi.spyOn(DatabaseSync.prototype, 'close')
+  try {
+    await expect(startChat(files.env, files.dist)).rejects.toThrow()
+    expect(close).toHaveBeenCalledTimes(1)
+  } finally {
+    close.mockRestore()
+  }
 })

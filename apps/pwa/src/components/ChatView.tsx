@@ -1,6 +1,8 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Settings, SquarePen } from 'lucide'
+import { History, Settings, SquarePen } from 'lucide'
+import { HistoryDialog } from './HistoryDialog'
 import type { Direct, DirectState } from '../direct'
+import type { HistoryControls } from '../conversations'
 import { agentSeed } from '../personal'
 import type { Connection } from '../Dialogs'
 import { AgentTurn } from '../Thread'
@@ -22,6 +24,7 @@ interface ChatViewProps {
   now: Date
   link?: Connection
   turns: Turn[]
+  history?: HistoryControls
   onBack(): void
   onSettings(): void
   onReset(): void
@@ -40,6 +43,7 @@ export function ChatView({
   now,
   link,
   turns,
+  history,
   onBack,
   onSettings,
   onReset,
@@ -48,18 +52,23 @@ export function ChatView({
   vote,
   notify,
 }: ChatViewProps) {
+  const [showHistory, setShowHistory] = useState(false)
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [replyTo, setReplyTo] = useState<Peer['messages'][number]>()
   const [contactName, setContactName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const distanceFromEnd = useRef<number>(undefined)
   const { name: title } = peer ?? agent!
   const target = peer ? peer.pubkey : agent!.id
   // Keep drafts written before the first Agent entered the roster.
-  const draft = useMemo(
-    () => session.draft(target === 'default' ? 'agent' : target),
-    [session, target],
-  )
+  const draftKey = history?.session
+    ? target + '/' + history.session
+    : target === 'default'
+      ? 'agent'
+      : target
+  const draft = useMemo(() => session.draft(draftKey), [session, draftKey])
+  const restoring = !!history?.read && !turns.length
   const messages = peer?.messages.slice(-limit) ?? []
   const lastId = messages.at(-1)?.id
   useLayoutEffect(() => {
@@ -68,8 +77,18 @@ export function ChatView({
   }, [lastId])
   useLayoutEffect(() => {
     const el = listRef.current!
-    if (!peer && follow.current) el.scrollTop = el.scrollHeight
-  }, [turns, peer])
+    if (history?.read === 'loading') return
+    if (distanceFromEnd.current !== undefined) {
+      el.scrollTop = el.scrollHeight - distanceFromEnd.current
+      distanceFromEnd.current = undefined
+    } else if (!peer && follow.current) el.scrollTop = el.scrollHeight
+  }, [turns, peer, history?.read])
+
+  function readOlder() {
+    const el = listRef.current!
+    if (turns.length) distanceFromEnd.current = el.scrollHeight - el.scrollTop
+    history!.older()
+  }
 
   const nameOf = (mine: boolean) => (mine ? '我' : title)
   const byId = new Map(messages.map((m) => [m.id, m]))
@@ -122,6 +141,19 @@ export function ChatView({
           </div>
         </div>
         <div className="chat-head-actions">
+          {history && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="历史对话"
+              title="历史对话"
+              aria-expanded={showHistory}
+              disabled={!!onStop || history.read === 'loading'}
+              onClick={() => setShowHistory(true)}
+            >
+              <Icon icon={History} size={18} />
+            </button>
+          )}
           {!peer && link && (
             <button
               type="button"
@@ -144,6 +176,30 @@ export function ChatView({
           </button>
         </div>
       </header>
+
+      {showHistory && history && (
+        <HistoryDialog
+          agent={target}
+          current={history.session}
+          now={now}
+          onClose={() => setShowHistory(false)}
+          onSelect={(id) => {
+            setShowHistory(false)
+            if (id !== history.session) {
+              follow.current = true
+              history.load(id)
+            }
+          }}
+          onDeleted={(id) => {
+            history.forget(id)
+            try {
+              session.draft(target + '/' + id).write('')
+            } catch {
+              notify('对话已删除，无法清除本地草稿。')
+            }
+          }}
+        />
+      )}
 
       {peer?.request && (
         <div className="request-banner">
@@ -178,6 +234,29 @@ export function ChatView({
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64
         }}
       >
+        {history?.read === 'loading' && (
+          <p className="load-more muted" role="status">
+            正在读取历史消息…
+          </p>
+        )}
+        {history?.read === 'failed' && (
+          <div className="row-center">
+            <span role="alert">无法读取历史消息。</span>
+            <button type="button" className="btn small" onClick={readOlder} disabled={!!onStop}>
+              重试
+            </button>
+          </div>
+        )}
+        {history?.before !== undefined && !history.read && (
+          <button
+            type="button"
+            className="btn ghost small load-more"
+            onClick={readOlder}
+            disabled={!!onStop}
+          >
+            加载更早的消息
+          </button>
+        )}
         {peer && peer.messages.length > limit && (
           <button
             type="button"
@@ -212,7 +291,7 @@ export function ChatView({
             </Fragment>
           )
         })}
-        {!peer && !turns.length && (
+        {!restoring && !peer && !turns.length && (
           <div className="chat-empty">
             {link ? (
               <p>已连接 {link.info.name}，发一条消息开始对话。</p>
@@ -261,9 +340,10 @@ export function ChatView({
             )
           })}
       </div>
-      {!peer?.request && (
+      {!restoring && !peer?.request && (
         <Composer
           draft={draft}
+          sendDisabled={history?.read === 'loading' || showHistory}
           reply={replyTo && { name: nameOf(replyTo.mine), text: replyTo.text.slice(0, 80) }}
           onCancelReply={() => setReplyTo(undefined)}
           onSend={send}

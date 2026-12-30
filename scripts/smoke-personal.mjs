@@ -114,8 +114,8 @@ function install() {
   return join(bin, 'friday-chat')
 }
 
-async function openProfile(browser, origin, entry = origin) {
-  const context = await browser.newContext({ serviceWorkers: 'block' })
+async function openProfile(browser, origin, entry = origin, storageState) {
+  const context = await browser.newContext({ serviceWorkers: 'block', storageState })
   await context.route('**/*', (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -179,7 +179,7 @@ async function stateAfter(page, action, perform, ticket) {
   return state
 }
 
-async function send(page, prompt, { asExtra = false, linked = false, profile } = {}) {
+async function send(page, prompt, { asExtra = false, linked = false, profile, prior = [] } = {}) {
   const turn = calls.length
   const composer = page.getByTestId('composer')
   await composer.fill(prompt)
@@ -188,7 +188,7 @@ async function send(page, prompt, { asExtra = false, linked = false, profile } =
     .getByTestId('answer')
     .filter({ hasText: 'Local answer ' + (turn + 1) })
     .waitFor()
-  await page.getByText('1 步 · 3 tokens', { exact: true }).waitFor()
+  await page.locator('.agent-turn').last().getByText('1 步 · 3 tokens', { exact: true }).waitFor()
   assert.equal(await page.locator('.agent-turn .failure').count(), 0)
   const { path, auth, body } = calls[turn]
   assert.equal(path, '/v1/chat/completions')
@@ -204,7 +204,7 @@ async function send(page, prompt, { asExtra = false, linked = false, profile } =
   else assert.equal(body.tools, undefined)
   assert.deepEqual(
     body.messages.filter((m) => m.role === 'user'),
-    [{ role: 'user', content: prompt }],
+    [...prior, prompt].map((content) => ({ role: 'user', content })),
   )
   const system = body.messages.find((m) => m.role === 'system').content
   for (const field of Object.values(extra)) assert.equal(system.includes(field), asExtra)
@@ -329,7 +329,11 @@ async function verifyDeletion(page, peerId) {
   await page.getByText('编辑 Agent', { exact: true }).waitFor()
   await page.getByRole('button', { name: '删除 Agent', exact: true }).click()
   const next = await mutate(page, 'delete', 'default')
-  assert.deepEqual(next, { ...stored, agents: [remaining] })
+  assert.deepEqual(next, {
+    ...stored,
+    history: { [peerId]: stored.history[peerId] },
+    agents: [remaining],
+  })
   assert.deepEqual(await stateAfter(page, 'state', () => page.reload()), next)
   await verifyRows(page, [remaining])
   await row(page, peerId).click()
@@ -337,7 +341,8 @@ async function verifyDeletion(page, peerId) {
   assert.equal(await page.getByTestId('agent-memory').inputValue(), companion.memory)
   await page.getByRole('button', { name: '删除 Agent', exact: true }).click()
   const empty = await mutate(page, 'delete', peerId)
-  assert.deepEqual(empty, { ...stored, agents: [] })
+  const { history, ...settings } = stored
+  assert.deepEqual(empty, { ...settings, agents: [] })
   assert.deepEqual(await stateAfter(page, 'state', () => page.reload()), empty)
   await verifyRows(page, [])
   await openManagement(page)
@@ -376,7 +381,11 @@ async function exercise(browser, origin, baseURL) {
   assert.notEqual(sessions[0].id, sessions[1].id, 'Agents must use distinct sessions')
 
   const restored = await stateAfter(page, 'state', () => page.reload())
-  assert.deepEqual(restored, configured)
+  assert.equal(restored.history[id].preview, '你好，小满')
+  assert.deepEqual(restored, {
+    ...configured,
+    history: { ...configured.history, [id]: restored.history[id] },
+  })
   await verifyRows(page, [firstAgent, { id, ...extra }])
   await screenshot(page, 'sidebar', page.locator('.sidebar'))
   await openManagement(page)
@@ -386,15 +395,19 @@ async function exercise(browser, origin, baseURL) {
   await screenshot(page, 'editor')
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await row(page, id).click()
-  await send(page, '周末去哪儿旅行？', { asExtra: true })
+  await page.getByText('Local answer 2', { exact: true }).waitFor()
+  await send(page, '周末去哪儿旅行？', { asExtra: true, prior: ['你好，小满'] })
   await verifyBrowserStorage(page)
-  const directory = join(home, 'personal')
-  const files = await readdir(directory)
-  assert.equal(files.length, 1)
-  const profile = await readFile(join(directory, files[0]))
-  for (const marker of [providerKey, extra.persona])
-    assert(!profile.includes(marker), 'Unprotected local profile')
 
+  assert.deepEqual(await readdir(join(home, 'personal')), [])
+  const files = (await readdir(home)).filter((name) => name.startsWith('agent.db'))
+  assert(files.includes('agent.db'))
+  for (const file of files) {
+    const profile = await readFile(join(home, file))
+    for (const marker of [providerKey, extra.persona, '你好，小满', 'Local answer 2'])
+      assert(!profile.includes(marker), 'Unprotected personal chat payload')
+  }
+  restart = { port: Number(new URL(origin).port), state: await page.context().storageState(), id }
   const guest = await openUnconfigured(browser, origin)
   await verifyRows(guest, [firstAgent])
   assert.equal(calls.length, 3)
@@ -538,6 +551,18 @@ async function exerciseLinked(browser, origin, baseURL, link) {
   const peerId = await verifyProfiles(page)
   assert.equal(calls.length, 6)
   await verifyTerminal(page)
+  await stateAfter(page, 'state', () => page.reload())
+  await row(page, 'default').click()
+  await page
+    .locator('.agent-turn .tool')
+    .filter({ hasText: 'printf approved' })
+    .getByText('approved', { exact: false })
+    .last()
+    .waitFor()
+  assert.equal(await page.locator('.agent-turn .tool').count(), 2)
+  assert.equal(await page.getByRole('button', { name: '允许一次' }).count(), 0)
+  assert.equal(approvals.length, 1)
+  assert.equal(calls.length, 10)
   await verifyBrowserStorage(page, ticket, ...skills.map((skill) => skill.instructions))
   await verifyDeletion(page, peerId)
 
@@ -579,10 +604,47 @@ async function existingAgent(baseURL) {
   }
 }
 
-async function launch(executable, environment, test) {
-  const reservation = createServer()
-  const port = await listen(reservation)
-  await new Promise((resolve) => reservation.close(resolve))
+async function verifyRestart(origin) {
+  const { page, initial } = await openProfile(browser, origin, origin, restart.state)
+  assert.equal(initial.history[restart.id].preview, '周末去哪儿旅行？')
+  await row(page, restart.id).click()
+  await page.getByText('Local answer 3', { exact: true }).waitFor()
+  assert.equal(await page.getByTestId('answer').count(), 2)
+  assert.equal(calls.length, 10)
+  await send(page, '继续刚才的计划', { asExtra: true, prior: ['你好，小满', '周末去哪儿旅行？'] })
+  const session = sessions.at(-1).id
+  await page.getByRole('button', { name: '新对话', exact: true }).click()
+  await page.getByTestId('answer').first().waitFor({ state: 'hidden' })
+  await send(page, '今天读什么书？', { asExtra: true })
+  assert.notEqual(sessions.at(-1).id, session)
+  const history = page.getByRole('button', { name: '历史对话', exact: true })
+  await history.click()
+  const items = page.getByTestId('history-item')
+  await items.nth(1).waitFor()
+  assert.equal(await items.count(), 2)
+  await screenshot(page, 'history')
+  await items.filter({ hasText: '你好，小满' }).click()
+  await page.getByText('Local answer 11', { exact: true }).waitFor()
+  assert.equal(await page.getByTestId('answer').count(), 3)
+  await history.click()
+  await page.getByTestId('history-delete').first().click()
+  await page.getByRole('button', { name: '确认删除', exact: true }).click()
+  await items.first().waitFor()
+  assert.equal(await items.count(), 1)
+  const state = await stateAfter(page, 'state', () => page.reload())
+  assert.equal(state.history[restart.id].session, session)
+  await row(page, restart.id).click()
+  await page.getByText('Local answer 11', { exact: true }).waitFor()
+  assert.equal(calls.length, 12)
+  assert.deepEqual(failures, [])
+}
+
+async function launch(executable, environment, test, port) {
+  if (!port) {
+    const reservation = createServer()
+    port = await listen(reservation)
+    await new Promise((resolve) => reservation.close(resolve))
+  }
   const child = spawn(executable, ['--no-open', '--port', String(port)], {
     env: environment,
     cwd: scratch,
@@ -606,7 +668,7 @@ async function launch(executable, environment, test) {
   }
 }
 
-let browser
+let browser, restart
 try {
   const executable = install()
   const modelPort = await listen(provider)
@@ -622,8 +684,9 @@ try {
     assert(link && new URL(link).origin === origin, 'Expected a local Friday Agent launch link')
     await exerciseLinked(browser, origin, baseURL, link)
   })
+  await launch(executable, env, verifyRestart, restart.port)
   console.log(
-    'PASS  Offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
+    'PASS  SQLite across process restarts, restored model context and tool results, history switching and deletion, offline install, manual setup, unified Agent creation, editing, deletion, memory and skill isolation, automatic Agent setup, single-use links and terminal approvals',
   )
 } finally {
   await browser?.close()
