@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       friday-being:
-        specifier: file:vendor/friday-being-0.8.0-alpha.4.tgz
-        version: file:vendor/friday-being-0.8.0-alpha.4.tgz
+        specifier: file:vendor/friday-being-0.8.0-alpha.5.tgz
+        version: file:vendor/friday-being-0.8.0-alpha.5.tgz
       ws:
         specifier: ^8.22.0
         version: 8.22.0
@@ -1822,9 +1822,9 @@ packages:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
 
-  friday-being@file:vendor/friday-being-0.8.0-alpha.4.tgz:
-    resolution: {integrity: sha512-X+/rkA59YJ/UpoYRYlyAlgPkYZHXLW+NzbrJrc7+4nuZdm09tkcIS0uNmNMdkEue3ZEBhbkhGzRRP9InZ07RTg==, tarball: file:vendor/friday-being-0.8.0-alpha.4.tgz}
-    version: 0.8.0-alpha.4
+  friday-being@file:vendor/friday-being-0.8.0-alpha.5.tgz:
+    resolution: {integrity: sha512-MANHH3ovAkFSdCCfl3mHAhVz2LawoLQfeOHR+dyP6CvvpGtGhoH1UuVnlDDxC+4iUTaWmD+wTNbc+RYwkCQo+Q==, tarball: file:vendor/friday-being-0.8.0-alpha.5.tgz}
+    version: 0.8.0-alpha.5
     engines: {node: '>=22.18'}
     hasBin: true
     bundledDependencies:
@@ -4865,7 +4865,7 @@ snapshots:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
 
-  friday-being@file:vendor/friday-being-0.8.0-alpha.4.tgz: {}
+  friday-being@file:vendor/friday-being-0.8.0-alpha.5.tgz: {}
 
   fs-extra@9.1.0:
     dependencies:
