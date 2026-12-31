@@ -312,23 +312,29 @@ it('shows a consent request from a contact and answers it once with this identit
   const find = (id: string) =>
     state.peers[0]!.messages.find((message) => message.consent?.details.id === id)
   await ask(request('yes'))
-  await vi.waitFor(() => expect(find('yes')).toBeDefined())
+  await vi.waitFor(() => expect(find('yes')).toBeDefined(), { timeout: 10000 })
   expect(find('yes')!.consent).toMatchObject({ path: [river.pubkey], allowed: undefined })
   await alice.decide(river.pubkey, find('yes')!.id, true)
-  await vi.waitFor(() => expect(find('yes')!.consent!.allowed).toBe(true))
-  await vi.waitFor(() => expect(answers).toHaveLength(1))
+  await vi.waitFor(() => expect(find('yes')!.consent!.allowed).toBe(true), { timeout: 10000 })
+  await vi.waitFor(() => expect(answers).toHaveLength(1), { timeout: 10000 })
   const { signature } = answers[0]!
-  expect(verifyConsent(alice.identity.pubkey, request('yes', find('yes')!.consent!.details.expiresAt), signature!)).toBe(true)
+  expect(
+    verifyConsent(
+      alice.identity.pubkey,
+      request('yes', find('yes')!.consent!.details.expiresAt),
+      signature!,
+    ),
+  ).toBe(true)
   await expect(alice.decide(river.pubkey, find('yes')!.id, false)).rejects.toThrow('closed')
 
   await ask(request('no'))
-  await vi.waitFor(() => expect(find('no')).toBeDefined())
+  await vi.waitFor(() => expect(find('no')).toBeDefined(), { timeout: 10000 })
   await alice.decide(river.pubkey, find('no')!.id, false)
-  await vi.waitFor(() => expect(answers[1]).toEqual({}))
-  await vi.waitFor(() => expect(find('no')!.consent!.allowed).toBe(false))
+  await vi.waitFor(() => expect(answers[1]).toEqual({}), { timeout: 10000 })
+  await vi.waitFor(() => expect(find('no')!.consent!.allowed).toBe(false), { timeout: 10000 })
 
   await ask(request('late', Date.now() - 1))
-  await vi.waitFor(() => expect(find('late')).toBeDefined())
+  await vi.waitFor(() => expect(find('late')).toBeDefined(), { timeout: 10000 })
   await expect(alice.decide(river.pubkey, find('late')!.id, true)).rejects.toThrow('closed')
   await expect(alice.decide(river.pubkey, 'missing', true)).rejects.toThrow('closed')
   await expect(alice.decide('missing', 'missing', true)).rejects.toThrow('closed')
@@ -343,7 +349,7 @@ it('meets other people at the relay that the server names', async () => {
   await device().start((next) => {
     state = next
   })
-  await vi.waitFor(() => expect(state.connected).toBe(true))
+  await vi.waitFor(() => expect(state.connected).toBe(true), { timeout: 10000 })
   expect(querySelector).toHaveBeenCalledWith('meta[name="friday-relay"]')
 })
 

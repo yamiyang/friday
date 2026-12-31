@@ -15,21 +15,13 @@ type Options = {
   history: History
   token: string
   apiKey: string
-  maxBytes?: number
-  idleMs?: number
 }
 
 const line = (value: object) => JSON.stringify(value) + '\n'
 
 // One connection carries an opaque event stream. History is a write-only sink.
-export function createBridge({
-  send,
-  history,
-  apiKey,
-  token,
-  maxBytes = 1048576,
-  idleMs = 45000,
-}: Options) {
+// The sender decides when a turn ends. Only a lost connection or a failed write stops it here.
+export function createBridge({ send, history, apiKey, token }: Options) {
   const active = new Map<string, Promise<void>>()
   async function stream(session: string, message: string, res: ServerResponse) {
     let log
@@ -46,11 +38,6 @@ export function createBridge({
       'content-type': 'application/x-ndjson; charset=utf-8',
       'x-accel-buffering': 'no',
     })
-    let hasTool = false,
-      bytes = 0
-    const watchIdle = () =>
-      setTimeout(() => control.abort(hasTool ? 'STREAM_IDLE_TOOL' : 'STREAM_IDLE'), idleMs)
-    let idle: ReturnType<typeof setTimeout> | undefined = watchIdle()
     let terminal: Success | Failure = { type: 'error', code: 'RUN_FAILED' }
     let answer: string | undefined
     try {
@@ -59,21 +46,13 @@ export function createBridge({
         message,
         (event) => {
           signal.throwIfAborted()
-          const data = line(event)
-          bytes += Buffer.byteLength(data)
-          if (bytes > maxBytes) control.abort('OUTPUT_LIMIT')
-          signal.throwIfAborted()
-          if ('id' in event) hasTool = true
-          clearTimeout(idle)
-          // The sender limits the turn, including how long it waits for a person.
-          idle = event.type === 'approval' ? undefined : watchIdle()
           try {
             log.event(event)
           } catch {
             control.abort('HISTORY_UNAVAILABLE')
           }
           signal.throwIfAborted()
-          res.write(data)
+          res.write(line(event))
         },
         signal,
       )
@@ -87,7 +66,6 @@ export function createBridge({
     } catch {
       // Never expose exception bodies or credentials.
     } finally {
-      clearTimeout(idle)
       res.off('close', closed)
     }
     try {

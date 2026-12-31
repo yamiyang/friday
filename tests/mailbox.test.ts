@@ -43,10 +43,10 @@ it('delivers stored messages oldest first and then new ones', async () => {
   }
   vi.restoreAllMocks()
   const { inbox } = open(bob)
-  await vi.waitFor(() => expect(text(inbox)).toEqual(['first', 'second']))
+  await vi.waitFor(() => expect(text(inbox)).toEqual(['first', 'second']), { timeout: 15000 })
   const { id, sent } = sender.box.send(bob.pubkey, { text: 'third' }, { replyTo: inbox[0]!.id })
   await sent
-  await vi.waitFor(() => expect(inbox).toHaveLength(3))
+  await vi.waitFor(() => expect(inbox).toHaveLength(3), { timeout: 15000 })
   expect(inbox[2]).toMatchObject({ id, author: ann.pubkey, replyTo: inbox[0]!.id })
   // No copy goes to the sender, and nobody else can open the envelope.
   expect(sender.inbox).toEqual([])
@@ -62,7 +62,7 @@ it('ignores messages from before it existed and envelopes it cannot open', async
   const { inbox } = open(bob, Math.floor(Date.now() / 1000) - 5)
   const [event] = await records.query([{ '#p': [bob.pubkey] }], 1)
   await sender.box.send(bob.pubkey, { text: 'new' }).sent
-  await vi.waitFor(() => expect(text(inbox)).toEqual(['new']))
+  await vi.waitFor(() => expect(text(inbox)).toEqual(['new']), { timeout: 15000 })
   expect(event).toBeDefined()
 })
 

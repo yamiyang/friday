@@ -85,7 +85,7 @@ The browser sends a bearer token to the chosen service. Each conversation has a 
 | POST /v1/run | Send `session` and `message` and receive newline-delimited JSON events |
 | POST /v1/approve | Forward a user's decision to the service that requested it |
 
-The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. Human review suspends the stream idle timer. The agent limits the whole turn, so Chat has no deadline for it. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. The agent limits the length, silence and output of a turn. Chat has no timer or size limit for the stream and stops it only on cancellation, a lost connection or a failed transcript write. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
 
 Each event has a `type`, and the UI picks its layout from the type alone.
 

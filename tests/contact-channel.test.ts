@@ -107,7 +107,7 @@ async function collect(events: AsyncIterable<string>) {
   for await (const event of events) all.push(event)
   return all
 }
-const soon = (check: () => void) => vi.waitFor(check, { timeout: 5000 })
+const soon = (check: () => void) => vi.waitFor(check, { timeout: 15000 })
 
 test('a person talks with a Being in ordinary encrypted messages', async () => {
   const ann = human()

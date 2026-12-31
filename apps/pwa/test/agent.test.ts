@@ -197,8 +197,6 @@ test('streams each typed event in order across arbitrary byte boundaries includi
 test.each([
   'DENIED',
   'TIMEOUT',
-  'STREAM_IDLE',
-  'STREAM_IDLE_TOOL',
   'RUN_FAILED',
   'BODY_UNAVAILABLE',
   'STEP_LIMIT_REACHED',
@@ -266,7 +264,7 @@ test.each([
   '{',
   '{"type":"thinking"}\n',
   new Uint8Array([0xff]),
-  'x'.repeat(2 ** 21 + 1),
+  'x'.repeat(2 ** 21),
 ])('reject broken or incomplete streams %#', async (data) => {
   respond(stream(data))
   await expect(run()).rejects.toThrow('Invalid agent response')
@@ -392,80 +390,39 @@ test('reports local persistence failures before or during a run, isolating other
   expect(emit).toHaveBeenCalledExactlyOnceWith(error)
 })
 
-test('aborts a request with no headers and bounds the wait even if fetch ignores its signal', async () => {
-  vi.useFakeTimers()
+test.each(['probe', 'run'])('a %s ends even if fetch ignores its signal', async (kind) => {
   vi.stubGlobal('fetch', transport)
   transport.mockImplementationOnce(() => new Promise(() => {}))
+  const control = new AbortController()
+  if (kind === 'probe') vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(control.signal)
   const failure = vi.fn()
-  void run().catch(failure)
-  await vi.advanceTimersByTimeAsync(60_000)
+  const pending = (kind === 'run' ? run(vi.fn(), control.signal) : probe(config)).catch(failure)
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+  control.abort()
+  await pending
   expect(transport.mock.calls[0]![1]!.signal!.aborted).toBe(true)
-  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE' }))
-  expect(vi.getTimerCount()).toBe(0)
+  expect(failure).toHaveBeenCalledWith(
+    expect.objectContaining(kind === 'run' ? { name: 'AbortError' } : { code: 'TIMEOUT' }),
+  )
 })
 
-function pendingStream() {
+test('a turn has no timer or size limit of its own', async () => {
   vi.useFakeTimers()
+  const limit = vi.spyOn(AbortSignal, 'timeout')
   let writer!: ReadableStreamDefaultController<Uint8Array>
-  const cancel = vi.fn()
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      writer = controller
-    },
-    cancel,
-  })
-  respond(stream(body))
+  respond(stream(new ReadableStream<Uint8Array>({ start: (c) => void (writer = c) })))
   const push = (event: AgentEvent) =>
     writer.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n'))
   const receive = vi.fn()
-  const failure = vi.fn()
-  const result = run(receive).catch(failure)
-  return { push, body, cancel, receive, failure, result }
-}
-
-test('empty and thinking events do not keep a blocked response alive', async () => {
-  const { push, body, cancel, receive, failure } = pendingStream()
-  await vi.advanceTimersByTimeAsync(45_000)
-  push({ type: 'thinking' })
-  push({ type: 'text', text: '' })
-  push({ type: 'reasoning', text: ' ' })
-  await vi.advanceTimersByTimeAsync(15_000)
-  expect(receive).toHaveBeenCalledTimes(2)
-  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE' }))
-  expect(cancel).toHaveBeenCalledOnce()
-  expect(body.locked).toBe(false)
-})
-
-test('visible reasoning and answer deltas renew the idle timer until completion', async () => {
-  const { push, failure, result } = pendingStream()
-  await vi.advanceTimersByTimeAsync(50_000)
-  push({ type: 'reasoning', text: 'progress' })
-  for (let i = 0; i < 100; i++) {
-    await vi.advanceTimersByTimeAsync(50_000)
-    push({ type: 'text', text: 'response' })
-  }
-  await vi.advanceTimersByTimeAsync(50_000)
+  const result = run(receive)
+  await vi.advanceTimersByTimeAsync(600 * 60_000)
+  push({ type: 'approval', ...call })
+  await vi.advanceTimersByTimeAsync(300 * 60_000)
+  for (let i = 0; i < 3; i++) push({ type: 'text', text: 'x'.repeat(2 ** 20) })
   push(done)
   await result
-  expect(failure).not.toHaveBeenCalled()
+  expect(receive).toHaveBeenCalledTimes(5)
+  expect(receive).toHaveBeenLastCalledWith(done)
+  expect(limit).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
-})
-
-test('the idle timer pauses for tool approval, resumes after the result and flags possible side effects', async () => {
-  const { push, failure, cancel } = pendingStream()
-  push({ type: 'tool', ...call })
-  push({ type: 'approval', ...call })
-  await vi.advanceTimersByTimeAsync(998 * 60_000)
-  expect(cancel).not.toHaveBeenCalled()
-  push({ type: 'result', id, name: call.name, result: 'approved' })
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE_TOOL' }))
-  expect(cancel).toHaveBeenCalledOnce()
-})
-
-test('standalone tool results also mark subsequent timeouts as a possible side effect', async () => {
-  const { push, failure } = pendingStream()
-  push({ type: 'result', id, name: call.name, result: 'approved' })
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE_TOOL' }))
 })

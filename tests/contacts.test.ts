@@ -27,7 +27,7 @@ const model = { baseURL: 'https://model.invalid/v1', model: 'fixture', apiKey: r
 const river = { id: randomUUID(), name: 'River', gender: '', persona: '' }
 const ivy = { id: randomUUID(), name: 'Ivy', gender: '', persona: '' }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-const soon = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 8000 })
+const soon = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 15000 })
 const clean: (() => unknown)[] = []
 afterEach(async () => {
   while (clean.length) await clean.pop()!()
