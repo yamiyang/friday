@@ -129,7 +129,7 @@ export function Sidebar({
               </span>
               <span className="conv-bottom">
                 <span className="conv-preview">{c.preview}</span>
-                {c.type === 'agent' && <span className="badge">Agent</span>}
+                {c.type === 'agent' && <span className="badge">Being</span>}
                 {c.isRequest && <span className="badge tone-warning">陌生人</span>}
               </span>
             </span>

@@ -224,3 +224,19 @@ test('validates the endpoint before a matching credential lookup', () => {
   expect(launch({})).toBeUndefined()
   expect(security).not.toHaveBeenCalled()
 })
+
+test('uses the native Being keychain binding before the old Chat binding', () => {
+  profile()
+  mkdirSync(join(home, '.friday', 'being'))
+  save(join(home, '.friday', 'being', 'keychain.json'), binding)
+  save(metadata, { ...binding, baseURL: 'https://other.invalid' })
+  security.mockReturnValue(apiKey + '\n')
+  expect(launch({})?.agent.apiKey).toBe(apiKey)
+})
+
+test('inherits compatible model transport preferences without loading host options', () => {
+  profile({ stream: false, tokenParameter: 'max_tokens', timeoutMs: 12345, workspace: 'private' })
+  const settings = launch()!.agent
+  expect(settings).toMatchObject({ stream: false, tokenParameter: 'max_tokens', timeoutMs: 12345 })
+  expect(settings).not.toHaveProperty('workspace')
+})

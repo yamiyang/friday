@@ -159,21 +159,6 @@
   font-size: 13px;
 }
 
-.profile-note {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: -8px;
-}
-.profile-note span:last-child {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-.profile-access {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-}
 .profile-host {
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -186,86 +171,11 @@
   display: block;
   margin-bottom: 4px;
 }
-.profile-grants {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-inline-size: 0;
-}
-.profile-grants legend {
-  font-weight: 600;
-  padding: 0;
-  margin-bottom: 2px;
-}
-.profile-grants > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
-  gap: 6px;
-  margin-top: 8px;
-}
-.profile-grants label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 10px;
-  font-size: 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.profile-grants input {
-  margin: 0;
-  flex-shrink: 0;
-}
-.profile-grants label:hover {
-  background: var(--hover);
-}
-.profile-grants label:has(input:checked) {
-  border-color: var(--line-strong);
-  background: var(--mine);
-}
 .personal-editor .personal-actions {
   position: sticky;
   bottom: -20px;
   padding: 12px 0 16px;
   margin-bottom: -16px;
   background: var(--surface);
-  border-top: 1px solid var(--line);
-}
-
-.auto-memory {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.auto-memory label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.auto-memory .auto-assist {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-.auto-memory input {
-  margin: 0;
-}
-.auto-memory ul {
-  margin: 0;
-  list-style: none;
-  padding: 0;
-  max-height: 210px;
-  overflow: auto;
-}
-.auto-memory li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding-block: 6px;
   border-top: 1px solid var(--line);
 }

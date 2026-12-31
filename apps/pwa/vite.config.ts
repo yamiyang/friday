@@ -41,7 +41,6 @@ export default defineConfig({
   server: {
     proxy: {
       '/relay': { target: 'ws://localhost:7447', ws: true },
-      '/agent': { target: 'http://127.0.0.1:8788', rewrite: (p) => p.slice(6) },
     },
   },
 })

@@ -16,7 +16,7 @@ FROM node:22.23.2-bookworm-slim
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 FRIDAY_DB=.data/messages.db
 WORKDIR /app
 RUN install -d -m 0700 -o node -g node /app/.data
-COPY --from=build /source/dist ./dist
+COPY --from=build /source/dist/chat.mjs ./dist/chat.mjs
 COPY --from=build /source/apps/pwa/dist ./apps/pwa/dist
 COPY --from=build /ws ./node_modules/ws
 USER node

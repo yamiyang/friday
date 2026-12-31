@@ -12,7 +12,7 @@ const settings = {
 
 await build({
   ...settings,
-  entryPoints: { chat: 'scripts/chat.ts', server: 'apps/bridge/src/server.ts' },
+  entryPoints: { chat: 'scripts/chat.ts' },
   external: ['ws'],
 })
 

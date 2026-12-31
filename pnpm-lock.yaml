@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      friday-being:
+        specifier: file:vendor/friday-being-0.8.0-alpha.1.tgz
+        version: file:vendor/friday-being-0.8.0-alpha.1.tgz
       ws:
         specifier: ^8.22.0
         version: 8.22.0
@@ -40,14 +43,7 @@ importers:
         specifier: ^5.0.5
         version: 5.0.5(@types/node@24.19.2)(@vitest/coverage-v8@5.0.5)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(terser@5.51.2))
 
-  apps/bridge:
-    dependencies:
-      '@friday/body':
-        specifier: workspace:*
-        version: link:../../vendor/friday/packages/body
-      friday-being:
-        specifier: workspace:*
-        version: link:../../vendor/friday-being
+  apps/bridge: {}
 
   apps/pwa:
     dependencies:
@@ -201,83 +197,6 @@ importers:
       '@friday/core':
         specifier: workspace:*
         version: link:../core
-
-  vendor/friday-being:
-    dependencies:
-      fridai-sdk:
-        specifier: file:../fridai-sdk-3.1.0.tgz
-        version: file:vendor/fridai-sdk-3.1.0.tgz
-
-  vendor/friday/packages/agent:
-    dependencies:
-      '@friday/body':
-        specifier: workspace:*
-        version: link:../body
-      '@friday/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@friday/memory':
-        specifier: workspace:*
-        version: link:../memory
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@friday/provider-compatible':
-        specifier: workspace:*
-        version: link:../provider-compatible
-      '@friday/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-
-  vendor/friday/packages/body:
-    dependencies:
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-
-  vendor/friday/packages/harness:
-    dependencies:
-      '@friday/kernel':
-        specifier: workspace:*
-        version: link:../kernel
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-
-  vendor/friday/packages/kernel:
-    dependencies:
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-
-  vendor/friday/packages/memory:
-    dependencies:
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@friday/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-
-  vendor/friday/packages/protocol: {}
-
-  vendor/friday/packages/provider-compatible:
-    dependencies:
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-
-  vendor/friday/packages/runtime:
-    dependencies:
-      '@friday/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@friday/kernel':
-        specifier: workspace:*
-        version: link:../kernel
-      '@friday/protocol':
-        specifier: workspace:*
-        version: link:../protocol
 
 packages:
 
@@ -1903,10 +1822,13 @@ packages:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
 
-  fridai-sdk@file:vendor/fridai-sdk-3.1.0.tgz:
-    resolution: {integrity: sha512-mfcfCPSqp+lX2V1IGFpjoLszYvYbJSriOxqHPmM4WaNpJfG6DJPy6aAyBkQW7Chld9Wjtnz4AjYnYHma7XE2jg==, tarball: file:vendor/fridai-sdk-3.1.0.tgz}
-    version: 3.1.0
+  friday-being@file:vendor/friday-being-0.8.0-alpha.1.tgz:
+    resolution: {integrity: sha512-OUx6s4CmGkoaKp2XdUJvZXj4jQD9/x8g71SfppZRjs/pxwwQDoDrNzCW8VBk/njWs0sDZVQwPQPxYLrKUH6iew==, tarball: file:vendor/friday-being-0.8.0-alpha.1.tgz}
+    version: 0.8.0-alpha.1
     engines: {node: '>=22.18'}
+    hasBin: true
+    bundledDependencies:
+      - fridai-sdk
 
   fs-extra@9.1.0:
     resolution: {integrity: sha512-hcg3ZmepS30/7BSFqRvoo3DOMQu7IjqxO5nCDt+zM9XWjb33Wg7ziNT+Qvqbuc3+gWpzO02JubVyk2G4Zvo1OQ==}
@@ -4943,7 +4865,7 @@ snapshots:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
 
-  fridai-sdk@file:vendor/fridai-sdk-3.1.0.tgz: {}
+  friday-being@file:vendor/friday-being-0.8.0-alpha.1.tgz: {}
 
   fs-extra@9.1.0:
     dependencies:

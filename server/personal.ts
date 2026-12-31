@@ -1,45 +1,39 @@
+import { randomUUID } from 'node:crypto'
+import { openLibrary, validateProvider } from 'friday-being/client'
+import { homedir } from 'node:os'
+
 import { isDeepStrictEqual } from 'node:util'
-import { lstatSync, mkdirSync } from 'node:fs'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
-import { autoMemory, learner } from './auto-memory'
 import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { basename, dirname, join } from 'node:path'
-import { bridgeSettings, createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
+import { basename, dirname } from 'node:path'
+import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 
-import type { Catalog } from '../apps/bridge/src/capabilities'
-
-type Local = { workspace?: string; exec: boolean; trust: boolean }
-const emptyCatalog: Catalog = { skills: [], mcp: [] }
-const maxAgents = 21
-type LinkedAgent = Readonly<Model> & Binding
+type LinkedAgent = Readonly<Model> &
+  Binding & {
+    stream?: boolean
+    tokenParameter?: 'max_tokens' | 'max_completion_tokens'
+    timeoutMs?: number
+  }
 type Binding = {
   readonly owner: string
   pair?(owner: string, ticket: string): void
 }
-type Launch = { host: string; port: number; origin: string; db: string; managed: boolean }
+type Launch = { host: string; port: number; origin: string; db: string }
 export type PersonalOptions = {
   transport?: typeof fetch
   maxBridges?: number
   agent?: LinkedAgent
   binding?: Binding
-  catalog?: Catalog
-  local?: Local
-  mcpTransport?: typeof fetch
+  beingHome?: string
+  env?: NodeJS.ProcessEnv
 }
 const maxBody = 256 * 1024
 
-// Forward just the selected model. Never inherit the Agent workspace or host tools.
-function environment(model: Model, token: string, origin: string) {
-  return {
-    FRIDAY_BASE_URL: model.baseURL,
-    FRIDAY_MODEL: model.model,
-    FRIDAY_API_KEY: model.apiKey,
-    FRIDAY_CHAT_TOKEN: token,
-    FRIDAY_CHAT_ORIGIN: origin,
-  }
+function validate(model: Model, token: string) {
+  check(model.apiKey !== token && model.model !== token && model.model !== model.apiKey)
+  validateProvider(model)
 }
-
 function check(condition: unknown): asserts condition {
   if (!condition) throw Error('Invalid profile')
 }
@@ -48,66 +42,28 @@ function fields(value: unknown, keys: string[]): asserts value is Record<string,
   check(Object.keys(value).every((key) => keys.includes(key)))
 }
 function text(value: unknown, limit: number): string {
-  check(typeof value === 'string' && value.length <= limit)
+  check(typeof value === 'string' && !value.includes('\0') && value.length <= limit)
   return value
 }
-function selection(input: unknown, resources: { id: string }[]) {
-  check(Array.isArray(input) && input.length <= 12 && new Set(input).size === input.length)
-  const allowed = new Set(resources.map((r) => r.id))
-  return input.map((id) => {
-    check(allowed.has(id))
-    return id as string
-  })
-}
-
 function agentId(value: unknown) {
   const id = text(value, 36).toLowerCase()
   check(id === 'default' || uuid(id))
   return id
 }
 
-function parseAgent(value: unknown, catalog: Catalog): AgentProfile {
-  fields(value, [
-    'id',
-    'name',
-    'gender',
-    'persona',
-    'memory',
-    'autoMemory',
-    'modelMemory',
-    'skills',
-    'mcp',
-  ])
-  check(value.autoMemory === undefined || typeof value.autoMemory === 'boolean')
-  check(value.modelMemory === undefined || typeof value.modelMemory === 'boolean')
-  const id = agentId(value.id)
+function parseAgent(value: unknown): AgentProfile {
+  fields(value, ['id', 'name', 'gender', 'persona'])
   const name = text(value.name, 40).trim()
   check(name)
   return {
-    id,
+    id: agentId(value.id),
     name,
     gender: text(value.gender, 20),
     persona: text(value.persona, 2000),
-    ...(value.autoMemory !== undefined && { autoMemory: value.autoMemory }),
-    ...(value.modelMemory !== undefined && { modelMemory: value.modelMemory }),
-    ...('memory' in value && { memory: text(value.memory, 4000) }),
-    ...('skills' in value && { skills: selection(value.skills, catalog.skills) }),
-    ...('mcp' in value && { mcp: selection(value.mcp, catalog.mcp) }),
   }
 }
-
-function brain(profile: Profile, id: string) {
+function lookup(profile: Profile, id: string) {
   return profile.agents.find((agent) => agent.id === id)
-}
-
-function workspace(db: string, owner: string, id: string) {
-  let root = dirname(db)
-  for (const part of ['workspaces', owner, id]) {
-    root = join(root, part)
-    mkdirSync(root, { recursive: true, mode: 0o700 })
-    if (!lstatSync(root).isDirectory()) throw Error('Invalid workspace')
-  }
-  return root
 }
 
 function change(
@@ -115,8 +71,6 @@ function change(
   action: string,
   input: Record<string, unknown>,
   token: string,
-  origin: string,
-  catalog: Catalog,
 ): Profile {
   if (action === 'model') {
     fields(input, ['model', 'baseURL', 'apiKey'])
@@ -130,31 +84,18 @@ function change(
         ? profile.model.apiKey
         : ''
     const next = { model, baseURL, apiKey }
-    bridgeSettings(environment(next, token, origin))
+    validate(next, token)
     return { ...profile, model: next }
   }
   if (action === 'agents') {
-    const { op } = input
-    const agents = profile.agents.slice()
-    if (op === 'delete') {
-      fields(input, ['op', 'id'])
-      const id = agentId(input.id)
-      const index = agents.findIndex((item) => item.id === id)
-      check(index >= 0)
-      agents.splice(index, 1)
-    } else {
-      fields(input, ['op', 'agent'])
-      const next = parseAgent(input.agent, catalog)
-      const index = agents.findIndex((item) => item.id === next.id)
-      if (op === 'create') {
-        check(index < 0 && next.id !== 'default' && agents.length < maxAgents)
-        agents.push(next)
-      } else {
-        check(op === 'update' && index >= 0)
-        agents[index] = next
-      }
-    }
-    return { ...profile, agents }
+    fields(input, ['op', 'agent'])
+    const next = parseAgent(input.agent)
+    check(
+      input.op === 'create' &&
+        next.id !== 'default' &&
+        !profile.agents.some((v) => v.id === next.id || v.name === next.name),
+    )
+    return { ...profile, agents: [...profile.agents, next] }
   }
   fields(input, [])
   if (action === 'state') return profile
@@ -185,15 +126,10 @@ function historyRequest(input: Record<string, unknown>) {
 type Entry = {
   owner: string
   id: string
-  paired: boolean
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
-  learning: ReturnType<typeof learner>
+  person: ReturnType<ReturnType<typeof openLibrary>['open']>
 }
-function labels({ id, name }: { id: string; name: string }) {
-  return { id, name }
-}
-
 export function createPersonal(
   launch: Launch,
   {
@@ -201,14 +137,12 @@ export function createPersonal(
     maxBridges = 64,
     agent,
     binding = agent,
-    catalog = emptyCatalog,
-    local,
-    mcpTransport,
+    beingHome = homedir(),
+    env = process.env,
   }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
   if (
-    launch.managed ||
     launch.host !== '127.0.0.1' ||
     !['127.0.0.1', 'localhost'].includes(address.hostname) ||
     (launch.port !== 0 &&
@@ -218,10 +152,13 @@ export function createPersonal(
   if (/^agent\.db(?:-wal|-shm|-journal)?$/i.test(basename(launch.db)))
     throw Error('FRIDAY_PERSONAL requires separate relay and Agent databases')
   const database = openAgentStore(dirname(launch.db))
+  let native: ReturnType<typeof openLibrary> | undefined
+  const library = () => (native ??= openLibrary(beingHome, env))
   const cache = new Map<string, Entry>()
+  const retiring = new Set<Promise<void>>()
 
-  function archive(store: BrowserStore, id: string, scope = '') {
-    return transcripts(database.db, store.owner, id, store.codec, scope)
+  function archive(store: BrowserStore, id: string) {
+    return transcripts(database.db, store.owner, id, store.codec)
   }
   function history(
     res: ServerResponse,
@@ -236,85 +173,85 @@ export function createPersonal(
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     const { agent, op, before, session } = request
-    if (!brain(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
+    if (!lookup(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
     const log = archive(store, agent)
     if (op === 'list') return reply(res, 200, log.list(before))
     if (op === 'read') {
       const page = log.read(session, before)
       return page ? reply(res, 200, page) : reply(res, 404, { error: 'NOT_FOUND' })
     }
-    if (cache.get(store.owner + ':' + agent)?.bridge.busySession(session))
-      return reply(res, 409, { error: 'SESSION_BUSY' })
-    return log.remove(session)
-      ? reply(res, 200, { ok: true })
-      : reply(res, 404, { error: 'NOT_FOUND' })
+    const key = store.owner + ':' + agent
+    const entry = cache.get(key)
+    if (entry?.bridge.busySession(session)) return reply(res, 409, { error: 'SESSION_BUSY' })
+    if (!log.remove(session)) return reply(res, 404, { error: 'NOT_FOUND' })
+    if (entry?.person.viewing(session)) evict(key, entry)
+    return reply(res, 200, { ok: true })
   }
-  function memoryRequest(
-    res: ServerResponse,
-    store: BrowserStore,
-    profile: Profile,
-    body: Record<string, unknown>,
-  ) {
-    const { op, id } = body
-    let agent
+  function insight(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
+    let id
+    const { session } = body
     try {
-      agent = agentId(body.agent)
-      check(op === 'list' || op === 'forget' || op === 'clear')
-      fields(body, op === 'forget' ? ['op', 'id', 'agent'] : ['op', 'agent'])
-      if (op === 'forget') check(uuid(id))
+      fields(body, ['op', 'agent', 'session'])
+      id = agentId(body.agent)
+      check(body.op === 'inspect' && (session === undefined || uuid(session)))
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    if (!brain(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
-    const notes = autoMemory(database.db, store, agent)
-    if (op === 'forget' && !notes.forget(id as string))
-      return reply(res, 404, { error: 'NOT_FOUND' })
-    if (op === 'clear') notes.clear()
-    if (op !== 'list') cache.get(store.owner + ':' + agent)?.learning.cancel()
-    return reply(res, 200, { items: notes.list() })
+    const selected = lookup(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    const person = library().open(selected)
+    return reply(res, 200, person.inspect((session as string | undefined) ?? 'inspection'))
   }
 
   function evict(key: string, entry: Entry) {
-    entry.learning.cancel()
     cache.delete(key)
     for (const res of entry.live) res.destroy()
-    entry.bridge.close()
+
+    const settled = entry.bridge.drained().then(() => entry.person.drain())
+    retiring.add(settled)
+    void settled.finally(() => retiring.delete(settled))
   }
   function paired(owner: string) {
     const bound = binding?.owner
-    // Drop stale host grants and sessions when a ticket changes browser ownership.
+    // Close stale connections when a ticket changes browser ownership.
     for (const [key, entry] of cache) {
-      if (entry.paired !== (entry.owner === bound)) evict(key, entry)
+      if (entry.owner !== bound) evict(key, entry)
     }
     return bound === owner
   }
-  function invalidate(owner: string, before: Profile, after: Profile) {
+  function invalidate(before: Profile, after: Profile) {
     const newModel =
       !!before.detached !== !!after.detached || !isDeepStrictEqual(before.model, after.model)
     for (const [key, entry] of cache) {
-      if (entry.owner !== owner) continue
-      const previous = brain(before, entry.id)
-      const current = brain(after, entry.id)
+      const previous = lookup(before, entry.id)
+      const current = lookup(after, entry.id)
       if (newModel || !isDeepStrictEqual(previous, current)) evict(key, entry)
     }
   }
 
-  function route(
-    req: IncomingMessage,
-    res: ServerResponse,
-    token: string,
-    origin: string,
-    id: string,
-    path: string,
-  ) {
+  function route(res: ServerResponse, token: string, id: string, input?: Record<string, unknown>) {
     const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
     const profile = store.load()
-    const authorized = paired(store.owner)
-    const available = authorized ? agent : undefined
-    const model = activeModel(profile, available)
-    const selected = brain(profile, id)
+    const model = activeModel(profile, agent)
+    const selected = lookup(profile, id)
     if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
+
+    let turn: { session: string; message: string } | undefined
+    if (input) {
+      const { session, message } = input
+      if (
+        Object.keys(input).length !== 2 ||
+        !uuid(session) ||
+        typeof message !== 'string' ||
+        !message.trim() ||
+        message.length > 4096
+      )
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      turn = { session, message }
+    }
+
     const key = store.owner + ':' + id
     let entry = cache.get(key)
     if (!entry) {
@@ -323,44 +260,35 @@ export function createPersonal(
         if (!idle) return reply(res, 429, { error: 'AGENT_LIMIT' })
         evict(...idle)
       }
-      const resources = authorized ? catalog : emptyCatalog
-      const learning = learner(
-        autoMemory(database.db, store, id),
-        selected.modelMemory ? model : undefined,
+      const person = library().open(selected, {
+        baseURL: model.baseURL,
+        apiKey: model.apiKey,
+        model: model.model,
         transport,
-      )
-      const enabled = selected.autoMemory !== false
-      const bridge = createBridge(environment(model, token, origin), {
-        transport,
-        history: transcripts(
-          database.db,
-          store.owner,
-          id,
-          store.codec,
-          store.scope(model, selected),
-          enabled ? learning.completed : undefined,
-        ),
-        mcpTransport,
-        brain: {
-          identity: { name: selected.name, gender: selected.gender, persona: selected.persona },
-          memory: selected.memory,
-          recall: enabled ? learning.recall : undefined,
-          skills: resources.skills.filter((s) => selected.skills?.includes(s.id)),
-          mcp: resources.mcp.filter((m) => selected.mcp?.includes(m.id)),
-        },
-        local:
-          authorized && local
-            ? { ...local, root: local.workspace ?? workspace(launch.db, store.owner, id) }
-            : undefined,
+        ...(model === agent
+          ? {
+              stream: agent.stream,
+              tokenParameter: agent.tokenParameter,
+              timeoutMs: agent.timeoutMs,
+            }
+          : {}),
       })
-      entry = { owner: store.owner, id, paired: authorized, bridge, learning, live: new Set() }
+      const bridge = createBridge({
+        send: person.send,
+        history: archive(store, id),
+        token,
+        apiKey: model.apiKey,
+      })
+      entry = { owner: store.owner, id, person, bridge, live: new Set() }
     }
     cache.delete(key)
     cache.set(key, entry)
+    if (!turn)
+      return reply(res, 200, { name: selected.name, model: model.model, tools: entry.person.tools })
+    if (entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
     entry.live.add(res)
     res.once('close', () => entry.live.delete(res))
-    req.url = path
-    entry.bridge.emit('request', req, res)
+    return entry.bridge.run(turn.session, turn.message, res)
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -384,12 +312,15 @@ export function createPersonal(
     if (req.headersDistinct.authorization?.length !== 1 || !uuid(token) || token[14] !== '4')
       return reply(res, 401, { error: 'UNAUTHORIZED' })
 
-    const proxy = /^\/local\/([^/]+)(\/v1\/(?:info|run|approve))$/.exec(req.url!)
-    if (proxy) return route(req, res, token, origin, proxy[1]!, proxy[2]!)
-    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|memory)$/.exec(
+    const proxy = /^\/local\/([^/]+)\/v1\/(info|run|approve)$/.exec(req.url!)
+    if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
+    const run = proxy?.[2] === 'run'
+    const approval = proxy?.[2] === 'approve'
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|being)$/.exec(
       req.url!,
     )?.[1]
-    if (!action || req.method !== 'POST') return reply(res, 404, { error: 'NOT_FOUND' })
+    if ((!action && !run && !approval) || req.method !== 'POST')
+      return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
     let body
@@ -399,35 +330,72 @@ export function createPersonal(
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     if (!body) return reply(res, 413, { error: 'TOO_LARGE' })
+    if (run) return route(res, token, proxy![1]!, body)
     // No await in this bounded read-modify-replace transaction, so concurrent updates cannot lose data.
     const store = database.browser(token)
+    const tickets = req.headersDistinct['x-friday-link']
+    if (action === 'state' && tickets?.length === 1) {
+      try {
+        fields(body, [])
+        binding?.pair?.(store.owner, tickets[0]!)
+      } catch {
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      }
+    }
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    if (approval) {
+      const { session, id, allow } = body
+      if (
+        Object.keys(body).length !== 3 ||
+        !uuid(session) ||
+        !uuid(id) ||
+        typeof allow !== 'boolean'
+      )
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      // Decisions can only reach the connected instance. Never open a new one on a vote.
+      const connection = cache.get(store.owner + ':' + proxy![1])
+      return connection?.person.approve(session, id, allow)
+        ? reply(res, 200, { ok: true })
+        : reply(res, 409, { error: 'APPROVAL_EXPIRED' })
+    }
     const previous = store.load()
-    if (action === 'memory') return memoryRequest(res, store, previous, body)
     if (action === 'history') return history(res, store, previous, body)
+    if (action === 'being') return insight(res, previous, body)
+    const available = agent
+    const roster = previous.agents.map((ref) => ({ ...ref }))
+    for (const identity of library().list()) {
+      const existing = roster.find((ref) => ref.name === identity.name)
+      if (existing) Object.assign(existing, identity)
+      else roster.push({ id: randomUUID(), ...identity })
+    }
+    const extra = roster.slice(previous.agents.length)
+    const current = extra.length
+      ? { ...previous, agents: [...previous.agents, ...extra] }
+      : previous
     let next: Profile
     try {
-      next = change(
-        previous,
-        action,
-        body,
-        token,
-        origin,
-        binding?.owner === store.owner ? catalog : emptyCatalog,
-      )
-      const tickets = req.headersDistinct['x-friday-link']
-      if (action === 'state' && tickets?.length === 1) binding?.pair?.(store.owner, tickets[0]!)
+      next = change(current, action!, body, token)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    const authorized = paired(store.owner)
-    const available = authorized ? agent : undefined
+    if (action === 'agents') library().open(next.agents.at(-1)!)
     if (action === 'inherit' && !available) return reply(res, 404, { error: 'NOT_FOUND' })
     const model = activeModel(next, available)
     // Validate linked metadata before exposing it, just as we validate a manually saved model.
-    if (model === available) bridgeSettings(environment(model, token, origin))
+    if (model === available) validate(model, token)
     if (previous !== next) {
-      store.save(next)
-      invalidate(store.owner, previous, next)
+      // Preserve legacy rows for old transcripts. New rows only link a browser ID to
+      // a native name. The authoritative gender and persona stay in Being.
+      store.save({
+        ...next,
+        agents: [
+          ...previous.agents,
+          ...next.agents
+            .slice(previous.agents.length)
+            .map(({ id, name }) => ({ id, name, gender: '', persona: '' })),
+        ],
+      })
+      invalidate(previous, next)
     }
     const heads: Record<string, unknown> = {}
     for (const { id } of next.agents) {
@@ -437,12 +405,7 @@ export function createPersonal(
     reply(res, 200, {
       ...(Object.keys(heads).length > 0 && { history: heads }),
       model: model && { baseURL: model.baseURL, model: model.model },
-      agents: next.agents,
-      ...(authorized && local && { local }),
-      ...(authorized &&
-        (catalog.skills.length || catalog.mcp.length) && {
-          catalog: { skills: catalog.skills.map(labels), mcp: catalog.mcp.map(labels) },
-        }),
+      agents: action === 'agents' ? [...roster, next.agents.at(-1)!] : roster,
       ...(available && { agent: model === available ? 'linked' : 'available' }),
     })
   }
@@ -450,9 +413,11 @@ export function createPersonal(
     handle(req: IncomingMessage, res: ServerResponse) {
       handle(req, res).catch(() => reply(res, 503, { error: 'PROFILE_UNAVAILABLE' }))
     },
-    close() {
+    async close() {
       for (const [key, entry] of cache) evict(key, entry)
+      await Promise.all(retiring)
       database.close()
+      native?.close()
     },
   }
 }

@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { History, Settings, SquarePen } from 'lucide'
+import { BeingPanel } from './BeingPanel'
+import { Activity, History, Settings, SquarePen } from 'lucide'
 import { HistoryDialog } from './HistoryDialog'
 import type { Direct, DirectState } from '../direct'
 import type { HistoryControls } from '../conversations'
@@ -52,6 +53,7 @@ export function ChatView({
   vote,
   notify,
 }: ChatViewProps) {
+  const [showBeing, setShowBeing] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [replyTo, setReplyTo] = useState<Peer['messages'][number]>()
@@ -144,6 +146,18 @@ export function ChatView({
           {history && (
             <button
               type="button"
+              className="icon-btn being-toggle"
+              aria-label="Being 状态"
+              title="Being 状态"
+              aria-expanded={showBeing}
+              onClick={() => setShowBeing(true)}
+            >
+              <Icon icon={Activity} size={18} />
+            </button>
+          )}
+          {history && (
+            <button
+              type="button"
               className="icon-btn"
               aria-label="历史对话"
               title="历史对话"
@@ -168,8 +182,8 @@ export function ChatView({
           <button
             type="button"
             className="icon-btn"
-            aria-label={peer ? '联系人信息' : 'Agent 设置'}
-            title={peer ? '联系人信息' : 'Agent 设置'}
+            aria-label={peer ? '联系人信息' : 'Being 设置'}
+            title={peer ? '联系人信息' : 'Being 设置'}
             onClick={onSettings}
           >
             <Icon icon={Settings} size={18} />
@@ -177,6 +191,14 @@ export function ChatView({
         </div>
       </header>
 
+      {showBeing && history && (
+        <BeingPanel
+          agent={target}
+          name={title}
+          session={history.session}
+          close={() => setShowBeing(false)}
+        />
+      )}
       {showHistory && history && (
         <HistoryDialog
           agent={target}
@@ -300,7 +322,7 @@ export function ChatView({
                 <p>
                   {onConfigure
                     ? `配置模型后即可与 ${title} 对话。`
-                    : '连接自己的 Friday Agent，开始对话。'}
+                    : '连接自己的 Friday Being，开始对话。'}
                 </p>
                 <div className="row-center">
                   <button
@@ -308,7 +330,7 @@ export function ChatView({
                     data-testid="connect"
                     onClick={onConfigure ?? onSettings}
                   >
-                    {onConfigure ? '配置模型' : '连接 Agent'}
+                    {onConfigure ? '配置模型' : '连接 Being'}
                   </button>
                 </div>
               </>
@@ -342,8 +364,9 @@ export function ChatView({
       </div>
       {!restoring && !peer?.request && (
         <Composer
+          maxLength={history ? 4096 : 12000}
           draft={draft}
-          sendDisabled={history?.read === 'loading' || showHistory}
+          sendDisabled={history?.read === 'loading' || showHistory || showBeing}
           reply={replyTo && { name: nameOf(replyTo.mine), text: replyTo.text.slice(0, 80) }}
           onCancelReply={() => setReplyTo(undefined)}
           onSend={send}

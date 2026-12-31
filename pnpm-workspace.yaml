@@ -1,7 +1,5 @@
 packages:
   - packages/*
   - apps/*
-  - vendor/friday/packages/*
-  - vendor/friday-being
 allowBuilds:
   esbuild: true

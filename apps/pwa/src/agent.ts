@@ -44,6 +44,7 @@ const bridgeErrors = new Set([
   'STREAM_IDLE',
   'STREAM_IDLE_TOOL',
   'RUN_FAILED',
+  'BEING_BUDGET',
   'HISTORY_UNAVAILABLE',
   'OUTPUT_LIMIT',
   'PROVIDER_AUTH',
@@ -273,7 +274,7 @@ export async function runAgent(
   onEvent: (event: AgentEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  if (!uuid(session) || !label(message) || message.length > 12000)
+  if (!uuid(session) || !label(message) || message.length > (config.personal ? 4096 : 12000))
     throw new AgentError('INVALID_REQUEST')
   const idle = new AbortController()
   const stop = () => idle.abort()

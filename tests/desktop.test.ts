@@ -27,8 +27,6 @@ const binding = { owner: '', pair: vi.fn() }
 const basicOptions = {
   agent: undefined,
   binding,
-  local: { exec: true, trust: false, workspace: undefined },
-  catalog: { skills: [], mcp: [] },
 }
 const launch = () => import('../scripts/desktop')
 const home = resolve('../../work/desktop-home')
@@ -262,36 +260,9 @@ it.each([true, false])(
   },
 )
 
-it('pairs local tools without an existing provider, with private workspaces by default', async () => {
+it.each(['--trust', '--workspace'])('rejects removed personal host flag %s', async (flag) => {
+  runtime.argv.push(flag, '.')
   await launch()
-  expect(startChat).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.anything(),
-    expect.objectContaining({
-      binding: expect.objectContaining({ pair: expect.any(Function) }),
-      local: { trust: false, exec: true },
-    }),
-  )
+  expect(runtime.exitCode).toBe(1)
+  expect(startChat).not.toHaveBeenCalled()
 })
-it('links an explicit project and applies CLI terminal and trust settings only for this process', async () => {
-  runtime.argv.push('--workspace', 'apps/pwa', '--trust')
-  runtime.env.FRIDAY_LOCAL_EXEC = '0'
-  await launch()
-  expect(startChat).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.anything(),
-    expect.objectContaining({
-      local: { workspace: resolve('apps/pwa'), trust: true, exec: false },
-    }),
-  )
-  expect(console.log).toHaveBeenCalledWith(expect.stringContaining('完全信任'))
-})
-it.each(['/', 'README.md', './not-a-project'])(
-  'rejects unsafe or missing workspace %s',
-  async (path) => {
-    runtime.argv.push('--workspace', path)
-    await launch()
-    expect(startChat).not.toHaveBeenCalled()
-    expect(runtime.exitCode).toBe(1)
-  },
-)

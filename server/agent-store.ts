@@ -1,13 +1,4 @@
-import { isDeepStrictEqual } from 'node:util'
-import {
-  createHash,
-  createHmac,
-  createCipheriv,
-  createDecipheriv,
-  hkdfSync,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
+import { createHash, createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 import {
   chmodSync,
   closeSync,
@@ -27,17 +18,12 @@ export type AgentProfile = {
   name: string
   gender: string
   persona: string
-  memory?: string
-  autoMemory?: boolean
-  modelMemory?: boolean
-  skills?: string[]
-  mcp?: string[]
 }
 const friday: AgentProfile = { id: 'default', name: 'Friday', gender: '', persona: '' }
 export type Model = { baseURL: string; model: string; apiKey: string }
 export type Profile = { model: Model | null; agents: AgentProfile[]; detached?: boolean }
 type LegacyProfile = Omit<Profile, 'agents'> & { primary?: AgentProfile; friends: AgentProfile[] }
-type Settings = Omit<Profile, 'agents'> & { revision: string }
+type Settings = Omit<Profile, 'agents'> & { revision?: string }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS owners (
@@ -48,16 +34,7 @@ CREATE TABLE IF NOT EXISTS agents (
  id TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL,
  PRIMARY KEY(owner,id)
 );
-CREATE TABLE IF NOT EXISTS memories (
- owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
- PRIMARY KEY(owner,agent),
- FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS learned_memories (
- owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
- PRIMARY KEY(owner,agent),
- FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
-);
+
 `
 
 function database(root: string) {
@@ -116,7 +93,6 @@ function legacy(path: string, token: string): Profile | undefined {
 function browser(db: DatabaseSync, directory: string, token: string) {
   const owner = createHash('sha256').update(token).digest('hex')
   const key = Buffer.from(hkdfSync('sha256', token, 'Friday Chat', 'agent database v1', 32))
-  const scopeKey = Buffer.from(hkdfSync('sha256', token, 'Friday Chat', 'context scope v1', 32))
   const codec = {
     seal(label: string, value: unknown) {
       const nonce = randomBytes(12)
@@ -145,63 +121,38 @@ function browser(db: DatabaseSync, directory: string, token: string) {
       save(initial)
       // Never retire the only readable profile before its SQLite transaction commits.
       if (imported) renameSync(path, path + '.migrated')
-      return initial
+      return { ...initial, agents: roster() }
     }
     const { revision, ...profile } = current
     return { ...profile, agents: roster() }
   }
   function roster() {
-    const rows = db
-      .prepare(
-        `SELECT a.id, a.payload, m.payload AS memory
-    FROM agents a LEFT JOIN memories m ON m.owner=a.owner AND m.agent=a.id
-    WHERE a.owner=? ORDER BY a.position`,
-      )
+    return db
+      .prepare('SELECT id,payload FROM agents WHERE owner=? ORDER BY position')
       .all(owner)
-    return rows.map(({ id, payload, memory }) => ({
-      ...codec.open<AgentProfile>('agent:' + id, payload as Uint8Array),
-      ...(memory !== null && { memory: codec.open<string>('memory:' + id, memory as Uint8Array) }),
-    }))
+      .map(({ id, payload }) => {
+        const { name, gender, persona } = codec.open<AgentProfile>(
+          'agent:' + id,
+          payload as Uint8Array,
+        )
+        return { id: String(id), name, gender, persona }
+      })
   }
   function save({ agents, ...profile }: Profile) {
     db.exec('BEGIN IMMEDIATE')
     try {
-      const previous = settings()
-      const unchanged =
-        previous &&
-        !!previous.detached === !!profile.detached &&
-        isDeepStrictEqual(previous.model, profile.model)
-      // Purge model inputs on changes, including edits reverted before another turn.
-      // The conversation itself stays readable until explicitly deleted.
-      if (!unchanged) db.prepare('DELETE FROM summaries WHERE owner=?').run(owner)
-      else
-        for (const existing of roster()) {
-          if (
-            !isDeepStrictEqual(
-              existing,
-              agents.find((a) => a.id === existing.id),
-            )
-          )
-            db.prepare('DELETE FROM summaries WHERE owner=? AND agent=?').run(owner, existing.id)
-        }
-      const revision = unchanged ? previous.revision : randomUUID()
       db.prepare(
         'INSERT INTO owners VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload',
-      ).run(owner, codec.seal('settings', { ...profile, revision }))
+      ).run(owner, codec.seal('settings', profile))
       // REPLACE would cascade through all the conversations of an edited Agent.
       const upsert = db.prepare(`INSERT INTO agents(owner,id,position,payload) VALUES(?,?,?,?)
      ON CONFLICT(owner,id) DO UPDATE SET position=excluded.position,payload=excluded.payload`)
-      const note = db.prepare(`INSERT INTO memories VALUES(?,?,?)
-     ON CONFLICT(owner,agent) DO UPDATE SET payload=excluded.payload`)
       for (const { id } of db.prepare('SELECT id FROM agents WHERE owner=?').all(owner)) {
         if (!agents.some((a) => a.id === id))
           db.prepare('DELETE FROM agents WHERE owner=? AND id=?').run(owner, id!)
       }
-      agents.forEach(({ memory, ...agent }, i) => {
-        upsert.run(owner, agent.id, i, codec.seal('agent:' + agent.id, agent))
-        if (memory === undefined)
-          db.prepare('DELETE FROM memories WHERE owner=? AND agent=?').run(owner, agent.id)
-        else note.run(owner, agent.id, codec.seal('memory:' + agent.id, memory))
+      agents.forEach(({ id, name, gender, persona }, i) => {
+        upsert.run(owner, id, i, codec.seal('agent:' + id, { id, name, gender, persona }))
       })
       db.exec('COMMIT')
     } catch (error) {
@@ -209,24 +160,7 @@ function browser(db: DatabaseSync, directory: string, token: string) {
       throw error
     }
   }
-  function scope({ baseURL, model, apiKey }: Model, agent: AgentProfile) {
-    const { id, name, gender, persona, memory, skills, mcp } = agent
-    const inputs = [
-      settings()!.revision,
-      baseURL,
-      model,
-      apiKey,
-      id,
-      name,
-      gender,
-      persona,
-      memory,
-      skills,
-      mcp,
-    ]
-    return createHmac('sha256', scopeKey).update(JSON.stringify(inputs)).digest('hex')
-  }
-  return { owner, codec, load, save, scope }
+  return { owner, codec, load, save }
 }
 
 export function openAgentStore(root: string) {

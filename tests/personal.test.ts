@@ -1,4 +1,6 @@
-import { createCipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { openBeing } from 'friday-being'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
   mkdir,
@@ -77,6 +79,8 @@ async function fixture(
   const host = await startChat(files.env, files.dist, {
     transport,
     maxBridges: capacity,
+    beingHome: files.root,
+    binding: agent ?? { owner: digest(owner) },
     agent,
     ...options,
   })
@@ -142,7 +146,7 @@ test('personal service has a dedicated launch mode and marks only personal HTML'
     { HOST: '0.0.0.0' },
     { FRIDAY_CHAT_ORIGIN: 'https://external.invalid' },
     { FRIDAY_CHAT_ORIGIN: 'http://localhost.evil' },
-    { FRIDAY_WITH_AGENT: '1' },
+
     { PORT: '8080', FRIDAY_CHAT_ORIGIN: 'http://localhost:9999' },
     { PORT: '8080', FRIDAY_CHAT_ORIGIN: 'http://localhost' },
     { PORT: '8080', FRIDAY_CHAT_ORIGIN: 'https://localhost' },
@@ -256,15 +260,15 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
     for (const value of [owner, model.apiKey, friend.persona])
       expect(raw.includes(value)).toBe(false)
   }
-  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
-  expect((await f.info('default', other)).status).toBe(409)
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
+  expect((await f.info('default', other)).status).toBe(403)
   await f.stop()
   const restarted = await fixture(f.files)
   expect(await (await restarted.post(home + 'state')).json()).toEqual(expected)
   expect(await (await restarted.info(friend.id)).json()).toEqual({
     name: friend.name,
     model: model.model,
-    tools: ['introspect'],
+    tools: ['fs.write', 'fs.read', 'sandbox.exec', 'memory.read', 'memory.remember', 'introspect'],
   })
   expect(await (await restarted.post(home + 'reset')).json()).toEqual({
     model: null,
@@ -348,95 +352,29 @@ test('Agent mutations validate one profile at a time and reject stale or ambiguo
     model: null,
     agents: [friday, friend],
   })
-  expect((await f.remove(friend.id)).status).toBe(200)
-  expect((await f.update(friend)).status).toBe(400)
   expect((await f.remove(friend.id)).status).toBe(400)
-  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
+  expect((await f.update(friend)).status).toBe(400)
+  for (const key of ['skills', 'mcp', 'memory', 'autoMemory', 'modelMemory'])
+    expect((await f.create({ ...second, [key]: true })).status).toBe(400)
+  expect((await f.create({ ...second, name: friend.name })).status).toBe(400)
+  expect((await (await f.post(home + 'state')).json()).agents).toEqual([friday, friend])
 })
-
-test('concurrent edits preserve each other and capacity counts every Agent equally', async () => {
+test('concurrent creations preserve both and never share context', async () => {
   const f = await fixture()
-  const max = Array.from({ length: 20 }, () => ({
-    ...friend,
-    id: randomUUID(),
-    persona: '界'.repeat(2000),
-  }))
-  const concurrent = await Promise.all(max.map((agent) => f.create(agent)))
-  for (const result of concurrent) expect(result.status).toBe(200)
-  expect((await f.create(second)).status).toBe(400)
-  const renamed = { ...friday, name: 'Nova' }
-  const state = await (await f.update(renamed)).json()
-  expect(state.agents).toHaveLength(21)
-  expect(state.agents[0]).toEqual(renamed)
-  expect(state.agents.slice(1)).toEqual(expect.arrayContaining(max))
-  expect((await f.remove('default')).status).toBe(200)
-  expect((await f.create(second)).status).toBe(200)
-  expect((await f.create(friend)).status).toBe(400)
+  await Promise.all([f.save(), f.create(friend), f.create(second)])
+  await f.send(friend.id, 'for ivy')
+  const other = await f.send(second.id, 'for alex')
+  expect(JSON.stringify(other)).not.toContain('for ivy')
+  expect(JSON.stringify(other)).toContain('Alex')
+  expect(JSON.stringify(await f.send(friend.id, 'again'))).toContain('for ivy')
 })
-
-test('Friday is only the initial Agent and deleting the last one survives restart and model changes', async () => {
-  const f = await fixture()
-  expect(await (await f.post(home + 'state')).json()).toEqual(empty)
-  expect(await (await f.remove('default')).json()).toEqual({ model: null, agents: [] })
-  expect((await f.update(friday)).status).toBe(400)
-  expect((await f.create(friday)).status).toBe(400)
-  expect((await f.info()).status).toBe(404)
-  expect(await (await f.save()).json()).toEqual({ model: publicModel, agents: [] })
-  await f.stop()
-  const next = await fixture(f.files)
-  expect((await next.run()).status).toBe(404)
-  expect(await (await next.post(home + 'reset')).json()).toEqual({ model: null, agents: [] })
-  expect(await (await next.create(friend)).json()).toEqual({ model: null, agents: [friend] })
-  expect((await next.info()).status).toBe(404)
-  expect((await next.info(friend.id)).status).toBe(409)
-  expect(await (await next.post(home + 'state', {}, other)).json()).toEqual(empty)
-})
-
-test('agent sessions are isolated by token and character even when a session ID is reused', async () => {
-  const { save, send, post, create, update, remove, info, transport } = await fixture()
-  await Promise.all([save(), create(friend), create(second)])
-  await save({ ...model, apiKey: randomUUID() }, other)
-  expect((await info(friend.id, other)).status).toBe(404)
-  expect((await info('bad-id')).status).toBe(404)
-  const first = await send(friend.id, 'from Ivy')
-  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
-    'introspect',
-  ])
-  expect(first.messages[0].content).toContain(friend.persona)
-  expect(first.messages[0].content).toContain(friend.gender)
-  expect(first.messages[0].content).toContain(friend.name)
-  expect((await send(second.id, 'from Alex')).messages).toHaveLength(2)
-  const plain = await send('default', 'from default')
-  expect(plain.messages[0].content).not.toContain(friend.name)
-  expect(plain.messages).toHaveLength(2)
-  expect((await send('default', 'from second browser', other)).messages).toHaveLength(2)
-  expect(
-    (await post('/local/default/v1/approve', { session, id: randomUUID(), allow: true })).status,
-  ).toBe(409)
-  await update({ ...friend, persona: 'Be concise.' })
-  const changed = await send(friend.id)
-  expect(changed.messages).toHaveLength(2)
-  expect(changed.messages[0].content).toContain('Be concise.')
-  expect((await send(second.id)).messages[1].content).toBe('from Alex')
-  await save()
-  expect((await send('default')).messages[1].content).toBe('from default')
-  await save({ ...model, apiKey: randomUUID() })
-  expect((await send('default')).messages).toHaveLength(2)
-  expect((await send('default', 'next', other)).messages[1].content).toBe('from second browser')
-  await remove(friend.id)
-  expect((await info(friend.id)).status).toBe(404)
-  expect(
-    JSON.stringify(transport.mock.calls.map((call) => JSON.parse(String(call[1]!.body)))),
-  ).not.toContain(owner)
-})
-
 test('the least recently used idle agent is evicted while an active stream retains its slot', async () => {
   const { save, create, send, info, transport, run } = await fixture(undefined, 1)
   await save()
   await create(friend)
   await send()
   await send(friend.id)
-  expect((await send()).messages).toHaveLength(4)
+  expect((await send()).messages).toHaveLength(3)
   transport.mockImplementationOnce(
     (_url, init) =>
       new Promise((_, reject) =>
@@ -498,12 +436,12 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect(await (await f.info()).json()).toEqual({
     name: 'Friday',
     model: agent.model,
-    tools: ['introspect'],
+    tools: ['fs.write', 'fs.read', 'sandbox.exec', 'memory.read', 'memory.remember', 'introspect'],
   })
-  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
-  expect((await f.info('default', other)).status).toBe(409)
-  expect((await f.post(home + 'inherit', {}, other)).status).toBe(404)
-  expect((await f.save(inherited, other)).status).toBe(400)
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
+  expect((await f.info('default', other)).status).toBe(403)
+  expect((await f.post(home + 'inherit', {}, other)).status).toBe(403)
+  expect((await f.save(inherited, other)).status).toBe(403)
   for (const payload of [inherited, { ...inherited, apiKey: '' }, { ...inherited, apiKey: ' ' }])
     expect((await f.save(payload)).status).toBe(400)
   expect(f.transport).not.toHaveBeenCalled()
@@ -515,6 +453,11 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   const first = await f.send(friend.id, 'first')
   expect(first.model).toBe(inherited.model)
   expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+    'fs_write',
+    'fs_read',
+    'sandbox_exec',
+    'memory_read',
+    'memory_remember',
     'introspect',
   ])
   const [url, init] = f.transport.mock.calls[0]!
@@ -549,7 +492,7 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
     ...heads('inherited'),
     agent: 'available',
   })
-  expect((await f.send('default', 'custom')).messages).toHaveLength(2)
+  expect((await f.send('default', 'custom')).messages).toHaveLength(3)
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + custom.apiKey,
   )
@@ -557,7 +500,7 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
   expect((await f.send()).messages[1].content).toBe('custom')
   expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
-  expect((await f.send()).messages).toHaveLength(2)
+  expect((await f.send()).messages).toHaveLength(3)
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + agent.apiKey,
   )
@@ -568,7 +511,7 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
   })
   expect((await f.info()).status).toBe(409)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
-  expect((await f.send()).messages).toHaveLength(2)
+  expect((await f.send()).messages).toHaveLength(3)
   await f.post(home + 'reset')
   await f.stop()
   const restarted = await fixture(f.files, 64, agent)
@@ -598,13 +541,10 @@ test('a preexisting custom model wins over a newly available Agent and reset per
     agents: [friday],
   })
   expect((await f.send()).model).toBe(model.model)
-  expect(await (await f.post(home + 'reset', {}, other)).json()).toEqual(empty)
+  expect(await (await f.post(home + 'reset', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
   await f.stop()
   const bound = await fixture(f.files, 64, { ...mockAgent(), owner: digest(other) })
-  expect(await (await bound.post(home + 'state', {}, other)).json()).toEqual({
-    ...empty,
-    agent: 'available',
-  })
+  expect(await (await bound.post(home + 'state', {}, other)).json()).toEqual(linkedState)
   expect((await bound.post(home + 'inherit', {}, other)).status).toBe(200)
 })
 
@@ -643,8 +583,8 @@ test('only an authenticated empty state POST can present a single binding ticket
   expect((await link('state', { ticket })).status).toBe(400)
   expect((await link('state', {}, 'bad')).status).toBe(401)
   expect((await link('state', {}, other, 'https://foreign.invalid')).status).toBe(403)
-  expect((await link('agents', { op: 'update', agent: friday })).status).toBe(200)
-  expect((await link('inherit')).status).toBe(404)
+  expect((await link('agents', { op: 'update', agent: friday })).status).toBe(403)
+  expect((await link('inherit')).status).toBe(403)
   await new Promise<void>((resolve, reject) => {
     const req = httpRequest(
       f.base + home + 'state',
@@ -662,7 +602,7 @@ test('only an authenticated empty state POST can present a single binding ticket
   })
   expect(pair).not.toHaveBeenCalled()
   expect((await link('state', {}, other, f.base, randomUUID())).status).toBe(400)
-  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
   const stopped = vi.fn()
   f.transport.mockImplementationOnce(
     (_url, init) =>
@@ -678,9 +618,9 @@ test('only an authenticated empty state POST can present a single binding ticket
   expect(pair).toHaveBeenLastCalledWith(digest(other), ticket)
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
   await live.body!.cancel().catch(() => undefined)
-  expect((await f.info()).status).toBe(409)
-  expect(await (await f.post(home + 'state')).json()).toEqual({ ...empty, ...heads() })
-  expect((await f.send('default', 'new browser', other)).messages).toHaveLength(2)
+  expect((await f.info()).status).toBe(403)
+  expect((await f.post(home + 'state')).status).toBe(403)
+  expect((await f.send('default', 'new browser', other)).messages).toHaveLength(3)
 })
 
 test('a misconfigured Agent cannot expose a secret through public model metadata', async () => {
@@ -693,111 +633,9 @@ test('a misconfigured Agent cannot expose a secret through public model metadata
     const response = await f.post(home + 'state')
     expect(response.status).toBe(503)
     expect(await response.text()).not.toContain(agent.apiKey)
-    expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
+    expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
     expect(f.transport).not.toHaveBeenCalled()
   }
-})
-
-const primary = {
-  id: 'default',
-  name: 'Rowan',
-  gender: 'nonbinary',
-  persona: 'Design editor',
-  memory: 'private-blue-memo',
-  skills: ['edit'],
-  mcp: ['dictionary'],
-}
-const peer = { ...friend, memory: 'private-amber-memo', skills: ['plan'], mcp: [] }
-const catalog = {
-  skills: [
-    { id: 'edit', name: 'Editing', instructions: 'Prefer short words.' },
-    { id: 'plan', name: 'Planning', instructions: 'Review the calendar.' },
-  ],
-  mcp: [
-    {
-      id: 'dictionary',
-      name: 'Dictionary',
-      url: 'https://tools.invalid/mcp',
-      tool: 'define',
-      fields: ['word'],
-    },
-  ],
-}
-
-test('primary and peer brains use isolated identities, memories and explicitly selected skills across restarts', async () => {
-  const agent = mockAgent()
-  const f = await fixture(undefined, 64, agent, { catalog })
-  expect((await f.update(primary)).status).toBe(200)
-  const state = await (await f.create(peer)).json()
-  expect(state).toMatchObject({
-    agents: [primary, peer],
-    catalog: {
-      skills: [
-        { id: 'edit', name: 'Editing' },
-        { id: 'plan', name: 'Planning' },
-      ],
-      mcp: [{ id: 'dictionary', name: 'Dictionary' }],
-    },
-  })
-  expect(JSON.stringify(state)).not.toMatch(/tools.invalid|Prefer short words/)
-  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual(empty)
-  expect((await f.create(peer, other)).status).toBe(400)
-  expect((await f.update({ ...primary, id: randomUUID() })).status).toBe(400)
-  for (const patch of [
-    { memory: 'x'.repeat(4001) },
-    { mcp: ['phantom'] },
-    { skills: ['edit', 'edit'] },
-    { skills: 'edit' },
-    { mcp: [null] },
-    { mcp: Array(13).fill('dictionary') },
-  ])
-    expect((await f.update({ ...peer, ...patch })).status).toBe(400)
-  expect((await f.post(home + 'agents', {})).status).toBe(400)
-  const persisted = await readFile(join(f.files.root, 'data', 'agent.db'))
-  for (const note of [primary.memory, peer.memory]) expect(persisted.includes(note)).toBe(false)
-  await f.stop()
-  const next = await fixture(f.files, 64, agent, { catalog })
-  expect(await (await next.post(home + 'state')).json()).toEqual(state)
-  const a = await next.send('default', 'intro-primary')
-  const b = await next.send(friend.id, 'intro-peer')
-  expect(a.tools.map((t: any) => t.function.name)).toEqual(['mcp_dictionary', 'introspect'])
-  expect(b.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
-    'introspect',
-  ])
-  for (const [self, another, current, foreign] of [
-    [a, b, primary, peer],
-    [b, a, peer, primary],
-  ] as const) {
-    const system = self.messages[0].content
-    for (const value of [
-      current.name,
-      current.gender,
-      current.persona,
-      current.memory,
-      catalog.skills.find((s) => s.id === current.skills[0])!.instructions,
-    ]) {
-      expect(system).toContain(value)
-      expect(another.messages[0].content).not.toContain(value)
-    }
-    expect(system).not.toContain(foreign.memory)
-    expect(system).not.toContain('FridAI, a coding agent')
-    expect(system).not.toContain('tools.invalid')
-  }
-  expect((await next.update({ ...primary, memory: 'revised' })).status).toBe(200)
-  expect((await next.send()).messages).toHaveLength(2)
-  expect((await next.send(friend.id)).messages[1].content).toBe('intro-peer')
-  expect((await next.post(home + 'reset')).status).toBe(200)
-  expect(await (await next.post(home + 'inherit')).json()).toMatchObject({
-    agents: [{ ...primary, memory: 'revised' }, peer],
-  })
-  await next.stop()
-  const removed = await fixture(f.files, 64, agent)
-  const after = await removed.send()
-  expect(after.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
-    'introspect',
-  ])
-  expect(after.messages[0].content).not.toContain(catalog.skills[0]!.instructions)
-  expect((await removed.send(friend.id)).messages[0].content).toContain(peer.memory)
 })
 
 function toolResponse(name: string, args: object) {
@@ -819,217 +657,11 @@ function toolResponse(name: string, args: object) {
     usage: { prompt_tokens: 5, completion_tokens: 2 },
   })
 }
-const local = { exec: true, trust: false }
-test('the paired desktop exposes real CLI tools only to its owner, isolated across identities', async () => {
-  const binding = { owner: digest(owner) }
-  const f = await fixture(undefined, 64, undefined, { binding, local })
-  await f.save()
-  await f.save(model, other)
-  await f.create(friend)
-  expect(await (await f.post(home + 'state')).json()).toMatchObject({ local })
-  expect(await (await f.post(home + 'state', {}, other)).json()).not.toHaveProperty('local')
-  expect(await (await f.info()).json()).toMatchObject({
-    tools: ['fs.read', 'fs.write', 'sandbox.exec', 'introspect'],
-  })
-  expect(
-    (await f.send('default', 'guest', other)).tools.map(
-      (tool: { function: { name: string } }) => tool.function.name,
-    ),
-  ).toEqual(['introspect'])
-  for (const [id, name, args, expected] of [
-    ['default', 'fs_write', { path: 'a.txt', content: 'primary-only' }, 'written'],
-    [friend.id, 'fs_read', { path: 'a.txt' }, 'NOT_FOUND'],
-    ['default', 'fs_read', { path: 'a.txt' }, 'primary-only'],
-    [friend.id, 'sandbox_exec', { command: 'pwd' }, friend.id],
-  ] as const) {
-    f.transport.mockResolvedValueOnce(toolResponse(name, args))
-    const result = await f.send(id)
-    expect(result.messages.at(-1).content).toContain(expected)
-    expect(result.messages[0].content).toContain('sandbox_exec')
-  }
-  binding.owner = digest(other)
-  expect(
-    (await f.send()).tools.map((tool: { function: { name: string } }) => tool.function.name),
-  ).toEqual(['introspect'])
-  expect(
-    (await f.send('default', 'transfer', other)).tools
-      .map((tool: { function: { name: string } }) => tool.function.name)
-      .sort(),
-  ).toEqual(['fs_read', 'fs_write', 'introspect', 'sandbox_exec'])
-})
-
-test('sensitive writes request approval until explicitly trusted, and terminal access can be switched off', async () => {
-  const files = await prepare()
-  const root = files.root
-  const agent = mockAgent()
-  const options = { local: { workspace: root, trust: false, exec: false } }
-  const f = await fixture(files, 64, agent, options)
-  expect(await (await f.info()).json()).toMatchObject({
-    tools: ['fs.read', 'fs.write', 'introspect'],
-  })
-  const write = () => toolResponse('fs_write', { path: 'package.json', content: '{}' })
-  f.transport.mockResolvedValueOnce(write())
-  const res = await f.run()
-  const reader = res.body!.getReader()
-  let out = ''
-  while (!out.includes('"approval"')) {
-    const part = await reader.read()
-    if (part.done) break
-    out += Buffer.from(part.value).toString()
-  }
-  const approval = out
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-    .find((event) => event.type === 'approval')
-  expect(approval).toMatchObject({ name: 'fs.write' })
-  expect(
-    (await f.post('/local/default/v1/approve', { session, id: approval.id, allow: false })).status,
-  ).toBe(200)
-  while (!(await reader.read()).done) {}
-  await expect(stat(join(root, 'package.json'))).rejects.toThrow()
-  await f.stop()
-  const trusted = await fixture(files, 64, agent, { local: { ...options.local, trust: true } })
-  trusted.transport.mockResolvedValueOnce(write())
-  await trusted.send()
-  expect(await readFile(join(root, 'package.json'), 'utf8')).toBe('{}')
-})
-
-test('large Unicode profiles fit the declared bounds and symlinked automatic workspaces are refused', async () => {
-  const f = await fixture(undefined, 64, mockAgent(), { local })
-  const profiles = Array.from({ length: 20 }, () => ({
-    ...friend,
-    id: randomUUID(),
-    memory: '界'.repeat(4000),
-    persona: '好'.repeat(2000),
-  }))
-  for (const profile of profiles) expect((await f.create(profile)).status).toBe(200)
-  expect(await (await f.post(home + 'state')).json()).toMatchObject({
-    agents: [friday, ...profiles],
-  })
-  await symlink(f.files.root, join(f.files.root, 'data', 'workspaces'), 'dir')
-  expect((await f.info()).status).toBe(503)
-})
-
-test('trusted local commands do not bypass separate approval for granted MCP actions', async () => {
-  const mcpTransport = vi.fn<typeof fetch>(async (_url, init) => {
-    const { id } = JSON.parse(String(init!.body))
-    return Response.json({
-      jsonrpc: '2.0',
-      id,
-      result: { content: [{ type: 'text', text: 'a glossary item' }] },
-    })
-  })
-  const f = await fixture(undefined, 64, mockAgent(), {
-    local: { ...local, trust: true },
-    catalog,
-    mcpTransport,
-  })
-  await f.update(primary)
-  await f.create(peer)
-  f.transport.mockResolvedValueOnce(toolResponse('mcp_dictionary', { word: 'sample' }))
-  const reader = (await f.run()).body!.getReader()
-  let out = ''
-  while (!out.includes('"approval"')) {
-    const part = await reader.read()
-    if (part.done) break
-    out += Buffer.from(part.value).toString()
-  }
-  const approval = out
-    .trim()
-    .split('\n')
-    .map((s) => JSON.parse(s))
-    .find((e) => e.type === 'approval')
-  expect(approval).toMatchObject({ name: 'mcp.dictionary', args: { word: 'sample' } })
-  expect(mcpTransport).not.toHaveBeenCalled()
-  const permit = { session, id: approval.id, allow: true }
-  expect((await f.post('/local/' + peer.id + '/v1/approve', permit)).status).toBe(409)
-  expect((await f.post('/local/default/v1/approve', permit)).status).toBe(200)
-  for (;;) {
-    const part = await reader.read()
-    if (part.done) break
-    out += Buffer.from(part.value).toString()
-  }
-  expect(out).toContain('a glossary item')
-  expect(out).toContain('"done"')
-  expect(mcpTransport).toHaveBeenCalledOnce()
-  const [url, init] = mcpTransport.mock.calls[0]!
-  expect(url).toBe(catalog.mcp[0]!.url)
-  expect(JSON.stringify(init)).not.toContain(primary.memory)
-  expect(new Headers(init!.headers).has('authorization')).toBe(false)
-})
-
-test.each([false, true])(
-  'legacy encrypted profile migrates on the first load (custom Friday %s)',
-  async (custom) => {
-    const f = await fixture(undefined, 64, mockAgent(), { catalog, local })
-    const path = join(f.files.directory, digest(owner) + '.bin')
-    const nonce = randomBytes(12)
-    const key = Buffer.from(hkdfSync('sha256', owner, 'Friday Chat', 'personal profile v1', 32))
-    const cipher = createCipheriv('aes-256-gcm', key, nonce)
-    const legacy = {
-      model: custom ? model : null,
-      detached: true,
-      ...(custom && { primary }),
-      friends: [peer, second],
-    }
-    const bytes = Buffer.concat([cipher.update(JSON.stringify(legacy), 'utf8'), cipher.final()])
-    const original = Buffer.concat([nonce, cipher.getAuthTag(), bytes])
-    await writeFile(path, original, { mode: 0o600 })
-    const first = custom ? primary : friday
-    const state = await (await f.post(home + 'state')).json()
-    expect(state).toMatchObject({
-      agents: [first, peer, second],
-      model: custom ? publicModel : null,
-      agent: 'available',
-    })
-    expect(state).not.toHaveProperty('primary')
-    expect(state).not.toHaveProperty('friends')
-    expect(await readFile(path + '.migrated')).toEqual(original)
-    const updated = { ...second, name: 'New name' }
-    expect((await f.update(updated)).status).toBe(200)
-    expect(await readFile(path + '.migrated')).toEqual(original)
-    expect(await (await f.post(home + 'state')).json()).toEqual({
-      ...state,
-      agents: [first, peer, updated],
-    })
-    if (custom) {
-      const reply = await f.send(peer.id)
-      expect(reply.messages[0].content).toContain(peer.memory)
-      expect(new Headers(f.transport.mock.calls[0]![1]!.headers).get('authorization')).toBe(
-        'Bearer ' + model.apiKey,
-      )
-    } else expect((await f.info(peer.id)).status).toBe(409)
-  },
-)
-
-test('deleting Friday cancels only its own pending work and preserves all other Agent sessions', async () => {
-  const f = await fixture(undefined, 64, mockAgent())
-  await f.create(second)
-  await f.send(second.id, 'keep this')
-  const stopped = vi.fn()
-  f.transport.mockImplementationOnce(
-    (_url, init) =>
-      new Promise((_, reject) => {
-        init!.signal!.addEventListener('abort', () => {
-          stopped()
-          reject(Error('deleted'))
-        })
-      }),
-  )
-  const live = await f.run()
-  expect((await f.remove('default')).status).toBe(200)
-  await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
-  await live.body!.cancel().catch(() => undefined)
-  expect((await f.info()).status).toBe(404)
-  expect((await f.send(second.id)).messages[1].content).toBe('keep this')
-})
-
 const historyPath = home + 'history'
 const list = { op: 'list', agent: 'default' }
 const read = { op: 'read', agent: 'default', session }
 const forget = { ...read, op: 'delete' }
-test('history is available after restart, replays only completed pairs, and isolates agents, owners and new sessions', async () => {
+test('history is available after restart, does not inject Chat context, and isolates agents, owners and new sessions', async () => {
   const f = await fixture()
   await f.save()
   await f.create(friend)
@@ -1048,8 +680,8 @@ test('history is available after restart, replays only completed pairs, and isol
     title: 'remember this',
     preview: 'remember this',
   })
-  expect((await g.post(historyPath, read, other)).status).toBe(404)
-  expect((await g.post(historyPath, forget, other)).status).toBe(404)
+  expect((await g.post(historyPath, read, other)).status).toBe(403)
+  expect((await g.post(historyPath, forget, other)).status).toBe(403)
   expect((await g.post(historyPath, { ...read, agent: second.id })).status).toBe(404)
   expect((await (await g.post(historyPath, { ...list, before: 1 })).json()).items).toEqual([])
   expect((await (await g.post(historyPath, { ...read, before: 1 })).json()).turns).toEqual([])
@@ -1060,26 +692,29 @@ test('history is available after restart, replays only completed pairs, and isol
     parts: [{ type: 'text', text: 'hello' }],
   })
   expect(g.transport).not.toHaveBeenCalled()
-  expect((await g.send('default', 'next')).messages.slice(1)).toEqual([
-    { role: 'user', content: 'remember this' },
-    { role: 'assistant', content: 'hello' },
-    { role: 'user', content: 'next' },
-  ])
+  expect(JSON.stringify((await g.send('default', 'next')).messages)).not.toContain('remember this')
   const nextSession = randomUUID()
   await (
     await g.post('/local/default/v1/run', { session: nextSession, message: 'a new thread' })
   ).text()
-  expect(JSON.parse(String(g.transport.mock.calls.at(-1)![1]!.body)).messages).toHaveLength(2)
+  expect(JSON.parse(String(g.transport.mock.calls.at(-1)![1]!.body)).messages).toHaveLength(3)
   expect((await (await g.post(historyPath, list)).json()).items.map((r: any) => r.session)).toEqual(
     [nextSession, session],
   )
   expect(await (await g.post(historyPath, forget)).json()).toEqual({ ok: true })
   expect((await g.post(historyPath, read)).status).toBe(404)
-  expect((await g.send()).messages).toHaveLength(2)
-  expect((await g.send(friend.id)).messages[1].content).toBe('a different topic')
-  await g.remove(friend.id)
-  await g.create(friend)
-  expect((await g.post(historyPath, { ...read, agent: friend.id })).status).toBe(404)
+  expect((await g.post(historyPath, forget)).status).toBe(404)
+  expect((await g.send()).messages).toHaveLength(3)
+  expect(JSON.stringify((await g.send(friend.id)).messages)).not.toContain('a different topic')
+  expect((await g.post(historyPath, { ...read, agent: friend.id })).status).toBe(200)
+  const db = new DatabaseSync(join(g.files.root, 'data', 'agent.db'), { readOnly: true })
+  try {
+    expect(
+      db.prepare("SELECT name FROM sqlite_schema WHERE name='summaries'").get(),
+    ).toBeUndefined()
+  } finally {
+    db.close()
+  }
 })
 test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
   const f = await fixture()
@@ -1111,86 +746,20 @@ test('history controls require an owned Agent, valid request fields, and an idle
   )
   const live = await f.run()
   expect((await f.post(historyPath, forget)).status).toBe(409)
+  expect(
+    (await f.post('/local/default/v1/run', { message: 'hello', session: randomUUID() })).status,
+  ).toBe(409)
+  expect(
+    (await (await f.post(home + 'being', { agent: 'default', op: 'inspect' })).json()).balance
+      .pending,
+  ).toBeTruthy()
   await live.body!.cancel()
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
   await vi.waitFor(async () =>
     expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('INTERRUPTED'),
   )
-  expect((await f.send()).messages).toHaveLength(2)
+  expect((await f.send()).messages).toHaveLength(3)
 })
-test('tool results survive restart without replaying approvals, commands or raw output as model context', async () => {
-  const agent = mockAgent()
-  const f = await fixture(undefined, 64, agent, { local })
-  f.transport.mockResolvedValueOnce(
-    toolResponse('fs_write', { path: 'saved.txt', content: 'private value' }),
-  )
-  await f.send('default', 'write a note')
-  await f.stop()
-  const g = await fixture(f.files, 64, agent, { local })
-  const data = await (await g.post(historyPath, read)).json()
-  expect(data.turns[0].parts).toContainEqual(
-    expect.objectContaining({
-      type: 'tool',
-      status: 'done',
-      name: 'fs.write',
-      result: expect.stringContaining('written'),
-    }),
-  )
-  const dir = join(f.files.root, 'data', 'workspaces', digest(owner), 'default')
-  await writeFile(join(dir, 'saved.txt'), 'changed')
-  const next = await g.send('default', 'read the conversation')
-  expect(next.messages.slice(1)).toEqual([
-    { role: 'user', content: 'write a note' },
-    { role: 'assistant', content: 'hello' },
-    { role: 'user', content: 'read the conversation' },
-  ])
-  expect(await readFile(join(dir, 'saved.txt'), 'utf8')).toBe('changed')
-  expect(g.transport).toHaveBeenCalledTimes(1)
-})
-
-test('a profile change clears its prior model context even when reverted before the next run, leaving the transcript and notes intact', async () => {
-  const f = await fixture()
-  await f.save()
-  const persona = { ...friday, memory: 'The project is named Friday.' }
-  await f.update(persona)
-  await f.send('default', 'old scope')
-  await f.update({ ...persona, name: 'Different Agent' })
-  await f.update(persona)
-  expect((await f.send('default', 'after undo')).messages).toHaveLength(2)
-  await f.post(home + 'reset')
-  const history = await (await f.post(historyPath, read)).json()
-  expect(history.turns.map((t: { message: string }) => t.message)).toEqual([
-    'old scope',
-    'after undo',
-  ])
-  expect((await (await f.post(home + 'state')).json()).agents).toEqual([persona])
-})
-
-test('saving identical grants and memory preserves a live turn even when the stored field order differs', async () => {
-  const f = await fixture(undefined, 64, mockAgent(), { catalog })
-  const item = { ...primary, id: 'default' }
-  await f.update(item)
-  let release!: (reply: Response) => void
-  const stopped = vi.fn()
-  f.transport.mockImplementationOnce(
-    (_url, init) =>
-      new Promise((resolve, reject) => {
-        release = resolve
-        init!.signal!.addEventListener('abort', () => {
-          stopped()
-          reject(Error('closed'))
-        })
-      }),
-  )
-  const live = await f.run()
-  await vi.waitFor(() => expect(release).toBeTypeOf('function'))
-  expect((await f.update(item)).status).toBe(200)
-  release(answer())
-  expect(stopped).not.toHaveBeenCalled()
-  expect(await live.text()).toContain('"done"')
-  expect((await f.send()).messages).toHaveLength(4)
-})
-
 test('personal history and the encrypted relay must never share the same SQLite path or sidecars', async () => {
   const files = await prepare()
   for (const name of ['agent.db', 'AGENT.DB', 'agent.db-wal', 'agent.db-shm', 'agent.db-journal']) {
@@ -1234,195 +803,6 @@ test('personal SQLite handle closes when opening the relay path fails', async ()
   }
 })
 
-const memoryPath = home + 'memory'
-const queryMemory = { op: 'list', agent: 'default' }
-test('personal automemory learns only from completed user statements and recalls them on the next turn without a second request', async () => {
-  const f = await fixture()
-  await f.save()
-  await f.create(friend)
-  const profile = { ...friday, memory: 'Manual pinned note' }
-  await f.update(profile)
-  const facts = async () => (await (await f.post(memoryPath, queryMemory)).json()).items
-  expect(await facts()).toEqual([])
-  f.transport.mockResolvedValueOnce(answer('我叫小高。我住在苏州。'))
-  await f.send('default', '我叫李四，我喜欢冰美式。')
-  const list = await facts()
-  expect(list).toHaveLength(2)
-  expect(JSON.stringify(list)).toContain('冰美式')
-  expect(JSON.stringify(list)).not.toContain('小高')
-  expect(f.transport).toHaveBeenCalledTimes(1)
-  const body = await f.send('default', '以后请叫我小树。')
-  expect(body.messages).toHaveLength(5)
-  expect(body.messages[0].content).not.toContain('李四')
-  expect(body.messages.at(-2).content).toContain('李四')
-  expect(body.messages[0].content).toContain(profile.memory)
-  expect(JSON.stringify(await facts())).not.toContain('李四')
-  expect((await f.send(friend.id)).messages[0].content).not.toContain('冰美式')
-  expect((await (await f.post(memoryPath, queryMemory, other)).json()).items).toEqual([])
-  f.transport.mockResolvedValueOnce(new Response('', { status: 500 }))
-  await (await f.run('default', '我叫失败样例')).text()
-  expect(JSON.stringify(await facts())).not.toContain('失败样例')
-  await f.post(historyPath, forget)
-  await f.stop()
-  const db = await readFile(join(f.files.root, 'data', 'agent.db'))
-  for (const value of ['冰美式', '李四', '小树', profile.memory])
-    expect(db.includes(value)).toBe(false)
-  const g = await fixture(f.files)
-  const restarted = await g.send()
-  expect(restarted.messages).toHaveLength(3)
-  expect(restarted.messages.at(-2).content).toContain('小树')
-  expect(restarted.messages.at(-2).content).not.toContain('李四')
-  const id = list.find((item: { text: string }) => item.text.includes('冰美式')).id
-  expect((await g.post(memoryPath, { ...queryMemory, op: 'forget', id }, other)).status).toBe(404)
-  const removed = await (await g.post(memoryPath, { ...queryMemory, op: 'forget', id })).json()
-  expect(removed.items).toHaveLength(1)
-  const fresh = await g.send()
-  expect(fresh.messages.at(-2).content).not.toContain('冰美式')
-  expect(fresh.messages.at(-2).content).toContain('小树')
-  expect(await (await g.post(memoryPath, { ...queryMemory, op: 'clear' })).json()).toEqual({
-    items: [],
-  })
-  const clear = await g.send()
-  expect(clear.messages[0].content).not.toContain('小树')
-  expect(clear.messages[0].content).toContain(profile.memory)
-  expect((await (await g.post(historyPath, read)).json()).turns).toHaveLength(3)
-  expect(g.transport).toHaveBeenCalledTimes(3)
-})
-
-test('personal automemory can be paused without deleting notes and access is scoped to valid operations', async () => {
-  const f = await fixture()
-  await f.save()
-  for (const input of [
-    {},
-    { ...queryMemory, op: 'update' },
-    { ...queryMemory, agent: 'bad' },
-    { ...queryMemory, id: randomUUID() },
-    { ...queryMemory, op: 'forget', id: 'x' },
-    { ...queryMemory, op: 'clear', other },
-  ]) {
-    expect((await f.post(memoryPath, input)).status).toBe(400)
-  }
-  expect((await f.post(memoryPath, { ...queryMemory, agent: friend.id })).status).toBe(404)
-  for (const input of [{ autoMemory: 42 }, { modelMemory: 'true' }])
-    expect((await f.update({ ...friday, ...input })).status).toBe(400)
-  await f.create(friend)
-  await f.send(friend.id, 'My name is Blair')
-  const initial = { ...friend, autoMemory: false, modelMemory: true }
-  expect((await f.update(initial)).status).toBe(200)
-  const paused = await f.send(friend.id, 'My name is Anna')
-  expect(paused.messages[0].content).not.toContain('Blair')
-  await f.update({ ...initial, autoMemory: true })
-  const active = await f.send(friend.id, 'Do you remember?')
-  expect(active.messages.at(-2).content).toContain('Blair')
-  expect(active.messages.at(-2).content).not.toContain('Anna')
-  await f.send(friend.id, '请忘记我的名字')
-  expect((await f.send(friend.id)).messages[0].content).not.toContain('Blair')
-  await f.send(friend.id, '我叫小溪')
-  await f.remove(friend.id)
-  await f.create(friend)
-  expect((await f.send(friend.id)).messages[0].content).not.toContain('小溪')
-  expect(f.transport).toHaveBeenCalledTimes(7)
-})
-
-test('model assistance is opt-in, isolated from private context, and never blocks the answer', async () => {
-  const f = await fixture(undefined, 64, mockAgent(), { local })
-  const note = 'private note here'
-  const sentence = '我每逢周六早上都会练习古典吉他'
-  await f.update({ ...friday, memory: note })
-  await f.send('default', sentence)
-  expect(f.transport).toHaveBeenCalledTimes(1)
-  await f.update({ ...friday, memory: note, modelMemory: true })
-  await f.send('default', 'prior prompt')
-  await f.send('default', '我通常会有一个密码 password12345')
-  await f.send('default', '我叫小林')
-  expect(f.transport).toHaveBeenCalledTimes(4)
-  let finish!: (result: Response) => void
-  f.transport.mockResolvedValueOnce(answer('temporary answer')).mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve
-      }),
-  )
-  await f.send('default', sentence)
-  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(6))
-  const body = JSON.parse(f.transport.mock.calls.at(-1)![1]!.body as string)
-  expect(body.tools).toBeUndefined()
-  expect(body.messages).toHaveLength(2)
-  expect(body.messages.at(-1).content).toContain(sentence)
-  for (const marker of [note, '小林', 'prior prompt', 'temporary answer'])
-    expect(JSON.stringify(body)).not.toContain(marker)
-  finish(answer(JSON.stringify({ key: 'hobby', text: '练习古典吉他' })))
-  const list = async () => JSON.stringify(await (await f.post(memoryPath, queryMemory)).json())
-  await vi.waitFor(async () => expect(await list()).toContain('练习古典吉他'))
-  expect((await f.send()).messages.at(-2).content).toContain('练习古典吉他')
-  f.transport.mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer('{}'))
-  await f.send('default', sentence)
-  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(9))
-  expect(await list()).toContain('练习古典吉他')
-})
-
-test.each(['clear', 'delete', 'disconnect', 'disable', 'shutdown'])(
-  'pending memory analysis cannot resurrect facts after %s',
-  async (op) => {
-    const f = await fixture()
-    await f.save()
-    await f.update({ ...friday, modelMemory: true })
-    let signal!: AbortSignal
-    f.transport.mockResolvedValueOnce(answer()).mockImplementationOnce(
-      (_url, init) =>
-        new Promise((_resolve, reject) => {
-          signal = init!.signal!
-          signal.addEventListener('abort', () => reject(Error('cancelled')))
-        }),
-    )
-    await f.send('default', '我每周都会去操场打两次篮球')
-    await vi.waitFor(() => expect(signal).toBeDefined())
-    if (op === 'clear') await f.post(memoryPath, { ...queryMemory, op: 'clear' })
-    if (op === 'delete') await f.remove(friday.id)
-    if (op === 'disable') await f.update({ ...friday, modelMemory: false })
-    if (op === 'disconnect') await f.post(home + 'reset')
-    if (op === 'shutdown') await f.stop()
-    expect(signal.aborted).toBe(true)
-  },
-)
-
-test('Being survives chat restart and profile edits, isolates browsers and resets only the deleted Agent', async () => {
-  const files = await prepare()
-  const f = await fixture(files)
-  await f.save()
-  await f.save(model, other)
-  await f.create(friend)
-  const inspect = async (service: typeof f, id: string, token = owner) => {
-    service.transport.mockResolvedValueOnce(toolResponse('introspect', {}))
-    const result = await service.send(id, 'How are you?', token)
-    expect(result.messages[0].content).not.toMatch(/Psyche|pleasure|strategy|fatigue|reward/i)
-    expect(result.messages.at(-1).role).toBe('tool')
-    return result.messages.at(-1).content
-  }
-  expect(await inspect(f, friend.id)).toBe('Calm and steady. Well rested.')
-  expect(await inspect(f, 'default')).toBe('Calm and steady. Well rested.')
-  expect(await inspect(f, 'default', other)).toBe('Calm and steady. Well rested.')
-  const archive = await (await f.post(historyPath, { ...read, agent: friend.id })).json()
-  expect(archive.turns[0].parts[0]).toMatchObject({
-    type: 'tool',
-    name: 'introspect',
-    args: {},
-    result: 'Calm and steady. Well rested.',
-  })
-  await f.stop()
-  const g = await fixture(files)
-  await g.update({ ...friend, name: 'New name' })
-  expect(await inspect(g, friend.id)).toBe('Content. Well rested.')
-  expect(await inspect(g, 'default')).toBe('Content. Well rested.')
-  await g.remove(friend.id)
-  await g.create(friend)
-  expect(await inspect(g, friend.id)).toBe('Calm and steady. Well rested.')
-  expect(g.transport).toHaveBeenCalledTimes(6)
-  await g.stop()
-  const bytes = await readFile(join(files.root, 'data', 'agent.db'))
-  for (const s of ['Calm and steady', 'Content. Well rested.', 'delivered', 'strategy'])
-    expect(bytes.includes(s)).toBe(false)
-})
 test('a failed exchange affects Being across sessions without carrying the failed text', async () => {
   const f = await fixture()
   await f.save()
@@ -1437,4 +817,297 @@ test('a failed exchange affects Being across sessions without carrying the faile
   expect(events).toContain('Uneasy. Well rested.')
   expect(events).not.toContain('approval')
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
+})
+
+test('new and default Beings expose the original owner memory tools and retain explicit claims across restarts', async () => {
+  const a = await fixture()
+  await a.save()
+  await a.create(friend)
+  const tools = [
+    'fs.write',
+    'fs.read',
+    'sandbox.exec',
+    'memory.read',
+    'memory.remember',
+    'introspect',
+  ]
+  for (const id of [friend.id, 'default']) {
+    expect((await (await a.info(id)).json()).tools).toEqual(tools)
+    const request = await a.send(id, 'who are you')
+    expect(request.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(
+      tools.map((x) => x.replace('.', '_')),
+    )
+    expect(request.messages[0].content).not.toMatch(/Terminal commands|LocalBody|project rules/i)
+  }
+  a.transport.mockResolvedValueOnce(
+    toolResponse('memory_remember', { label: 'favorite-color', detail: 'green' }),
+  )
+  const write = await a.send(friend.id, 'save')
+  expect(write.messages.at(-1).content).toBe('Saved as a private claim.')
+  await a.stop()
+  const b = await fixture(a.files)
+  const inspect = await b.send(friend.id, 'favorite-color')
+  const directory = JSON.stringify(inspect.messages)
+  expect(directory).toContain('favorite-color')
+  expect(directory).not.toContain('green')
+  const ref = inspect.messages
+    .map((m: { content: string }) => m.content)
+    .join('')
+    .match(/[a-f0-9]{24}/)![0]
+  b.transport.mockResolvedValueOnce(toolResponse('memory_read', { ref }))
+  const read = await b.send(friend.id, 'favorite-color')
+  expect(read.messages.at(-1).content).toContain('green')
+  expect(JSON.stringify(await b.send('default', 'what?'))).not.toContain('favorite-color')
+  const view = await (
+    await b.post(home + 'being', { agent: friend.id, op: 'inspect', session })
+  ).json()
+  expect(view.life.contacts).toBe(4)
+  expect(view.balance.interactive).toBeLessThan(65536)
+  expect(view.learned).toEqual([
+    expect.objectContaining({ text: expect.stringContaining('green') }),
+  ])
+})
+
+test('a CLI identity is the same owner, database, memory, wallet and sleep state in Chat', async () => {
+  const a = await fixture()
+  const file = join(a.files.root, '.friday', 'being', 'memory.sqlite')
+  await mkdir(join(a.files.root, '.friday', 'being'), { recursive: true })
+  const db = new DatabaseSync(file)
+  const cli = openBeing(db, {
+    scope: { tenant: 'local', owner: 'self', id: 'Nova' },
+    identity: { name: 'Nova', persona: 'editor', gender: '' },
+    allowance: { interactive: 65536 },
+    now: Date.now,
+  })
+  try {
+    cli.record({
+      id: 'demo',
+      event: 'event',
+      label: 'travel',
+      detail: 'train',
+      source: 'cli',
+      expected: 0,
+      status: 'claim',
+    })
+    const v = await (await a.post(home + 'state')).json()
+    const id = v.agents.find((p: { name: string }) => p.name === 'Nova').id
+    expect((await a.create({ ...second, name: 'Nova' })).status).toBe(400)
+    expect((await a.post(home + 'being', { agent: id, op: 'inspect' }, other)).status).toBe(403)
+    expect((await a.info(id, other)).status).toBe(403)
+    await a.save()
+    const input = await a.send(id, 'hello')
+    expect(input.messages[0].content).toContain('editor')
+    expect(input.messages.at(-2).content).toContain('travel')
+    expect(cli.balance().interactive).toBe(65535)
+    cli.sleep()
+    const result = await (
+      await a.post(home + 'being', { op: 'inspect', agent: id, session })
+    ).json()
+    expect(result.life.phase).toBe('sleeping')
+    expect(result.dreams).toHaveLength(1)
+    expect(result.balance).toEqual(cli.balance())
+    expect(result.state.emotion).toBe(cli.psyche('general').emotion)
+    expect(result.learned[0].text).toContain('train')
+    expect(a.transport).toHaveBeenCalledTimes(1)
+    expect((await a.post(home + 'being', { op: 'dream', agent: id, session })).status).toBe(400)
+    expect((await a.post(home + 'memory', { op: 'list', agent: id })).status).toBe(404)
+  } finally {
+    db.close()
+  }
+})
+
+test('rejects stale identity operations, oversized messages and unpaired access without model traffic', async () => {
+  const f = await fixture()
+  await f.save()
+  expect((await f.info(second.id)).status).toBe(404)
+  expect((await f.run('default', 'x'.repeat(4097))).status).toBe(400)
+  expect((await f.post(home + 'being', { agent: second.id, op: 'inspect' })).status).toBe(404)
+  expect(
+    (await f.post(home + 'being', { agent: 'default', op: 'inspect', session: 'wrong' })).status,
+  ).toBe(400)
+  expect((await f.run('default', 'hello', other)).status).toBe(403)
+  expect(f.transport).not.toHaveBeenCalled()
+})
+test('does not follow a redirected Being database', async () => {
+  const f = await fixture()
+  const root = join(f.files.root, '.friday', 'being')
+  await mkdir(root, { recursive: true })
+  await symlink(f.files.env.FRIDAY_DB, join(root, 'memory.sqlite'))
+  expect((await f.post(home + 'state')).status).toBe(503)
+})
+test('reports depleted native budgets without sending or funding', async () => {
+  const a = await fixture()
+  const root = join(a.files.root, '.friday', 'being')
+  await mkdir(root, { recursive: true })
+  const db = new DatabaseSync(join(root, 'memory.sqlite'))
+  try {
+    const cli = openBeing(db, {
+      scope: { tenant: 'local', owner: 'self', id: 'Friday' },
+      identity: friday,
+      allowance: { interactive: 0 },
+      now: Date.now,
+    })
+    await a.save()
+    expect(await (await a.run()).text()).toContain('BEING_BUDGET')
+    expect(cli.balance().interactive).toBe(0)
+    expect(a.transport).not.toHaveBeenCalled()
+  } finally {
+    db.close()
+  }
+})
+
+test('deletion of a displayed conversation also drops its live context without changing native memories', async () => {
+  const f = await fixture()
+  await f.save()
+  await f.send('default', 'obsolete text')
+  expect((await f.post(historyPath, forget)).status).toBe(200)
+  expect(JSON.stringify(await f.send())).not.toContain('obsolete text')
+})
+
+test('the native actor and asynchronous critic inherit the same provider options', async () => {
+  const agent = {
+    ...mockAgent(),
+    stream: false,
+    tokenParameter: 'max_tokens' as const,
+    timeoutMs: 30000,
+  }
+  const f = await fixture(undefined, 64, agent, {
+    env: { FRIDAY_BEING_CRITIC_MODEL: 'critic-model' },
+  })
+  const first = await f.send()
+  expect(first).toMatchObject({ stream: false, max_tokens: 2048 })
+  f.transport.mockResolvedValueOnce(answer('ok')).mockResolvedValueOnce(
+    answer(
+      JSON.stringify({
+        attribution: 'strategy',
+        progress: 1,
+        social: 0.5,
+        knowledge: 0,
+        surprise: 0,
+        confidence: 1,
+      }),
+    ),
+  )
+  const res = await f.run('default', 'thanks')
+  expect(await res.text()).toContain('"done"')
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(3))
+  const review = JSON.parse(String(f.transport.mock.calls[2]![1]!.body))
+  expect(review).toMatchObject({
+    stream: false,
+    model: 'critic-model',
+    max_tokens: expect.any(Number),
+  })
+  expect(review.tools).toBeUndefined()
+  await f.stop()
+  const g = await fixture(f.files)
+  const result = await (await g.post(home + 'being', { agent: 'default', op: 'inspect' })).json()
+  expect(result.critic).toMatchObject({ attempts: 1, accepted: 1, spent: 11 })
+})
+
+test('old Chat notes and granted tools stay archived and new profiles persist only a reference', async () => {
+  const { openAgentStore } = await import('../server/agent-store')
+  const files = await prepare()
+  const dir = join(files.root, 'data')
+  const original = openAgentStore(dir)
+  const old = { ...friday, memory: 'unrelated old fact', skills: ['legacy'], mcp: ['remote'] }
+  original.browser(owner).save({ model, agents: [old] })
+  original.close()
+  const f = await fixture(files)
+  await f.create(friend)
+  const state = await (await f.post(home + 'state')).json()
+  expect(state.agents).toEqual([friday, friend])
+  const input = await f.send()
+  expect(JSON.stringify(input)).not.toMatch(/unrelated old fact|mcp_remote/)
+  await f.stop()
+  const saved = openAgentStore(dir)
+  try {
+    expect(saved.browser(owner).load().agents).toEqual([
+      friday,
+      { ...friend, persona: '', gender: '' },
+    ])
+  } finally {
+    saved.close()
+  }
+})
+test('the personal stream rejects stale approvals, tool grants, extra context or system messages', async () => {
+  const f = await fixture()
+  await f.save()
+  const path = '/local/default/v1/'
+  expect((await f.post(path + 'approve', { session, id: randomUUID(), allow: true })).status).toBe(
+    409,
+  )
+  expect((await f.post(path + 'info')).status).toBe(404)
+  expect((await f.request(path + 'run', { headers: f.auth() })).status).toBe(404)
+  for (const body of [
+    { session: 'bad', message: 'hi' },
+    { session, message: '' },
+    { session, message: 42 },
+    ...['tools', 'context', 'system', 'memory', 'previous', 'prompt'].map((k) => ({
+      session,
+      message: 'hi',
+      [k]: 'override',
+    })),
+  ]) {
+    expect((await f.post(path + 'run', body)).status).toBe(400)
+  }
+  const native = new DatabaseSync(join(f.files.root, '.friday', 'being', 'memory.sqlite'), {
+    readOnly: true,
+  })
+  try {
+    expect(native.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).toEqual([])
+  } finally {
+    native.close()
+  }
+  expect(f.transport).not.toHaveBeenCalled()
+})
+
+test('manual connection settings leave unspecified provider options at the native defaults', async () => {
+  const manual = await fixture()
+  await manual.save()
+  const inherited = await fixture(undefined, 64, { ...mockAgent(), ...model })
+  expect(await manual.send()).toEqual(await inherited.send())
+})
+
+test('only a paired live conversation can answer an exact review once', async () => {
+  const f = await fixture()
+  await f.save()
+  await f.create(friend)
+  const path = '/local/default/v1/approve'
+  const args = { command: 'printf approved' }
+  f.transport.mockResolvedValueOnce(toolResponse('sandbox_exec', args))
+  const response = await f.run()
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let data = ''
+  while (!data.includes('"type":"approval"')) {
+    const next = await reader.read()
+    expect(next.done).toBe(false)
+    data += decoder.decode(next.value)
+  }
+  const events = data
+    .trim()
+    .split('\n')
+    .map((row) => JSON.parse(row))
+  const { id } = events.find((e) => e.type === 'approval')
+  expect(events).toContainEqual({ type: 'tool', id, name: 'sandbox.exec', args })
+  const yes = { session, id, allow: true }
+  expect((await f.post(path, yes, other)).status).toBe(403)
+  expect((await f.post('/local/' + friend.id + '/v1/approve', yes)).status).toBe(409)
+  for (const extra of [{ session: randomUUID() }, { id: randomUUID() }])
+    expect((await f.post(path, { ...yes, ...extra })).status).toBe(409)
+  for (const extra of [{ session: 'bad' }, { id: 42 }, { allow: 'yes' }, { trust: true }])
+    expect((await f.post(path, { ...yes, ...extra })).status).toBe(400)
+  expect(f.transport).toHaveBeenCalledOnce()
+  expect(await (await f.post(path, yes)).json()).toEqual({ ok: true })
+  expect((await f.post(path, yes)).status).toBe(409)
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) break
+    data += decoder.decode(next.value)
+  }
+  expect(data).toContain('"type":"done"')
+  expect(data).toContain('approved')
+  expect(JSON.parse(String(f.transport.mock.calls[1]![1]!.body)).messages.at(-1).content).toContain(
+    'approved',
+  )
 })

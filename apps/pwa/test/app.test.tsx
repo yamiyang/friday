@@ -188,7 +188,7 @@ it('can abort, retry, discard stale streaming events and disconnect', async () =
   await s.findByText('已停止生成')
   run.mockRejectedValueOnce(Error('secret not for display'))
   click('重试')
-  await s.findByText('连接中断，请检查 Agent')
+  await s.findByText('连接中断，请检查 Being')
   expect(s.queryByText(/secret not for display/)).toBeNull()
   run.mockImplementationOnce(
     async (_c, _s, _m, emit, signal) =>
@@ -206,7 +206,7 @@ it('can abort, retry, discard stale streaming events and disconnect', async () =
   expect(run).toHaveBeenCalledTimes(3)
   await act(async () => click('新对话'))
   expect(s.queryByText(/stale/)).toBeNull()
-  click('Agent 设置')
+  click('Being 设置')
   click('断开连接')
   expect(s.getByTestId('connect')).toBeTruthy()
 })

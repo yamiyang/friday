@@ -1,4 +1,4 @@
-import { startChat } from '../server/host'
+import { startChat } from '../server/shared'
 
 const host = await startChat(process.env)
 console.log('Friday Chat listening on port', host.port)

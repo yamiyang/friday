@@ -5,9 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
-import { startChat } from '../server/host'
-import { type AgentEvent, approve, probe, runAgent } from '../apps/pwa/src/agent'
-
+import { startChat } from '../server/shared'
 const roots: string[] = []
 const servers: Array<Awaited<ReturnType<typeof startChat>>> = []
 afterEach(async () => {
@@ -102,40 +100,25 @@ test('WebSocket relay and NIP-11 metadata are confined to /relay', async () => {
   expect(JSON.parse(String(message))[0]).toBe('AUTH')
 })
 
-test('same-origin Agent bridge authenticates owner requests independently', async () => {
+test('the shared server cannot host an Agent even with legacy flags and credentials', async () => {
   const token = randomUUID()
   const { base } = await fixture({
     FRIDAY_WITH_AGENT: '1',
     FRIDAY_CHAT_TOKEN: token,
     FRIDAY_API_KEY: randomUUID(),
     FRIDAY_BASE_URL: 'https://provider.invalid/v1',
-    FRIDAY_MODEL: 'test-model',
+    FRIDAY_MODEL: 'obsolete',
   })
-  const url = base + '/agent'
-  expect((await fetch(url + '/v1/info')).status).toBe(401)
-  expect(
-    (
-      await fetch(url + '/v1/info', {
-        headers: { authorization: 'Bearer ' + token, origin: 'https://attacker.example' },
-      })
-    ).status,
-  ).toBe(403)
-  expect(await probe({ url, token })).toEqual({
-    name: 'Friday',
-    model: 'test-model',
-    tools: ['introspect'],
-  })
-  expect((await fetch(base + '/v1/info')).status).toBe(404)
+  const headers = { authorization: 'Bearer ' + token }
+  for (const path of ['/agent/v1/info', '/local/default/v1/info', '/v1/info'])
+    expect((await fetch(base + path, { headers })).status).toBe(404)
+  expect((await fetch(base + '/agent/v1/run', { headers, method: 'POST' })).status).toBe(405)
 })
-
-test('invalid origin, missing frontend, and invalid Agent config prevent startup', async () => {
+test('invalid origin and missing frontend prevent startup', async () => {
   await expect(startChat({ FRIDAY_CHAT_ORIGIN: 'https://chat.example/path' })).rejects.toThrow(
     'FRIDAY_CHAT_ORIGIN',
   )
   const { dist, env } = await fixture()
-  await expect(startChat({ ...env, FRIDAY_WITH_AGENT: '1' }, dist)).rejects.toThrow(
-    'FRIDAY_CHAT_TOKEN',
-  )
   await rm(join(dist, 'index.html'))
   await expect(startChat(env, dist)).rejects.toThrow('index.html')
 })
@@ -158,68 +141,4 @@ test('standalone relay keeps the disabled CDN route explicit', async () => {
     await relay.close()
     await store.close()
   }
-})
-
-test('the browser SDK can approve a live tool call through the embedded Agent', async () => {
-  const workspace = await mkdtemp(join(tmpdir(), 'friday-chat-tool-'))
-  roots.push(workspace)
-  const token = randomUUID()
-  const args = { path: 'scratch.txt', content: 'approved' }
-  const tool = {
-    id: 'mock-id',
-    type: 'function',
-    function: { name: 'fs_write', arguments: JSON.stringify(args) },
-  }
-  const usage = { completion_tokens: 3, prompt_tokens: 7 }
-  // Capture a fake model transport at bridge startup, then talk to the host over real HTTP.
-  const model = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({
-        choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [tool] } }],
-        usage,
-      }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Saved' } }], usage }),
-    )
-  vi.stubGlobal('fetch', model)
-  const { base } = await fixture({
-    FRIDAY_WITH_AGENT: '1',
-    FRIDAY_CHAT_TOKEN: token,
-    FRIDAY_API_KEY: randomUUID(),
-    FRIDAY_BASE_URL: 'https://provider.invalid/v1',
-    FRIDAY_MODEL: 'test-model',
-    FRIDAY_WORKSPACE: workspace,
-  })
-  vi.unstubAllGlobals()
-  const config = { url: base + '/agent', token }
-  const session = randomUUID()
-  const received: AgentEvent[] = []
-  let action: string | undefined
-  const run = runAgent(
-    config,
-    session,
-    'write scratch.txt',
-    (event) => {
-      received.push(event)
-      if (event.type === 'approval') action = event.id
-    },
-    AbortSignal.timeout(5000),
-  )
-  await vi.waitFor(() => expect(action).toBeTypeOf('string'))
-  await expect(readFile(join(workspace, args.path))).rejects.toMatchObject({ code: 'ENOENT' })
-  await approve(config, session, action!, true)
-  await run
-  expect(model).toHaveBeenCalledTimes(2)
-  expect(await readFile(join(workspace, args.path), 'utf8')).toBe(args.content)
-  expect(received.map((event) => event.type)).toEqual([
-    'thinking',
-    'tool',
-    'approval',
-    'result',
-    'thinking',
-    'text',
-    'done',
-  ])
 })

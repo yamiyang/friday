@@ -1,14 +1,8 @@
-import type { BeingJournal, HostedObservation } from '../apps/bridge/src/recording'
+import { atomic } from './atomic'
 import type { DatabaseSync } from 'node:sqlite'
-
 // The conversation index contains encrypted user snippets. A monotonically increasing
 // message ID gives stable ordering even when multiple requests share a timestamp.
 export const transcriptSchema = `
-CREATE TABLE IF NOT EXISTS being_journals (
-  owner TEXT NOT NULL, agent TEXT NOT NULL, payload BLOB NOT NULL,
-  PRIMARY KEY(owner,agent),
-  FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
-);
 CREATE TABLE IF NOT EXISTS conversations (
   owner TEXT NOT NULL, agent TEXT NOT NULL, session TEXT NOT NULL,
   title BLOB NOT NULL, preview BLOB NOT NULL, updated INTEGER NOT NULL, latest INTEGER NOT NULL,
@@ -30,20 +24,13 @@ CREATE TABLE IF NOT EXISTS tool_calls (
   position INTEGER NOT NULL, body BLOB NOT NULL,
   PRIMARY KEY(seq,position)
 );
-CREATE TABLE IF NOT EXISTS summaries (
-  owner TEXT NOT NULL, agent TEXT NOT NULL, session TEXT NOT NULL,
-  scope TEXT NOT NULL, body BLOB NOT NULL,
-  PRIMARY KEY(owner,agent,session),
-  FOREIGN KEY(owner,agent,session) REFERENCES conversations(owner,agent,session) ON DELETE CASCADE
-);
+
 `
 
-type Codec = {
+export type Codec = {
   seal(label: string, value: unknown): Uint8Array
   open<T>(label: string, data: Uint8Array): T
 }
-type Pair = { user: string; assistant: string }
-type Context = { excerpts: Pair[]; recent: Pair[] }
 type Text = { type: 'text'; text: string }
 type Tool = {
   type: 'tool'
@@ -66,8 +53,6 @@ type Event = Record<string, unknown>
 type Header = { session: string; title: string; preview: string; updatedAt: number }
 type Page<T> = { before?: number } & T
 type Writer = {
-  being: BeingJournal
-  previous: Pair[]
   event(event: Event): void
   finish(event: Event, answer?: string): void
 }
@@ -76,7 +61,7 @@ const pageSize = 20
 const pageBytes = 2 * 1024 * 1024
 const checkpoint = 16384
 
-// Count escaped UTF-16 units for model context. Never bisect an emoji.
+// Count escaped UTF-16 units for the sidebar preview. Never bisect an emoji.
 function fit(value: string, budget: number) {
   let offset = 0
   for (const character of value) {
@@ -87,55 +72,7 @@ function fit(value: string, budget: number) {
   return value
 }
 
-// Only completed user/answer pairs are model context. Fold overflow into short,
-// aligned extracts, retaining the first exchange and the latest seven extracts.
-function append(context: Context, pair: Pair) {
-  const { excerpts, recent } = context
-  recent.push(
-    JSON.stringify(pair).length <= 20000
-      ? pair
-      : { user: fit(pair.user, 8500), assistant: fit(pair.assistant, 11400) },
-  )
-  while (recent.length > 12 || JSON.stringify(recent).length > 20000) {
-    const older = recent.shift()!
-    excerpts.push({ user: fit(older.user, 140), assistant: fit(older.assistant, 215) })
-    if (excerpts.length > 8) excerpts.splice(1, 1)
-  }
-}
-function previous({ recent, excerpts }: Context) {
-  const pairs = recent.map((pair) => ({ ...pair }))
-  if (!excerpts.length) return pairs
-  const numbered = (side: keyof Pair) =>
-    excerpts.map((entry, index) => index + 1 + '. ' + entry[side]).join('\n')
-  return [
-    {
-      user: 'Earlier user messages (excerpts)\n' + numbered('user'),
-      assistant: 'Earlier replies (excerpts)\n' + numbered('assistant'),
-    },
-    ...pairs,
-  ]
-}
-
-function atomic<T>(db: DatabaseSync, work: () => T) {
-  db.exec('SAVEPOINT transcript')
-  try {
-    const result = work()
-    db.exec('RELEASE transcript')
-    return result
-  } catch (error) {
-    db.exec('ROLLBACK TO transcript; RELEASE transcript')
-    throw error
-  }
-}
-
-export function transcripts(
-  db: DatabaseSync,
-  owner: string,
-  agent: string,
-  codec: Codec,
-  scope: string,
-  completed?: (message: string, seq: number, session: string) => void,
-) {
+export function transcripts(db: DatabaseSync, owner: string, agent: string, codec: Codec) {
   const label = (session: string, field: string) =>
     JSON.stringify(['transcript', owner, agent, session, field])
   const where = 'owner=? AND agent=? AND session=?'
@@ -144,15 +81,9 @@ export function transcripts(
     const ids = [owner, agent, session]
     const now = Math.floor(Date.now() / 1000)
     const title = fit(message.trim(), 121)
-    const contextLabel = label(session, 'context:' + scope)
+
     const body: Stored = { message, parts: [], error: 'INTERRUPTED' }
-    const { context, seq } = atomic(db, () => {
-      // Retire the previous scope even if this request never gets a model reply.
-      db.prepare('DELETE FROM summaries WHERE ' + where + ' AND scope<>?').run(...ids, scope)
-      const prior = db.prepare('SELECT body FROM summaries WHERE ' + where).get(...ids)
-      const context: Context = prior
-        ? codec.open(contextLabel, prior.body as Uint8Array)
-        : { recent: [], excerpts: [] }
+    const seq = atomic(db, () => {
       db.prepare(
         `INSERT INTO conversations(owner,agent,session,title,preview,updated,latest)
       VALUES(?,?,?,?,?,?,0) ON CONFLICT(owner,agent,session) DO UPDATE SET
@@ -176,7 +107,7 @@ export function transcripts(
         seq,
       )
       db.prepare('UPDATE conversations SET latest=? WHERE ' + where).run(seq, ...ids)
-      return { context, seq }
+      return seq
     })
     const commands = new Map<string, { name: string; args: Record<string, string> }>()
     let chars = 0,
@@ -185,7 +116,7 @@ export function transcripts(
       closed = false
 
     // Message rows are immutable after completion. Never let a late stream
-    // recreate a deleted session or overwrite context after a newer request.
+    // recreate a deleted session or overwrite the transcript after a newer request.
     function persist() {
       const result = db
         .prepare(
@@ -239,46 +170,16 @@ export function transcripts(
         fresh = true
       }
     }
-    // A concurrent conversation can finish first. Reload the latest journal inside
-    // the transcript savepoint and never let an evicted turn resurrect a deleted Agent.
-    let observation: HostedObservation | undefined
-    const journalLabel = JSON.stringify(['being-v1', owner, agent])
-    const being: BeingJournal = {
-      now: Date.now,
-      read() {
-        const row = db
-          .prepare('SELECT payload FROM being_journals WHERE owner=? AND agent=?')
-          .get(owner, agent)
-        return row ? codec.open<HostedObservation[]>(journalLabel, row.payload as Uint8Array) : []
-      },
-      append(row) {
-        observation = row
-      },
-    }
     function finish(e: Event, answer?: string) {
       if (closed) throw Error('STALE_TURN')
       closed = true
-      const success = atomic(db, () => {
+      atomic(db, () => {
         const delivered = e.type === 'done' && answer?.trim()
-        if (observation) {
-          const outcome =
-            !delivered && observation.outcome === 'delivered' ? 'stopped' : observation.outcome
-          const records = [...being.read().slice(-127), { ...observation, outcome }]
-          db.prepare(
-            'INSERT INTO being_journals VALUES(?,?,?) ON CONFLICT(owner,agent) DO UPDATE SET payload=excluded.payload',
-          ).run(owner, agent, codec.seal(journalLabel, records))
-        }
         if (delivered && answer) {
           if (fresh) body.parts.push({ type: 'text', text: answer })
           delete body.error
           body.usage = { steps: e.steps as number, used: e.used as number }
           persist()
-          append(context, { user: message, assistant: answer })
-          db.prepare(
-            `INSERT INTO summaries(owner,agent,session,scope,body) VALUES(?,?,?,?,?)
-            ON CONFLICT(owner,agent,session) DO UPDATE SET scope=excluded.scope,body=excluded.body`,
-          ).run(...ids, scope, codec.seal(contextLabel, context))
-          return true
         } else {
           if (
             e.type === 'error' &&
@@ -287,12 +188,10 @@ export function transcripts(
           )
             body.error = e.code as string
           persist()
-          return false
         }
       })
-      if (success) completed?.(message, seq, session)
     }
-    return { being, previous: previous(context), event, finish }
+    return { event, finish }
   }
   function headers(count: number, before: number) {
     return db

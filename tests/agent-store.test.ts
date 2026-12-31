@@ -28,8 +28,6 @@ const member = {
   name: 'Voice' + randomUUID(),
   gender: 'she',
   persona: 'Assistant',
-  memory: 'Memory' + randomUUID(),
-  skills: ['poetry'],
 }
 const saved = { model: provider, agents: [...defaults.agents, member] }
 const dirs: string[] = []
@@ -52,7 +50,7 @@ afterEach(async () => {
   stores.clear()
   for (const root of dirs.splice(0)) await rm(root, { recursive: true, force: true })
 })
-test('stores identities, model overrides and manual notes separately, encrypted and scoped to the owner', async () => {
+test('stores encrypted connection references without creating or accessing any memory tables', async () => {
   const { open, path, root } = await prepare()
   const store = open()
   const own = store.browser(token),
@@ -60,40 +58,30 @@ test('stores identities, model overrides and manual notes separately, encrypted 
   expect(own.load()).toEqual(defaults)
   own.save(saved)
   expect(other.load()).toEqual(defaults)
-  other.save({ ...saved, model: null, agents: [{ ...member, memory: 'separate' }] })
   expect(own.load()).toEqual(saved)
   expect((await stat(path)).mode & 0o777).toBe(0o600)
   for (const name of (await readdir(root)).filter((f) => f.startsWith('agent.db'))) {
     const data = await readFile(join(root, name))
-    for (const marker of [member.name, member.memory, token, provider.apiKey, provider.baseURL])
+    for (const marker of [member.name, token, provider.apiKey, provider.baseURL])
       expect(data.includes(marker)).toBe(false)
   }
-  expect(store.db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 2 })
-  expect(store.db.prepare('SELECT count(*) AS n FROM agents').get()).toEqual({ n: 3 })
+  expect(
+    store.db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name IN ('memories','learned_memories','summaries','being_journals','dreams')",
+      )
+      .all(),
+  ).toEqual([])
   const sealed = own.codec.seal('a', { private: 42 })
   expect(own.codec.open('a', sealed)).toEqual({ private: 42 })
   expect(() => own.codec.open('b', sealed)).toThrow()
   expect(() => other.codec.open('a', sealed)).toThrow()
-  const scope = own.scope(provider, member)
-  const otherScope = other.scope(provider, member)
-  expect(otherScope).not.toEqual(scope)
+  store.db.exec("CREATE TABLE memories(archived TEXT); INSERT INTO memories VALUES('untouched')")
+  own.save({ ...saved, detached: true, model: null })
   store.close()
   const next = open()
-  const user = next.browser(token)
-  expect(user.load()).toEqual(saved)
-  expect(user.scope(provider, member)).toEqual(scope)
-  expect(user.scope({ ...provider, apiKey: randomUUID() }, member)).not.toEqual(scope)
-  expect(user.scope(provider, { ...member, memory: '' })).not.toEqual(scope)
-  user.save({ ...saved, agents: [member] })
-  expect(user.scope(provider, member)).toEqual(scope)
-  user.save({ ...saved, model: null, detached: true, agents: [{ ...member, memory: '' }] })
-  expect(user.load()).toEqual({ model: null, detached: true, agents: [{ ...member, memory: '' }] })
-  user.save(saved)
-  expect(user.scope(provider, member)).not.toEqual(scope)
-  user.save({ model: null, agents: [] })
-  expect(user.load()).toEqual({ model: null, agents: [] })
-  expect(next.db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 1 })
-  expect(next.browser(guest).load().agents[0]!.memory).toBe('separate')
+  expect(next.browser(token).load()).toEqual({ ...saved, detached: true, model: null })
+  expect(next.db.prepare('SELECT * FROM memories').all()).toEqual([{ archived: 'untouched' }])
 })
 test('Rolls back a rejected profile write and authenticates the remaining data', async () => {
   const { open } = await prepare()
@@ -105,7 +93,7 @@ test('Rolls back a rejected profile write and authenticates the remaining data',
   )
   expect(() => user.save({ model: null, agents: [{ ...member, id: randomUUID() }] })).toThrow()
   expect(user.load()).toEqual(saved)
-  store.db.exec('UPDATE memories SET payload=randomblob(40)')
+  store.db.exec('UPDATE agents SET payload=randomblob(40)')
   expect(() => user.load()).toThrow()
 })
 test.each(['agent.db', 'agent.db-wal', 'agent.db-shm', 'agent.db-journal'])(
@@ -130,13 +118,17 @@ test('rejects hard links and incompatible schema versions without changing unrel
   await rm(dest)
   expect(open).toThrow()
 })
-test('imports the previous encrypted roster once, then uses SQLite even for empty profiles', async () => {
+test.each([
+  saved,
+  { model: provider, friends: [member] },
+  { model: provider, primary: defaults.agents[0], friends: [member] },
+])('imports prior encrypted rosters once (%#)', async (legacy) => {
   const { open, directory } = await prepare()
   const path = join(directory, createHash('sha256').update(token).digest('hex') + '.bin')
   const key = Buffer.from(hkdfSync('sha256', token, 'Friday Chat', 'personal profile v1', 32))
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  const bytes = Buffer.concat([cipher.update(JSON.stringify(saved)), cipher.final()])
+  const bytes = Buffer.concat([cipher.update(JSON.stringify(legacy)), cipher.final()])
   const raw = Buffer.concat([nonce, cipher.getAuthTag(), bytes])
   await writeFile(path, raw)
   const store = open()
@@ -147,14 +139,4 @@ test('imports the previous encrypted roster once, then uses SQLite even for empt
   store.close()
   await writeFile(path, raw)
   expect(open().browser(token).load()).toEqual({ model: null, agents: [] })
-})
-test('reloading a profile preserves the context scope even when memory and grants were reordered', async () => {
-  const { open } = await prepare()
-  const user = open().browser(token)
-  user.save(saved)
-  const fromDb = user.load().agents[1]!
-  expect(user.scope(provider, member)).toBe(user.scope(provider, fromDb))
-  const { memory, ...withoutNote } = member
-  user.save({ ...saved, agents: [withoutNote] })
-  expect(user.load().agents).toEqual([withoutNote])
 })

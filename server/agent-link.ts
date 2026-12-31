@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bridgeSettings } from '../apps/bridge/src/index'
+import { validateProvider } from 'friday-being/client'
 
 // Only fixed, local files can supply provider settings. Never evaluate a shell profile.
 function read(path: string) {
@@ -18,7 +18,9 @@ function read(path: string) {
 }
 
 function keychain(home: string, baseURL: string, apiKeyEnv: string) {
-  const raw = read(join(home, '.friday-chat', 'agent-keychain.json'))
+  const raw =
+    read(join(home, '.friday', 'being', 'keychain.json')) ??
+    read(join(home, '.friday-chat', 'agent-keychain.json'))
   if (!raw) return
   const binding = JSON.parse(raw)
   const { service, account } = binding
@@ -68,12 +70,7 @@ function providerSettings(home: string, env: NodeJS.ProcessEnv, platform: NodeJS
   )
     return
   // Apply the same provider rules as the chat bridge before requesting any Keychain access.
-  bridgeSettings({
-    FRIDAY_BASE_URL: baseURL,
-    FRIDAY_MODEL: model,
-    FRIDAY_CHAT_TOKEN: randomUUID(),
-    FRIDAY_API_KEY: randomUUID(),
-  })
+  validateProvider({ baseURL, model, apiKey: randomUUID() })
   let apiKey = env[apiKeyEnv]
   if (!apiKey && raw && platform === 'darwin') apiKey = keychain(home, baseURL, apiKeyEnv)
   if (
@@ -84,7 +81,15 @@ function providerSettings(home: string, env: NodeJS.ProcessEnv, platform: NodeJS
     baseURL.includes(apiKey)
   )
     return
-  return { baseURL: baseURL as string, model: model as string, apiKey }
+  const { stream, tokenParameter, timeoutMs } = provider
+  return {
+    baseURL: baseURL as string,
+    model: model as string,
+    apiKey,
+    ...(stream !== undefined && { stream }),
+    ...(tokenParameter !== undefined && { tokenParameter }),
+    ...(timeoutMs !== undefined && { timeoutMs }),
+  }
 }
 
 // A browser must redeem a short-lived ticket from the launcher. Store only the

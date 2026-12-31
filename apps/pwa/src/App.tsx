@@ -12,8 +12,8 @@ type Panel =
   | '新建聊天'
   | '我的邀请链接'
   | '我的资料与设置'
-  | '连接 Agent'
-  | 'Agent 设置'
+  | '连接 Being'
+  | 'Being 设置'
   | '联系人信息'
 
 type Props = { direct: Direct; reload: () => void }
@@ -35,10 +35,13 @@ function PersonalApp(props: Props) {
   return (
     <div className="empty-main" role="status">
       {status === 'load' ? (
-        '正在读取 Agent 设置…'
+        '正在读取 Being 设置…'
       ) : (
         <>
-          <p>暂时无法读取本机设置，请检查 Friday Chat 服务。</p>
+          <p>
+            暂时无法读取本机设置，请检查 Friday Chat
+            服务。如浏览器尚未配对，请使用启动器打开的链接。
+          </p>
           <div className="row-center">
             <button className="btn primary" onClick={() => setStatus('load')}>
               重试
@@ -62,7 +65,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const [snapshot, setSnapshot] = useState<DirectState>({ connected: false, peers: [] })
   const [selected, setSelected] = useState<string>()
   const [panel, show] = useState<Panel | undefined>(
-    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Agent 设置' : undefined,
+    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
   )
   const [invite, setInvite] = useState('')
   const [toast, notify] = useState('')
@@ -88,7 +91,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const now = new Date()
   function preferences(initial: 'model' | 'agents' | 'new', agentId?: string) {
     setTab({ initial, agentId })
-    show('Agent 设置')
+    show('Being 设置')
   }
   function update(next: PersonalState, changedId?: string) {
     const has = (id?: string) => next.agents.some((a) => a.id === id)
@@ -106,7 +109,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   function settings() {
     if (peer) show('联系人信息')
     else if (profile) preferences('agents', profile.id)
-    else show('连接 Agent')
+    else show('连接 Being')
   }
   const configureModel = () => preferences('model')
   useEffect(() => {
@@ -210,7 +213,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
             <>
               {personal && (
                 <button className="btn" data-testid="new-agent" onClick={() => preferences('new')}>
-                  新建 Agent
+                  新建 Being
                 </button>
               )}
               <Add direct={direct} invite={invite} open={open} />
@@ -227,7 +230,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
               </button>
               {personal && (
                 <button className="btn" onClick={() => preferences('agents')}>
-                  Agent 管理
+                  Being 管理
                 </button>
               )}
               <Profile direct={direct} close={close} reload={reload} />
@@ -240,15 +243,15 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
               <CopyButton value={selected!} label="复制公钥" />
             </section>
           )}
-          {panel === 'Agent 设置' && (
+          {panel === 'Being 设置' && (
             <PersonalSettings
               state={personal!}
               {...tab}
               onChange={update}
-              onRemote={() => show('连接 Agent')}
+              onRemote={() => show('连接 Being')}
             />
           )}
-          {panel === '连接 Agent' && (
+          {panel === '连接 Being' && (
             <Connect
               link={remote}
               onChange={(value) => {

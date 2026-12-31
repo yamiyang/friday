@@ -19,7 +19,7 @@ const executable = 'dist/desktop.mjs'
 const web = 'apps/pwa/dist'
 const manifest = {
   name: 'fridai-chat',
-  version: '0.2.0',
+  version: '0.5.0',
   description: 'Friday Chat personal client with a local relay and Friday Being',
   private: true,
   type: 'module',

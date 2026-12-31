@@ -41,10 +41,10 @@ afterEach(() => {
 })
 
 it.each([
-  [401, /Agent 身份验证失败/],
-  [403, /Agent 拒绝访问/],
+  [401, /Being 身份验证失败/],
+  [403, /Being 拒绝访问/],
   [409, /模型配置.*对话.*稍后重试/],
-  [502, /Agent 服务请求失败/],
+  [502, /Being 服务请求失败/],
 ] as const)('reports agent HTTP %s without forwarding response details', async (status, notice) => {
   http.mockResolvedValueOnce(new Response(secret, { status }))
   start()
@@ -58,7 +58,7 @@ it.each([
   ['PROVIDER_UNAVAILABLE', /模型服务暂时不可用/],
   ['PROVIDER_RESPONSE', /模型服务返回了无法解析/],
   ['PROVIDER_REQUEST', /模型服务拒绝了请求/],
-  ['PROVIDER_NETWORK', /Agent 无法连接模型服务/],
+  ['PROVIDER_NETWORK', /Being 无法连接模型服务/],
   ['TIMEOUT', /本轮对话超时/],
 ] as const)('renders provider code %s using a fixed actionable label', async (code, notice) => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code, details: secret })))
@@ -70,7 +70,7 @@ it.each([
 it('rejects unknown wire errors without showing their payload or reporting an outage', async () => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code: secret })))
   start()
-  await screen.findByText(/Agent 返回的数据格式无效/)
+  await screen.findByText(/Being 返回的数据格式无效/)
   expect(document.body.textContent).not.toContain(secret)
 })
 
@@ -79,7 +79,7 @@ it('preserves partial output when the stream stops without a terminal frame', as
     stream('{"type":"text","text":"partial"}\n{"type":"reasoning","text":""}\n'),
   )
   start()
-  await screen.findByText(/Agent 响应不完整/)
+  await screen.findByText(/Being 响应不完整/)
   expect(screen.getByText('partial')).toBeTruthy()
 })
 
@@ -93,7 +93,7 @@ it('distinguishes a local timeout from a network outage', async () => {
 it('reports a real transport outage without reflecting the raw failure', async () => {
   http.mockRejectedValueOnce(new Error(secret))
   start()
-  await screen.findByText('连接中断，请检查 Agent')
+  await screen.findByText('连接中断，请检查 Being')
   expect(document.body.textContent).not.toContain(secret)
 })
 

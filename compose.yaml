@@ -9,11 +9,6 @@ services:
       PORT: "8080"
       FRIDAY_DB: ".data/messages.db"
       FRIDAY_CHAT_ORIGIN: "${FRIDAY_CHAT_ORIGIN:-http://localhost:8080}"
-      FRIDAY_WITH_AGENT: "${FRIDAY_WITH_AGENT:-0}"
-      FRIDAY_CHAT_TOKEN: "${FRIDAY_CHAT_TOKEN:-}"
-      FRIDAY_BASE_URL: "${FRIDAY_BASE_URL:-}"
-      FRIDAY_MODEL: "${FRIDAY_MODEL:-}"
-      FRIDAY_API_KEY: "${FRIDAY_API_KEY:-}"
     volumes:
       - friday_data:/app/.data
     read_only: true

@@ -92,6 +92,10 @@ it('shows the current tool permissions without exposing owner credentials', () =
   expect(screen.getByText(/fs.read、fs.write/)).toBeTruthy()
   view.rerender(<Connect link={{ config, info: { ...info, tools: [] } }} onChange={onChange} />)
   expect(screen.getByText(/仅对话/)).toBeTruthy()
+  view.rerender(
+    <Connect link={{ config, info: { name: info.name, model: info.model } }} onChange={onChange} />,
+  )
+  expect(screen.queryByText(/可用工具|仅对话/)).toBeNull()
   expect(view.container.innerHTML).not.toContain(config.token)
   fireEvent.click(button('断开连接'))
   expect(onChange).toHaveBeenCalledExactlyOnceWith()
@@ -259,7 +263,7 @@ it('locks rejected or stale approvals and lets users recover their original prom
   fireEvent.click(button('重试'))
   expect(reuse).toHaveBeenCalledWith('help')
   update({ error: 'unknown' })
-  expect(screen.getByText('连接中断，请检查 Agent')).toBeTruthy()
+  expect(screen.getByText('连接中断，请检查 Being')).toBeTruthy()
 })
 
 it.each([true, false])(

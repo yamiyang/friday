@@ -124,23 +124,24 @@ const errors = new Map(
     STREAM_IDLE: '模型长时间未响应，已停止等待。',
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
+    BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
     RUN_FAILED: '本轮执行失败',
-    INVALID_ENDPOINT: 'Agent 地址无效，请使用 HTTPS 或本机地址。',
-    INVALID_REQUEST: '消息为空或过长，请输入 1 至 12000 个字符。',
-    INVALID_RESPONSE: 'Agent 返回的数据格式无效，请检查网关地址和版本。',
-    TRUNCATED_RESPONSE: 'Agent 响应不完整，请重试或检查网关连接。',
-    UNAUTHORIZED: 'Agent 身份验证失败，请重新连接并检查访问令牌。',
-    FORBIDDEN: 'Agent 拒绝访问，请检查当前站点的访问权限。',
+    INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',
+    INVALID_REQUEST: '消息为空或过长，本机 Being 每次最多接收 4096 个字符。',
+    INVALID_RESPONSE: 'Being 返回的数据格式无效，请检查网关地址和版本。',
+    TRUNCATED_RESPONSE: 'Being 响应不完整，请重试或检查网关连接。',
+    UNAUTHORIZED: 'Being 身份验证失败，请重新连接并检查访问令牌。',
+    FORBIDDEN: 'Being 拒绝访问，请检查当前站点的访问权限。',
     BUSY: '请检查模型配置。若对话正在处理中，请稍后重试。',
     INVALID_APPROVAL: '授权请求无效，请重新发送消息。',
     APPROVAL_EXPIRED: '授权请求已过期，请重新发送消息。',
-    HTTP_ERROR: 'Agent 服务请求失败，请检查服务状态后重试。',
+    HTTP_ERROR: 'Being 服务请求失败，请检查服务状态后重试。',
     PROVIDER_AUTH: '模型服务认证失败，请检查 API Key 和模型访问权限。',
     PROVIDER_RATE_LIMIT: '模型服务已限流或额度不足，请检查用量并稍后重试。',
     PROVIDER_UNAVAILABLE: '模型服务暂时不可用，请稍后重试。',
     PROVIDER_RESPONSE: '模型服务返回了无法解析的内容，请检查接口是否兼容 OpenAI 协议。',
     PROVIDER_REQUEST: '模型服务拒绝了请求，请检查 Base URL、模型名称和输入内容。',
-    PROVIDER_NETWORK: 'Agent 无法连接模型服务，请检查 Base URL 和 Agent 所在机器的网络。',
+    PROVIDER_NETWORK: 'Being 无法连接模型服务，请检查 Base URL 和 Being 所在机器的网络。',
   }),
 )
 
@@ -179,7 +180,7 @@ function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () 
   return (
     <div className={interrupted ? 'row-center muted' : 'failure'}>
       {!interrupted && <CircleAlert />}
-      {errors.get(code) ?? '连接中断，请检查 Agent'}
+      {errors.get(code) ?? '连接中断，请检查 Being'}
       {risk && '操作可能已执行。请先检查结果。'}
       {!risk && code !== 'HISTORY_UNAVAILABLE' && (
         <button className="btn ghost small" onClick={retry}>

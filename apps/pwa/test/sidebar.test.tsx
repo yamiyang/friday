@@ -152,7 +152,7 @@ it('uses one badge, status and selection path for every Agent, including a renam
   const view = render(<Sidebar {...input} agents={agents} />)
   expect(screen.getAllByTestId('agent')).toHaveLength(2)
   for (const [index, row] of screen.getAllByTestId('agent').entries()) {
-    expect(row.querySelector('.badge')?.textContent).toBe('Agent')
+    expect(row.querySelector('.badge')?.textContent).toBe('Being')
     expect(row.querySelector('.conv-preview')?.textContent).toBe('已连接')
     expect(row.getAttribute('data-agent-id')).toBe(agents[index]!.id)
     fireEvent.click(row)

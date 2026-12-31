@@ -11,6 +11,7 @@ export interface ComposerProps {
   onCancelReply(): void
   onStop?(): void
   sendDisabled?: boolean
+  maxLength?: number
 }
 
 export function Composer(props: ComposerProps) {
@@ -24,6 +25,7 @@ function DraftComposer({
   draft,
   onStop,
   sendDisabled,
+  maxLength = 12000,
 }: ComposerProps) {
   const [initial] = useState(() => {
     try {
@@ -127,7 +129,7 @@ function DraftComposer({
         aria-label="消息"
         aria-busy={sending || Boolean(onStop) || Boolean(sendDisabled)}
         data-testid="composer"
-        maxLength={12000}
+        maxLength={maxLength}
         value={text}
         onChange={(e) => change(e.target.value)}
         onCompositionStart={() => {

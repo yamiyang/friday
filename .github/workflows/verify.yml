@@ -48,17 +48,9 @@ jobs:
           curl -fsS http://localhost:8080/ | grep 'Friday Chat'
           curl -fsS -H 'Accept: application/nostr+json' http://localhost:8080/relay | grep 'supported_nips'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/agent/v1/info)" = 404
-      - name: Check the optional Agent without a model request
-        env:
-          FRIDAY_WITH_AGENT: '1'
-          FRIDAY_BASE_URL: https://model.invalid/v1
-          FRIDAY_MODEL: ci-model
+      - name: Check that the relay never hosts a model or tools
         run: |
-          export FRIDAY_CHAT_TOKEN=$(openssl rand -hex 32)
-          export FRIDAY_API_KEY=$(openssl rand -hex 32)
-          docker compose up --no-build --wait --wait-timeout 90
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/agent/v1/info)" = 401
-          curl -fsS -H "Authorization: Bearer $FRIDAY_CHAT_TOKEN" http://localhost:8080/agent/v1/info | grep ci-model
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/agent/v1/run)" = 405
       - if: failure()
         run: docker compose logs --tail 30
       - if: always()

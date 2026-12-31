@@ -484,3 +484,100 @@ it('keeps the composer draft while disabling sends during earlier page requests'
   expect((s.getByRole('button', { name: '发送' }) as HTMLButtonElement).disabled).toBe(false)
   expect(runAgent).not.toHaveBeenCalled()
 })
+
+const drives = { curiosity: 0.2, rest: 0.3, achievement: 0, conservation: 0, affiliation: 0.5 }
+const weights = { direct: 0, verify: 0, explore: 0 }
+const mind = {
+  pleasure: 62,
+  emotion: 'satisfaction',
+  lastTurn: 'delivered',
+  reliability: 0.94,
+  valence: 0.24,
+  mood: -0.1,
+  fatigue: 0.32,
+  pressure: 0,
+  drives,
+  signals: {
+    reward: 0.18,
+    adaptation: 0.03,
+    progress: 1,
+    information: 0,
+    social: 0,
+    cost: 124,
+    surprise: 0.04,
+  },
+  preferences: weights,
+  tendencies: weights,
+  strategy: 'direct',
+  alternatives: [
+    { strategy: 'direct', score: 0.21 },
+    { strategy: 'verify', score: 0.04 },
+    { strategy: 'explore', score: 0.03 },
+  ],
+}
+const insight = {
+  at: 1700000000000,
+  state: mind,
+  recent: [{ finished: 1700000000000, strategy: 'verify', outcome: 'delivered' }],
+  life: { phase: 'awake', sleepHour: 3, timeZone: 'UTC', contacts: 1, rests: 1 },
+  balance: { interactive: 600, maintenance: 0, pending: null },
+  critic: { dailyTokens: 800, remaining: 750 },
+  learned: [{ id: '1', label: '爱好', text: '夜跑', status: 'claim' }],
+  dreams: [{ id: 1, at: 1700000000000 }],
+  links: [{ a: '爱好', b: '运动' }],
+}
+it('shows native memories and individual sleep events without writing anything', async () => {
+  await mount()
+  reply({ turns: [turn] })
+  select()
+  await s.findByText('saved answer')
+  expect(editor().maxLength).toBe(4096)
+  reply(insight)
+  click('Being 状态')
+  await s.findByText('满足')
+  expect(payload()).toEqual({ agent: 'default', op: 'inspect', session: latest.session })
+  expect(s.getByText('124')).toBeTruthy()
+  expect(s.getByText('好奇')).toBeTruthy()
+  click('记忆')
+  expect(s.getByText('夜跑')).toBeTruthy()
+  click('梦境')
+  expect(s.getByText('运动')).toBeTruthy()
+  expect(s.getByText(/UTC/)).toBeTruthy()
+  expect(s.queryByText('立即整理本会话')).toBeNull()
+  expect(payload().op).toBe('inspect')
+})
+it('handles an empty individual, refreshes failures and aborts a pending view', async () => {
+  await mount({ ...state, history: {} })
+  select(1)
+  reply({}, 503)
+  click('Being 状态')
+  await s.findByRole('alert')
+  reply({
+    ...insight,
+    state: { ...mind, signals: { ...mind.signals, cost: null }, lastTurn: 'none', emotion: 'calm' },
+    dreams: [],
+    links: [],
+    balance: { ...insight.balance, pending: 'busy' },
+    learned: [],
+
+    recent: [],
+  })
+  click('重试')
+  await s.findByText('平静')
+  expect(s.getByText(/等待结算/)).toBeTruthy()
+  expect(payload()).toEqual({ agent: second.id, op: 'inspect' })
+  click('记忆')
+  expect(s.getByText('暂无可见记忆')).toBeTruthy()
+  click('梦境')
+  expect(s.queryByText('立即整理本会话')).toBeNull()
+  let reject!: (reason: unknown) => void
+  http.mockImplementationOnce(
+    () =>
+      new Promise((_, no) => {
+        reject = no
+      }),
+  )
+  click('刷新状态')
+  click('关闭')
+  await act(async () => reject(Error()))
+})

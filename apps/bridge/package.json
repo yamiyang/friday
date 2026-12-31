@@ -4,9 +4,5 @@
   "private": true,
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
-  },
-  "dependencies": {
-    "friday-being": "workspace:*",
-    "@friday/body": "workspace:*"
   }
 }

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { startChat } from '../server/host'
-vi.mock('../server/host', () => ({ startChat: vi.fn() }))
+import { startChat } from '../server/shared'
+vi.mock('../server/shared', () => ({ startChat: vi.fn() }))
 
 it('starts the integrated host and releases resources once even on repeated shutdown', async () => {
   const close = vi.fn(async () => {})

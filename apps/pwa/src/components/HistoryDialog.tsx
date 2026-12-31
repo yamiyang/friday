@@ -69,7 +69,7 @@ export function HistoryDialog({ agent, current, now, onSelect, onDeleted, onClos
       {confirm ? (
         <div className="personal-confirm">
           <p>
-            确定删除「{confirm.title}」的全部消息和模型上下文？Agent
+            确定删除「{confirm.title}」的全部消息和模型上下文？Being
             的长期记忆将保留。此操作无法撤销。
           </p>
           {failure && (

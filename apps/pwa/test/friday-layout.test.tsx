@@ -41,5 +41,5 @@ it('keeps the original conversation list, mobile back stack, header and full-hei
 
 it('describes Agent conversations and encrypted private messages consistently in the page metadata', () => {
   const page = readFileSync('apps/pwa/index.html', 'utf8')
-  expect(page).toContain('Agent 对话与端到端加密私聊')
+  expect(page).toContain('Being 对话与端到端加密私聊')
 })

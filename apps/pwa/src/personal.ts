@@ -1,25 +1,11 @@
 import { z } from 'zod'
 import type { Connection } from './Dialogs'
 
-const capabilityId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
-const grants = z
-  .array(capabilityId)
-  .max(12)
-  .refine((ids) => new Set(ids).size === ids.length)
-const resources = z
-  .array(z.object({ id: capabilityId, name: z.string().min(1).max(80) }))
-  .max(12)
-  .refine((items) => new Set(items.map((item) => item.id)).size === items.length)
 const profile = z.object({
   id: z.union([z.literal('default'), z.uuid()]),
-  name: z.string().min(1).max(40),
-  gender: z.string().max(20),
-  persona: z.string().max(2000),
-  memory: z.string().max(4000).optional(),
-  autoMemory: z.boolean().optional(),
-  modelMemory: z.boolean().optional(),
-  skills: grants.optional(),
-  mcp: grants.optional(),
+  name: z.string().min(1),
+  gender: z.string(),
+  persona: z.string(),
 })
 const provider = z.object({ baseURL: z.string(), model: z.string() })
 export const summary = z.object({
@@ -32,12 +18,7 @@ const state = z.object({
   model: provider.nullable(),
   agents: z
     .array(profile)
-    .max(21)
     .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
-  catalog: z.object({ skills: resources, mcp: resources }).optional(),
-  local: z
-    .object({ exec: z.boolean(), trust: z.boolean(), workspace: z.string().optional() })
-    .optional(),
   agent: z.enum(['linked', 'available']).optional(),
 })
 export type PersonalState = z.infer<typeof state>
@@ -97,23 +78,11 @@ export function inheritModel() {
 export function saveModel(config: z.infer<typeof provider> & { apiKey?: string }) {
   return local('model', config)
 }
-export function saveAgent(op: 'create' | 'update', agent: AgentProfile) {
+export function saveAgent(op: 'create', agent: AgentProfile) {
   return local('agents', { op, agent })
-}
-export function deleteAgent(id: string) {
-  return local('agents', { op: 'delete', id })
 }
 export function resetModel() {
   return local('reset', {})
-}
-
-// IDs from a previous configuration do not grant access to unavailable resources.
-export function availableGrants(
-  catalog: PersonalState['catalog'],
-  kind: 'skills' | 'mcp',
-  ids: string[],
-) {
-  return ids.filter((id) => catalog?.[kind].some((item) => item.id === id))
 }
 
 export function localConnection(
@@ -121,19 +90,15 @@ export function localConnection(
   profile: AgentProfile,
 ): Connection | undefined {
   if (!settings.model) return
-  const tools: string[] = []
-  if (settings.local) {
-    tools.push('fs.read', 'fs.write')
-    if (settings.local.exec) tools.push('sandbox.exec')
-  }
-  for (const id of availableGrants(settings.catalog, 'mcp', profile.mcp ?? []))
-    tools.push('mcp.' + id)
   return {
     config: {
       url: location.origin + '/local/' + profile.id,
       token: token(),
       personal: true,
     },
-    info: { name: profile.name, model: settings.model.model, tools: [...tools, 'introspect'] },
+    info: {
+      name: profile.name,
+      model: settings.model.model,
+    },
   }
 }

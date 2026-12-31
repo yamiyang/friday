@@ -1,12 +1,8 @@
-import type { BeingJournal, HostedObservation } from 'friday-being'
-export type { BeingJournal, HostedObservation }
 export type History = {
   begin(
     session: string,
     message: string,
   ): {
-    being?: BeingJournal
-    previous: { user: string; assistant: string }[]
     event(event: Record<string, unknown>): void
     finish(event: Record<string, unknown>, answer?: string): void
   }
@@ -64,8 +60,6 @@ export function beginRecording(
     if (text.trim()) turn.event({ type: 'text', text })
   }
   return {
-    being: turn.being,
-    previous: turn.previous,
     visible,
     flush,
     event(event: StreamEvent) {

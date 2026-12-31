@@ -7,7 +7,10 @@ import { CopyButton } from './Thread'
 import { Avatar } from './components/Avatar'
 import { Dialog } from './components/Dialog'
 
-export type Connection = { config: AgentConfig; info: AgentInfo }
+export type Connection = {
+  config: AgentConfig
+  info: Omit<AgentInfo, 'tools'> & { tools?: string[] }
+}
 
 export function Modal({
   title,
@@ -44,8 +47,8 @@ export function Connect({
         <strong>{link.info.name}</strong>
         <code>{link.config.url}</code>
         <p>模型 · {link.info.model}</p>
-        <p>可用工具 · {link.info.tools.join('、') || '仅对话'}</p>
-        <p>断开将清除本页的令牌和 Agent 对话。</p>
+        {link.info.tools && <p>可用工具 · {link.info.tools.join('、') || '仅对话'}</p>}
+        <p>断开将清除本页的令牌和 Being 对话。</p>
         <button className="btn" onClick={() => onChange()}>
           断开连接
         </button>
@@ -68,7 +71,7 @@ export function Connect({
         }
       }}
     >
-      <p>连接自己的 Friday Agent 网关。与 Chat 一起部署时，保留默认地址即可。</p>
+      <p>连接自己的 Friday Being 网关。请输入服务地址，或使用反向代理提供的同源地址。</p>
       <label>
         服务地址
         <input
@@ -94,7 +97,7 @@ export function Connect({
       </label>
       <p className="hint">
         <KeyRound />
-        仅本页有效。请勿填入模型 API Key。Agent 服务和模型提供方可读取发给它们的内容。
+        仅本页有效。请勿填入模型 API Key。Being 服务和模型提供方可读取发给它们的内容。
       </p>
       {error && <p role="alert">连接失败，请检查网关地址、令牌和允许的来源。</p>}
       <button className="btn primary" data-testid="connect-confirm" disabled={busy}>
@@ -213,7 +216,7 @@ export function Profile({
       </button>
       <p className="hint">
         <LockKeyhole />
-        身份保存在本机。清理浏览器前请离线备份恢复密钥，切勿发送给任何人或 Agent。
+        身份保存在本机。清理浏览器前请离线备份恢复密钥，切勿发送给任何人或 Being。
       </p>
       <button className="btn" onClick={() => reveal(!show)}>
         {show ? '隐藏' : '显示'}恢复密钥
