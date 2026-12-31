@@ -377,3 +377,23 @@ it('labels self-observation in chat and keeps any approval request explicit', ()
   expect(screen.getByText('需要授权')).toBeTruthy()
   expect(screen.getByText('调用参数')).toBeTruthy()
 })
+
+it('offers manual retry for an interrupted memory lookup but keeps the warning after a possible write', () => {
+  const { reuse, update } = turnView()
+  const lookup: Tool = {
+    ...tool,
+    id: 'lookup',
+    name: 'memory.read',
+    args: { ref: 'memory:directory' },
+    status: 'running',
+  }
+  update({ error: 'RUN_FAILED', parts: [lookup] })
+  expect(screen.queryByText(/操作可能已执行/)).toBeNull()
+  expect(screen.getByText(/查询记忆时未收到回复/)).toBeTruthy()
+  expect(reuse).not.toHaveBeenCalled()
+  fireEvent.click(button('重试'))
+  expect(reuse).toHaveBeenCalledWith('help')
+  update({ error: 'RUN_FAILED', parts: [tool, lookup] })
+  expect(screen.getByText(/操作可能已执行/)).toBeTruthy()
+  expect(screen.queryByText('重试')).toBeNull()
+})

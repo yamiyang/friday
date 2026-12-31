@@ -125,7 +125,8 @@ const errors = new Map(
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
     BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
-    RUN_FAILED: '本轮执行失败',
+    RUN_FAILED: '本轮执行失败。',
+    MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
     INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',
     INVALID_REQUEST: '消息为空或过长，本机 Being 每次最多接收 4096 个字符。',
     INVALID_RESPONSE: 'Being 返回的数据格式无效，请检查网关地址和版本。',
@@ -171,11 +172,19 @@ function Waiting({ stop }: { stop?: () => void }) {
 }
 
 function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () => void }) {
+  // Older personal transcripts recorded a missing memory ref as RUN_FAILED.
+  const tools = turn.parts.filter((part) => part.type === 'tool')
+  const lookupStopped =
+    error === 'RUN_FAILED' && tools.length > 0 && tools.every((tool) => tool.name === 'memory.read')
   const risk =
     error === 'INTERRUPTED_TOOL' ||
     error === 'STREAM_IDLE_TOOL' ||
-    (error !== 'DENIED' && turn.parts.some((part) => part.type === 'tool'))
-  const code = error === 'INTERRUPTED' && risk ? 'INTERRUPTED_TOOL' : error
+    (error !== 'DENIED' && tools.length > 0 && !lookupStopped)
+  const code = lookupStopped
+    ? 'MEMORY_LOOKUP_STOPPED'
+    : error === 'INTERRUPTED' && risk
+      ? 'INTERRUPTED_TOOL'
+      : error
   const interrupted = code === 'INTERRUPTED'
   return (
     <div className={interrupted ? 'row-center muted' : 'failure'}>

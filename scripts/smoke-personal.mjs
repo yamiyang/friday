@@ -38,13 +38,16 @@ const provider = createServer(async (req, res) => {
   calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) })
   const { messages } = calls.at(-1).body
   const last = messages.at(-1)
+  const directoryRequest = last.content === 'lookup directory'
   const memory =
     last.content === 'save'
       ? 'memory_remember'
-      : last.content === 'recall'
+      : last.content === 'recall' || directoryRequest
         ? 'memory_read'
         : undefined
-  const ref = JSON.stringify(messages.at(-2)).match(/[a-f0-9]{24}/)?.[0]
+  const ref = directoryRequest
+    ? 'memory:directory'
+    : JSON.stringify(messages.at(-2)).match(/[a-f0-9]{24}/)?.[0]
   const args = last.content === 'save' ? { label: 'Weekend', detail: 'Train to Suzhou' } : { ref }
   const command = commands.get(last.content)
   const message = command
@@ -308,22 +311,26 @@ try {
     await send(page, 'hello again', 6)
     assert.equal(calls.at(-1).auth, 'Bearer ' + linkedKey)
     assert(!JSON.stringify(calls.at(-1)).includes('Weekend'))
-    await send(page, 'Show the working directory', 8)
-    assert(calls[7].body.messages.at(-1).content.includes(scratch))
+    await send(page, 'lookup directory', 8)
+    const directory = JSON.parse(calls[7].body.messages.at(-1).content)
+    assert.equal(directory.status, 'directory')
+    assert.deepEqual(directory.entries, [])
+    await send(page, 'Show the working directory', 10)
+    assert(calls[9].body.messages.at(-1).content.includes(scratch))
     assert.deepEqual(approvals, [])
     const composer = page.getByTestId('composer')
     for (const allow of [true, false]) {
       await composer.fill('Print a test message')
       await composer.press('Enter')
       await page.locator('.vote .host-warning').waitFor()
-      assert.equal(calls.length, allow ? 9 : 11)
+      assert.equal(calls.length, allow ? 11 : 13)
       await page.getByRole('button', { name: allow ? '允许一次' : '拒绝', exact: true }).click()
       if (allow) {
-        await page.getByTestId('answer').filter({ hasText: 'Local answer 10' }).waitFor()
-        assert.match(calls[9].body.messages.at(-1).content, /approved/)
+        await page.getByTestId('answer').filter({ hasText: 'Local answer 12' }).waitFor()
+        assert.match(calls[11].body.messages.at(-1).content, /approved/)
       } else {
         await page.getByText('已拒绝此操作', { exact: false }).first().waitFor()
-        assert.equal(calls.length, 11)
+        assert.equal(calls.length, 13)
       }
     }
   })
@@ -335,8 +342,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 12)
-    assert.deepEqual(calls[11], calls[5])
+    assert.equal(calls.length, 14)
+    assert.deepEqual(calls[13], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(
