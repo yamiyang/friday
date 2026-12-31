@@ -1122,31 +1122,48 @@ const bodyFile = (root: string, name: string) =>
     'local-body',
     createHash('sha256').update(JSON.stringify(name)).digest('hex') + '.json',
   )
-test('the paired owner transfers LocalBody to one Being and it survives a restart', async () => {
+test('the paired owner transfers each Body to one Being and it survives a restart', async () => {
   const f = await fixture()
+  const registry = join(f.files.root, '.friday', 'bodies.json')
+  const entries = [{ name: 'build', type: 'ssh', target: 'dev@build-box' }]
+  await mkdir(join(f.files.root, '.friday'), { recursive: true })
+  await writeFile(registry, JSON.stringify({ version: 1, entries, selected: 'local' }))
   await f.save()
   await f.create(friend)
   await f.create(second)
   const path = home + 'body'
-  const read = async (agent: string) => (await f.post(path, { agent })).json()
+  const all = async (agent: string) => (await (await f.post(path, { agent })).json()).bodies
+  const read = async (agent: string) => (await all(agent))[0]
   const initial = await read(friend.id)
   expect(initial).toEqual({
+    name: 'local',
+    type: 'local',
     available: true,
     terminal: true,
     root: expect.any(String),
     policy: { relationship: 'shared' },
     active: true,
   })
-  const grant = { agent: friend.id, relationship: 'private' }
+  const others = (await all(friend.id)).slice(1)
+  expect(others).toMatchObject([
+    { name: 'docker', type: 'docker', policy: { relationship: 'none' }, active: false },
+    { name: 'remote', type: 'remote', policy: { relationship: 'none' }, active: false },
+    { ...entries[0], policy: { relationship: 'none' }, active: false },
+  ])
+  const grant = { agent: friend.id, body: 'local', relationship: 'private' }
   expect((await f.post(path, grant, other)).status).toBe(403)
   expect((await f.post(path, { ...grant, agent: randomUUID() })).status).toBe(404)
+  expect((await f.post(path, { ...grant, body: 'missing' })).status).toBe(404)
   for (const body of [
     {},
-    { relationship: 'private' },
-    { agent: 'Ivy', relationship: 'private' },
-    { agent: friend.id, relationship: 'admin' },
-    { agent: friend.id, relationship: 'borrowed' },
-    { agent: friend.id, relationship: 'borrowed', hours: 9999 },
+    { body: 'local', relationship: 'private' },
+    { agent: friend.id, relationship: 'private' },
+    { agent: friend.id, body: 'local' },
+    { ...grant, agent: 'Ivy' },
+    { ...grant, body: 1 },
+    { ...grant, relationship: 'admin' },
+    { ...grant, relationship: 'borrowed' },
+    { ...grant, relationship: 'borrowed', hours: 9999 },
     { ...grant, hours: 1 },
     { ...grant, principal: 'user' },
     { agent: friend.id, hours: 1 },
@@ -1167,10 +1184,8 @@ test('the paired owner transfers LocalBody to one Being and it survives a restar
     await reader.cancel()
     return text
   }
-  expect(await (await f.post(path, grant)).json()).toEqual({
-    ...initial,
-    policy: { relationship: 'private' },
-  })
+  const trust = { ...initial, policy: { relationship: 'private' } }
+  expect(await (await f.post(path, grant)).json()).toEqual({ bodies: [trust, ...others] })
   expect(await read(second.id)).toEqual(initial)
   const trusted = await events(friend.id)
   expect(trusted).not.toContain('"type":"approval"')
@@ -1190,17 +1205,40 @@ test('the paired owner transfers LocalBody to one Being and it survives a restar
   await writeFile(file, 'broken')
   expect(await read(friend.id)).toEqual({ ...initial, policy: null, active: false })
   expect(await (await f.run(friend.id)).text()).toContain('BODY_UNAVAILABLE')
-  const lease = { agent: friend.id, relationship: 'borrowed', hours: 8 }
+  const lease = { ...grant, relationship: 'borrowed', hours: 8 }
   const lent = await (await f.post(path, lease)).json()
-  expect(lent.policy.expiresAt).toBeGreaterThan(Date.now())
+  expect(lent.bodies[0].policy.expiresAt).toBeGreaterThan(Date.now())
+
+  // Another Body keeps its own mode, and the model has to name the one it uses.
+  const shared = { ...grant, body: 'build', relationship: 'shared' }
+  const both = await (await f.post(path, shared)).json()
+  expect(both.bodies.slice(0, 3)).toEqual(lent.bodies.slice(0, 3))
+  expect(both.bodies[3].policy).toEqual({ relationship: 'shared' })
+  expect((await all(second.id)).slice(1)).toEqual(others)
+  f.transport.mockClear()
+  await (await f.run(friend.id)).text()
+  const request = String(f.transport.mock.calls[0]![1]!.body)
+  const write = JSON.parse(request).tools.find(
+    (tool: { function: { name: string } }) => tool.function.name === 'fs_write',
+  )
+  expect(write.function.parameters.required).toContain('body')
+  expect(write.function.description).toMatch(/local: .* build: /)
+  expect(request).not.toContain('build-box')
   await f.stop()
   const next = await fixture(f.files)
-  expect(await (await next.post(path, { agent: friend.id })).json()).toEqual(lent)
+  expect(await (await next.post(path, { agent: friend.id })).json()).toEqual(both)
+
+  await writeFile(registry, 'broken')
+  expect((await next.post(path, { agent: friend.id })).status).toBe(503)
 })
 test('a transfer that cannot be saved reports a service failure', async () => {
   const f = await fixture()
   await f.create(friend)
   await mkdir(bodyFile(f.files.root, 'Ivy'), { recursive: true })
-  const response = await f.post(home + 'body', { agent: friend.id, relationship: 'private' })
+  const response = await f.post(home + 'body', {
+    agent: friend.id,
+    body: 'local',
+    relationship: 'private',
+  })
   expect(response.status).toBe(503)
 })

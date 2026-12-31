@@ -24,11 +24,15 @@ const state = z.object({
 export type PersonalState = z.infer<typeof state>
 export type AgentProfile = z.infer<typeof profile>
 const body = z.object({
+  name: z.string(),
+  type: z.enum(['local', 'docker', 'ssh', 'remote']),
+  target: z.string().optional(),
   available: z.boolean(),
   terminal: z.boolean(),
-  root: z.string(),
+  root: z.string().optional(),
   policy: z
     .discriminatedUnion('relationship', [
+      z.object({ relationship: z.literal('none') }),
       z.object({ relationship: z.literal('private') }),
       z.object({ relationship: z.literal('shared') }),
       z.object({ relationship: z.literal('borrowed'), expiresAt: z.int().nonnegative() }),
@@ -36,6 +40,7 @@ const body = z.object({
     .nullable(),
   active: z.boolean(),
 })
+const bodies = z.object({ bodies: z.array(body) })
 export type BodySettings = z.infer<typeof body>
 export type BodyMode = NonNullable<BodySettings['policy']>['relationship']
 
@@ -78,16 +83,18 @@ async function request(action: string, input: object, ticket?: string): Promise<
 async function local(action: string, input: object, ticket?: string): Promise<PersonalState> {
   return state.parse(await request(action, input, ticket))
 }
-// The CLI can change this mode too, so read it again each time the panel opens.
-export async function loadBody(agent: string): Promise<BodySettings> {
-  return body.parse(await request('body', { agent }))
+// The CLI can change these too, so read them again each time the panel opens.
+export async function loadBodies(agent: string): Promise<BodySettings[]> {
+  return bodies.parse(await request('body', { agent })).bodies
 }
 export async function transferBody(
   agent: string,
+  body: string,
   relationship: BodyMode,
   hours?: number,
-): Promise<BodySettings> {
-  return body.parse(await request('body', { agent, relationship, ...(hours && { hours }) }))
+): Promise<BodySettings[]> {
+  const input = { agent, body, relationship, ...(hours && { hours }) }
+  return bodies.parse(await request('body', input)).bodies
 }
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined

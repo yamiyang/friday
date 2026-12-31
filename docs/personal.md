@@ -28,15 +28,24 @@ The first command keeps file tools and disables the terminal. The second disable
 
 ### Choose an access mode
 
-Open a conversation with a Being and select **Being 设置** (the gear icon). **本机权限** in its profile shows the workspace and how that Being may use it.
+Open a conversation with a Being and select **Being 设置** (the gear icon). **Body 权限** in its profile lists every Body that Being can use. A Body is a place to work, such as this computer, a container or another host. Expand one to change its mode.
 
 | Mode     | Behavior                                                                   |
 | -------- | -------------------------------------------------------------------------- |
-| 共享     | Default. Sensitive actions need approval                                   |
+| 不授权   | The Being cannot use this Body. Default for every Body except `local`      |
+| 共享     | Default for `local`. Sensitive actions need approval                       |
 | 完全授权 | File changes and terminal commands run without approval                    |
 | 租借     | Every action needs approval until the lease ends, from one hour to 30 days |
 
-Each Being has its own mode. Changing one never affects another or Friday Agent itself. Friday Agent saves, expires and enforces the transfer in `~/.friday/local-body/`, and Chat only calls that interface. `friday-being` uses the same setting, and `friday body mode --being NAME` reads or changes it. A new mode applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, the Being keeps talking without workspace tools until you choose again. The two startup variables still take precedence.
+The list starts with `local`, `docker` and `remote`. Add hosts and containers with Friday Agent, then reopen the profile:
+
+```sh
+friday body add build --ssh dev@build-box
+```
+
+Every Being and every Body has its own mode. Changing one never affects another or Friday Agent itself. When a Being holds several Bodies, it names one for each action, and that Body's mode decides whether you are asked. Files outside `local` are temporary. Their terminal stays off unless you start Chat with `FRIDAY_BODY_EXEC=1`.
+
+Friday Agent saves, expires and enforces the transfers in `~/.friday/`, and Chat only calls that interface. A transfer belongs to one exact destination, so reusing a name for another host starts at 不授权. `friday-being` uses the same settings, and `friday body mode --being NAME --body NAME` reads or changes them. A new mode applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, the Being keeps talking without that Body until you choose again. The two startup variables still take precedence.
 
 ## Reuse Friday Agent
 

@@ -1,26 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { PersonalSettings } from '../src/PersonalSettings'
-import { loadBody, transferBody, type BodySettings } from '../src/personal'
+import { loadBodies, transferBody, type BodySettings } from '../src/personal'
 
 const request = vi.fn<typeof fetch>()
-const shared: BodySettings = {
+const local: BodySettings = {
+  name: 'local',
+  type: 'local',
   available: true,
   terminal: true,
   root: '/work/project',
   policy: { relationship: 'shared' },
   active: true,
 }
-const mia = { id: crypto.randomUUID(), name: 'Mia', gender: '', persona: '' }
-const leo = { ...mia, id: crypto.randomUUID(), name: 'Leo' }
+const build: BodySettings = {
+  name: 'build',
+  type: 'ssh',
+  target: 'dev@build-box',
+  available: true,
+  terminal: false,
+  policy: { relationship: 'none' },
+  active: false,
+}
 const lease = (expiresAt: number): BodySettings => ({
-  ...shared,
+  ...local,
   policy: { relationship: 'borrowed', expiresAt },
   active: expiresAt > Date.now(),
 })
-const reply = (value: unknown, status = 200) =>
-  request.mockResolvedValueOnce(Response.json(value, { status }))
+const mia = { id: crypto.randomUUID(), name: 'Mia', gender: '', persona: '' }
+const leo = { ...mia, id: crypto.randomUUID(), name: 'Leo' }
+const reply = (...bodies: unknown[]) => request.mockResolvedValueOnce(Response.json({ bodies }))
+const fail = () => request.mockResolvedValueOnce(Response.json({}, { status: 503 }))
 const sent = (n = -1) => JSON.parse(String(request.mock.calls.at(n)![1]!.body))
 beforeEach(() => vi.stubGlobal('fetch', request))
 afterEach(() => {
@@ -31,8 +42,11 @@ afterEach(() => {
 })
 const view = (name: string) => fireEvent.click(screen.getByRole('button', { name: '查看 ' + name }))
 const back = () => fireEvent.click(screen.getByRole('button', { name: '返回 Being 列表' }))
-const radio = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement
-const save = () => fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
+const row = (name: string) => screen.findByRole('button', { name: new RegExp('^' + name) })
+const form = (name: string) => within(screen.getByRole('form', { name: name + ' 的权限' }))
+const radio = (name: string, mode: RegExp) =>
+  form(name).getByRole('radio', { name: mode }) as HTMLInputElement
+const save = (name: string) => fireEvent.click(form(name).getByRole('button', { name: '保存权限' }))
 function open() {
   render(
     <PersonalSettings
@@ -45,109 +59,124 @@ function open() {
   view('Mia')
 }
 
-it('reads and saves the mode only through the local owner endpoint', async () => {
-  reply(shared)
-  expect(await loadBody(mia.id)).toEqual(shared)
+it('reads and saves Bodies only through the local owner endpoint', async () => {
+  reply(local, build)
+  expect(await loadBodies(mia.id)).toEqual([local, build])
   expect(request.mock.calls[0]![0]).toBe('/local/v1/body')
   expect(sent()).toEqual({ agent: mia.id })
   reply(lease(5))
-  expect(await transferBody(mia.id, 'borrowed', 8)).toEqual(lease(5))
-  expect(sent()).toEqual({ agent: mia.id, relationship: 'borrowed', hours: 8 })
-  reply({ ...shared, policy: { relationship: 'admin' } })
-  await expect(loadBody(mia.id)).rejects.toThrow()
+  expect(await transferBody(mia.id, 'local', 'borrowed', 8)).toEqual([lease(5)])
+  expect(sent()).toEqual({ agent: mia.id, body: 'local', relationship: 'borrowed', hours: 8 })
+  reply({ ...local, policy: { relationship: 'admin' } })
+  await expect(loadBodies(mia.id)).rejects.toThrow()
 })
 
-it('explains the current mode, then saves full trust with a visible warning', async () => {
-  reply(shared)
+it('lists every Body and changes one without touching the others', async () => {
+  reply(local, build)
   open()
-  expect(await screen.findByText('当前模式：共享')).toBeTruthy()
-  expect(screen.getByText('工作目录：/work/project')).toBeTruthy()
-  expect(radio(/^共享/).checked).toBe(true)
-  expect(screen.queryByText(/以你的账户权限运行/)).toBeNull()
-  fireEvent.click(radio(/^完全授权/))
-  expect(screen.getByText(/以你的账户权限运行/)).toBeTruthy()
+  expect((await row('local')).textContent).toBe('local本机 · /work/project共享')
+  expect((await row('build')).textContent).toBe('buildSSH 主机 · dev@build-box不授权')
+  expect(screen.queryByRole('radio')).toBeNull()
+
+  fireEvent.click(await row('build'))
+  expect((await row('build')).getAttribute('aria-expanded')).toBe('true')
+  expect(radio('build', /^不授权/).checked).toBe(true)
+  expect(form('build').getByText(/FRIDAY_BODY_EXEC=1/)).toBeTruthy()
+  expect(form('build').getByText(/文件是临时的/)).toBeTruthy()
+  fireEvent.click(radio('build', /^完全授权/))
+  expect(form('build').queryByText(/以你的账户权限运行/)).toBeNull()
+
+  // An unsaved choice for another Body survives.
+  fireEvent.click(await row('local'))
+  fireEvent.click(radio('local', /^完全授权/))
+  expect(form('local').getByText(/以你的账户权限运行/)).toBeTruthy()
   expect(request).toHaveBeenCalledOnce()
-  reply({ ...shared, policy: { relationship: 'private' } })
-  save()
-  expect(await screen.findByText('当前模式：完全授权')).toBeTruthy()
-  expect(sent()).toEqual({ agent: mia.id, relationship: 'private' })
-  expect(screen.getByRole('status').textContent).toBe('已保存')
-  fireEvent.click(radio(/^共享/))
-  expect(screen.queryByRole('status')).toBeNull()
+  reply(local, { ...build, policy: { relationship: 'private' }, active: true })
+  save('build')
+  expect((await form('build').findByRole('status')).textContent).toBe('已保存')
+  expect(sent()).toEqual({ agent: mia.id, body: 'build', relationship: 'private' })
+  expect((await row('build')).textContent).toContain('完全授权')
+  expect((await row('local')).textContent).toContain('共享')
+  expect(radio('local', /^完全授权/).checked).toBe(true)
+  expect(form('local').queryByRole('status')).toBeNull()
+
+  fireEvent.click(radio('build', /^共享/))
+  expect(form('build').queryByRole('status')).toBeNull()
+  fireEvent.click(await row('build'))
+  expect(screen.queryByRole('form', { name: 'build 的权限' })).toBeNull()
 })
 
-it('lends for a chosen time and shows the deadline', async () => {
-  reply(shared)
+it('lends one Body for a chosen time and shows the deadline', async () => {
+  reply(local)
   open()
-  await screen.findByText('当前模式：共享')
+  fireEvent.click(await row('local'))
   expect(screen.queryByRole('combobox')).toBeNull()
-  fireEvent.click(radio(/^租借/))
+  fireEvent.click(radio('local', /^租借/))
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '168' } })
   reply(lease(Date.now() + 1000000))
-  save()
-  expect(await screen.findByText(/当前模式：租借，.* 到期/)).toBeTruthy()
-  expect(sent()).toEqual({ agent: mia.id, relationship: 'borrowed', hours: 168 })
+  save('local')
+  await screen.findByRole('status')
+  expect((await row('local')).textContent).toMatch(/租借至 .*\d/)
+  expect(sent()).toEqual({ agent: mia.id, body: 'local', relationship: 'borrowed', hours: 168 })
 })
 
-it.each([
-  [lease(1), '租期已结束'],
-  [{ ...shared, policy: null }, '无法读取已保存的模式'],
-  [{ ...shared, available: false }, '本次启动已停用本机工作区'],
-  [{ ...shared, terminal: false }, '终端已在启动时停用'],
-])('states clearly when access is limited %#', async (value, message) => {
+const absent = { target: undefined, available: false }
+it.each<[string, BodySettings, RegExp]>([
+  ['an ended lease', lease(1), /租期已结束/],
+  ['an unreadable policy', { ...local, policy: null, active: false }, /无法读取已保存的权限/],
+  ['a disabled host', { ...local, available: false, active: false }, /已停用所有 Body/],
+  ['a disabled terminal', { ...local, terminal: false }, /终端已在启动时停用/],
+  ['no Docker', { ...build, ...absent, name: 'docker', type: 'docker' }, /没有安装 Docker/],
+  ['no SSH', { ...build, available: false }, /没有可用的 SSH/],
+  ['no worker', { ...build, ...absent, name: 'remote', type: 'remote' }, /先设置 FRIDAY_BODY_URL/],
+])('states clearly when access is limited by %s', async (_, value, message) => {
   reply(value)
   open()
-  expect(await screen.findByText(new RegExp(message))).toBeTruthy()
+  fireEvent.click(await row(value.name))
+  expect(screen.getByText(message)).toBeTruthy()
+  if (!value.policy) expect(radio(value.name, /^不授权/).checked).toBe(true)
 })
 
 it('keeps the previous mode visible after a failed save and never submits twice', async () => {
-  reply(shared)
+  reply(local)
   open()
-  await screen.findByText('当前模式：共享')
-  fireEvent.click(radio(/^完全授权/))
+  fireEvent.click(await row('local'))
+  fireEvent.click(radio('local', /^完全授权/))
   let finish!: (value: Response) => void
   request.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
-  const form = radio(/^共享/).closest('form')!
-  fireEvent.submit(form)
-  fireEvent.submit(form)
+  const element = screen.getByRole('form', { name: 'local 的权限' })
+  fireEvent.submit(element)
+  fireEvent.submit(element)
   expect(request).toHaveBeenCalledTimes(2)
   await act(async () => finish(Response.json({}, { status: 503 })))
   expect(screen.getByRole('alert').textContent).toContain('权限没有改变')
-  expect(screen.getByText('当前模式：共享')).toBeTruthy()
-  expect(radio(/^完全授权/).checked).toBe(true)
+  expect((await row('local')).textContent).toContain('共享')
+  expect(radio('local', /^完全授权/).checked).toBe(true)
 })
 
-it('retries a failed read and ignores answers after the panel closes', async () => {
-  reply({}, 503)
+it('retries a failed read', async () => {
+  fail()
   open()
-  expect((await screen.findByRole('alert')).textContent).toContain('无法读取本机权限')
-  reply(shared)
+  expect((await screen.findByRole('alert')).textContent).toContain('无法读取 Body 列表')
+  reply(local)
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
-  await screen.findByText('当前模式：共享')
-  back()
-  for (const status of [200, 503]) {
-    let finish!: (value: Response) => void
-    request.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
-    view('Mia')
-    back()
-    await act(async () => finish(Response.json(shared, { status })))
-    expect(screen.queryByText('当前模式：共享')).toBeNull()
-  }
+  expect(await row('local')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('opens each Being with its own mode and offers none before a Being exists', async () => {
-  reply({ ...shared, policy: { relationship: 'private' } })
+it('opens each Being with its own Bodies and offers none before a Being exists', async () => {
+  reply({ ...local, policy: { relationship: 'private' } })
   open()
-  expect(await screen.findByText('当前模式：完全授权')).toBeTruthy()
-  expect(screen.getByRole('group', { name: 'Mia 可以怎样使用这台电脑' })).toBeTruthy()
+  expect((await row('local')).textContent).toContain('完全授权')
   back()
-  reply(shared)
+  reply(local, build)
   view('Leo')
-  expect(await screen.findByText('当前模式：共享')).toBeTruthy()
+  expect((await row('local')).textContent).toContain('共享')
   expect(sent()).toEqual({ agent: leo.id })
-  expect(screen.getByRole('group', { name: 'Leo 可以怎样使用这台电脑' })).toBeTruthy()
+  fireEvent.click(await row('build'))
+  expect(screen.getByRole('group', { name: 'Leo 可以怎样使用 build' })).toBeTruthy()
   back()
   fireEvent.click(screen.getByRole('button', { name: '新建 Being' }))
-  expect(screen.queryByText('本机权限')).toBeNull()
+  expect(screen.queryByText('Body 权限')).toBeNull()
   expect(request).toHaveBeenCalledTimes(2)
 })

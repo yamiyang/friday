@@ -261,6 +261,70 @@
   font: inherit;
   font-weight: 400;
 }
-.body-root {
-  word-break: break-all;
+.body-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.body-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.body-item > .personal-form {
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+.body-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.body-head:hover {
+  background: var(--hover);
+}
+.body-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.body-head[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.body-name {
+  flex: 1;
+  min-width: 0;
+}
+.body-name strong,
+.body-name small {
+  display: block;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.body-name small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.body-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.body-status.active {
+  color: var(--ok);
+}
+.body-save {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
 }

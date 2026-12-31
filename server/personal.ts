@@ -203,27 +203,30 @@ export function createPersonal(
     return reply(res, 200, person.inspect((session as string | undefined) ?? 'inspection'))
   }
 
-  // Agent owns the transfer. Chat only names the Being and forwards the owner's choice.
-  // Without a choice this reads the current one. Only the paired owner reaches this.
+  // Agent owns the transfers. Chat only names a Being and one of its Bodies, then forwards
+  // the owner's choice. Every answer lists all Bodies. Only the paired owner reaches this.
   function workspace(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
     let id
     try {
-      fields(body, ['agent', 'relationship', 'hours'])
+      fields(body, ['agent', 'body', 'relationship', 'hours'])
       id = agentId(body.agent)
+      check(Object.keys(body).length === 1 || typeof body.body === 'string')
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     const selected = lookup(profile, id)
     if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     const { bodies } = library()
-    if (Object.keys(body).length === 1) return reply(res, 200, bodies.inspect(selected.name))
     try {
-      return reply(res, 200, bodies.transfer(selected.name, body.relationship, body.hours))
+      if (typeof body.body === 'string')
+        bodies.transfer(selected.name, body.relationship, body.hours, body.body)
     } catch (error) {
-      if (error instanceof Error && error.message === 'INVALID_LOCAL_POLICY')
-        return reply(res, 400, { error: 'BAD_REQUEST' })
+      const reason = error instanceof Error && error.message
+      if (reason === 'INVALID_LOCAL_POLICY') return reply(res, 400, { error: 'BAD_REQUEST' })
+      if (reason === 'BODY_NOT_FOUND') return reply(res, 404, { error: 'NOT_FOUND' })
       throw error
     }
+    return reply(res, 200, { bodies: bodies.list(selected.name) })
   }
 
   function evict(key: string, entry: Entry) {

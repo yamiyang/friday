@@ -32,7 +32,7 @@
     "jsdom": "^30.1.3"
   },
   "dependencies": {
-    "friday-being": "file:vendor/friday-being-0.8.0-alpha.7.tgz",
+    "friday-being": "file:vendor/friday-being-0.8.0-alpha.8.tgz",
     "ws": "^8.22.0"
   }
 }
