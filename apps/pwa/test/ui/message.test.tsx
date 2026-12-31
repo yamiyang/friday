@@ -1,13 +1,16 @@
+import { Column } from 'motmot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Markdown } from '../../src/components/Markdown'
 import { MessageItem, type MessageItemProps } from '../../src/components/MessageItem'
 import { clock } from '../../src/lib/format'
 import type { OptionsReplyHandler } from '../../src/lib/options'
+import { AgentPart } from '../../src/Thread'
 import {
   absent,
   all,
   announced,
+  canvasOf,
   click,
   close,
   count,
@@ -15,6 +18,7 @@ import {
   fill,
   focus,
   gone,
+  mount,
   one,
   press,
   see,
@@ -47,24 +51,27 @@ afterEach(() => {
 describe('messages', () => {
   const message = { id: '1', createdAt: 1800000000, text: '正文' }
 
-  it.each([false, true])('puts the time above the bubble with its actions (mine=%s)', async (mine) => {
-    const onReply = vi.fn()
-    const onCopy = vi.fn()
-    live<MessageItemProps>({ message, mine, onReply, onCopy }, (p) => <MessageItem {...p} />)
-    const time = page.getByText(clock(message.createdAt), { exact: true })
-    const body = page.getByText('正文', { exact: true })
-    await see('正文')
-    expect(time.elements()).toHaveLength(1)
-    expect(top(time.element())).toBeLessThan(top(body.element()))
-    // Actions sit on the inner side of the bubble.
-    const action = (await one('button', '回复')).element().getBoundingClientRect()
-    const text = body.element().getBoundingClientRect()
-    expect(action.left < text.left).toBe(mine)
-    await click('回复')
-    await click('复制')
-    expect(onReply).toHaveBeenCalledOnce()
-    expect(onCopy).toHaveBeenCalledOnce()
-  })
+  it.each([false, true])(
+    'puts the time above the bubble with its actions (mine=%s)',
+    async (mine) => {
+      const onReply = vi.fn()
+      const onCopy = vi.fn()
+      live<MessageItemProps>({ message, mine, onReply, onCopy }, (p) => <MessageItem {...p} />)
+      const time = page.getByText(clock(message.createdAt), { exact: true })
+      const body = page.getByText('正文', { exact: true })
+      await see('正文')
+      expect(time.elements()).toHaveLength(1)
+      expect(top(time.element())).toBeLessThan(top(body.element()))
+      // Actions sit on the inner side of the bubble.
+      const action = (await one('button', '回复')).element().getBoundingClientRect()
+      const text = body.element().getBoundingClientRect()
+      expect(action.left < text.left).toBe(mine)
+      await click('回复')
+      await click('复制')
+      expect(onReply).toHaveBeenCalledOnce()
+      expect(onCopy).toHaveBeenCalledOnce()
+    },
+  )
 
   it('marks a pending reply and quotes the earlier message once it is known', async () => {
     const reply = { ...message, text: 'Reply', replyTo: 'one' }
@@ -77,6 +84,50 @@ describe('messages', () => {
     await see(clock(message.createdAt))
     await see('Bob Intro ' + 'x'.repeat(53) + '…')
     await see('Reply')
+  })
+})
+
+describe('sharpness', () => {
+  it.each([1180, 1181, 1187])('copies every bitmap to whole pixels at width %i', async (width) => {
+    const blurred: string[] = []
+    for (const type of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
+      const draw = type.prototype.drawImage as (...args: unknown[]) => void
+      vi.spyOn(type.prototype, 'drawImage').mockImplementation(function (
+        this: CanvasRenderingContext2D,
+        ...args: unknown[]
+      ) {
+        const box = (args.length === 9 ? args.slice(5) : args.slice(1)) as number[]
+        if (box.some((value) => Math.abs(value - Math.round(value)) > 0.01))
+          blurred.push(box.join())
+        draw.apply(this, args)
+      })
+    }
+    await page.viewport(width, 900)
+    const tool = { type: 'tool' as const, id: 'a', name: 'sandbox.exec', args: { command: 'date' } }
+    const parts = [0, 1].map(() => ({ ...tool, status: 'done' as const, result: 'exit=0' }))
+    const turn = { createdAt: 1, message: '', thinking: false, parts, usage: { used: 1, steps: 1 } }
+    const item = { message: { id: '1', createdAt: 1800000000, text: '正文' }, onCopy: vi.fn() }
+    mount(
+      <Column>
+        <MessageItem {...item} mine />
+        {parts.map((_, i) => (
+          <MessageItem {...item} mine={false} first={!i} last={!!i}>
+            <AgentPart turn={turn} index={i} memory={new Map()} vote={vi.fn()} reuse={vi.fn()} />
+          </MessageItem>
+        ))}
+      </Column>,
+    )
+    await count('button', '收起sandbox.exec，已完成', 2)
+    await count('button', '复制', 4)
+    expect(CanvasRenderingContext2D.prototype.drawImage).toHaveBeenCalled()
+    expect(blurred).toEqual([])
+    // The left edge of the bubble runs through both rows without a notch.
+    const [from, to] = all('button', '收起sandbox.exec，已完成').map((el) => Math.round(top(el)))
+    const { data } = canvasOf('stage')
+      .getContext('2d')!
+      .getImageData(1, from!, 1, to! - from!)
+    expect(new Set(new Uint32Array(data.buffer)).size).toBe(1)
+    await page.viewport(1180, 1400)
   })
 })
 

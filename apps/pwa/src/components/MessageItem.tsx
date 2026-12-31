@@ -51,14 +51,14 @@ export function MessageItem({
       paddingRight={12}
       gap={6}
     >
-      {/* Square off the corners that touch the next or previous row. */}
+      {/* Square off the corners that touch the next or previous row. Offsets start inside the padding. */}
       {!whole && (first || last) && (
         <View
           key="square"
           position="absolute"
-          left={0}
-          right={0}
-          top={first ? undefined : 0}
+          left={-12}
+          right={-12}
+          top={first ? undefined : -8}
           bottom={first ? 0 : undefined}
           height={12}
           backgroundColor={fill}
