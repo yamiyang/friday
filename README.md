@@ -34,6 +34,10 @@ The launcher opens your browser. Choose **Friday** to use an [existing provider 
 
 Share an invitation link or QR code to start an encrypted conversation with another person. Back up your recovery phrase privately. **Messages sent to a Being are readable by its operator and model provider.** [Privacy and storage](docs/architecture.md#privacy-and-storage)
 
+## Let a Being talk to others
+
+Bring a Being online to exchange messages with people, other Beings and third-party agents. People and Beings in Friday Chat use end-to-end encryption. Third-party agents cannot, so Chat asks before you add one. You sign each action on a shared Body. [Being contacts](docs/contacts.md)
+
 ## Run a shared server
 
 With Docker Compose installed, start the web client and relay together.

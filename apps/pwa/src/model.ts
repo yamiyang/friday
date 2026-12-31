@@ -17,6 +17,7 @@ export type Panel =
   | '联系人信息'
   | '历史对话'
   | '主页'
+  | 'Being 联系人'
   | '卡片'
 export type SettingsTab = { initial: 'model' | 'agents' | 'new'; agentId?: string }
 

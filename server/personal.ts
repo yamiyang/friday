@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { explainError, openLibrary, validateProvider } from 'friday-being/client'
+import { explainError, openLibrary, validateProvider, type Connection } from 'friday-being/client'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
 import { atomic } from './atomic'
 import { createBoards } from './boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
+import { changeBook, connectOptions, contactBook, publicBook } from './contacts'
 import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname } from 'node:path'
@@ -21,7 +22,7 @@ type Binding = {
   readonly owner: string
   pair?(owner: string, ticket: string): void
 }
-type Launch = { host: string; port: number; origin: string; db: string }
+type Launch = { host: string; port: number; origin: string; db: string; relay?: string }
 export type PersonalOptions = {
   transport?: typeof fetch
   maxBridges?: number
@@ -131,6 +132,8 @@ type Entry = {
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
   person: ReturnType<ReturnType<typeof openLibrary>['open']>
+  linking?: Promise<void>
+  connection?: Connection
 }
 export function createPersonal(
   launch: Launch,
@@ -177,6 +180,7 @@ export function createPersonal(
     store: BrowserStore,
     profile: Profile,
     body: Record<string, unknown>,
+    token: string,
   ) {
     let request
     try {
@@ -214,7 +218,11 @@ export function createPersonal(
       return true
     })
     if (!removed) return reply(res, 404, { error: 'NOT_FOUND' })
-    if (entry?.person.viewing(session)) evict(key, entry)
+    if (entry?.person.viewing(session)) {
+      evict(key, entry)
+      // Its contacts must not lose the Being because of a conversation on this computer.
+      void connect(store, token)
+    }
     return reply(res, 200, { ok: true })
   }
   // Agent owns the transfers. Chat only names a Being and one of its Bodies, then forwards
@@ -241,6 +249,88 @@ export function createPersonal(
       throw error
     }
     return reply(res, 200, { bodies: bodies.list(selected.name) })
+  }
+
+  const relay = launch.relay ?? launch.origin.replace(/^http/, 'ws') + '/relay'
+  const books = (store: BrowserStore, id: string) =>
+    contactBook(database.db, store.owner, id, store.codec)
+  async function link(store: BrowserStore, key: string, entry: Entry) {
+    // The previous instance must let go of its tasks and its mailbox first.
+    await Promise.all(retiring)
+    if (cache.get(key) !== entry) return
+    const book = books(store, entry.id)
+    entry.connection = await entry.person.connect(connectOptions(book, book.load()!, relay))
+  }
+  /**
+   * Bring every enabled Being online. A connection belongs to its open Being, so it ends with
+   * eviction, a new model, a new pairing or the end of this process.
+   */
+  function connect(store: BrowserStore, token: string) {
+    const profile = store.load()
+    const model = activeModel(profile, agent)
+    return Promise.allSettled(
+      profile.agents.map(async (selected) => {
+        const book = books(store, selected.id).load()
+        if (!model || !book || book.off) return
+        const entry = obtain(store, selected, model, token)
+        if (entry) await (entry.linking ??= link(store, store.owner + ':' + selected.id, entry))
+      }),
+    )
+  }
+  async function contacts(
+    res: ServerResponse,
+    store: BrowserStore,
+    profile: Profile,
+    { agent: name, ...input }: Record<string, unknown>,
+    token: string,
+  ) {
+    let id
+    try {
+      id = agentId(name)
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    if (!lookup(profile, id)) return reply(res, 404, { error: 'NOT_FOUND' })
+    const key = store.owner + ':' + id
+    const book = books(store, id)
+    let next
+    try {
+      const { op, contact, task, succeeded, text: result } = input
+      if (op === 'read') fields(input, ['op'])
+      else if (op === 'settle') {
+        fields(input, ['op', 'contact', 'task', 'succeeded', 'text'])
+        check(typeof succeeded === 'boolean')
+        await cache
+          .get(key)!
+          .connection!.settle(text(contact, 2048), text(task, 64), succeeded, text(result, 4096))
+      } else next = changeBook(book.load(), input)
+    } catch (error) {
+      return (error as Error).message === 'NOT_ENABLED'
+        ? reply(res, 409, { error: 'NOT_ENABLED' })
+        : reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    if (next) {
+      book.save(next)
+      const entry = cache.get(key)
+      if (next.off && entry) evict(key, entry)
+      await connect(store, token)
+    }
+    const saved = book.load()
+    if (!saved) return reply(res, 200, { enabled: false })
+    const connection = cache.get(key)?.connection
+    reply(res, 200, {
+      enabled: true,
+      online: !!connection,
+      ...publicBook(saved),
+      uncertain: (connection?.uncertain() ?? []).map(({ principal, task }) => ({
+        contact: principal,
+        task: task.id,
+        // Only plain text is accepted from contacts.
+        text: task
+          .history!.flatMap(({ parts }) => parts.map((part) => (part as { text: string }).text))
+          .join('\n'),
+      })),
+    })
   }
 
   function board(
@@ -293,35 +383,15 @@ export function createPersonal(
     }
   }
 
-  function route(res: ServerResponse, token: string, id: string, input?: Record<string, unknown>) {
-    const store = database.browser(token)
-    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
-    const profile = store.load()
-    const model = activeModel(profile, agent)
-    const selected = lookup(profile, id)
-    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
-    if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
-
-    let turn: { session: string; message: string } | undefined
-    if (input) {
-      const { session, message } = input
-      if (
-        Object.keys(input).length !== 2 ||
-        !uuid(session) ||
-        typeof message !== 'string' ||
-        !message.trim() ||
-        message.length > 4096
-      )
-        return reply(res, 400, { error: 'BAD_REQUEST' })
-      turn = { session, message }
-    }
-
+  /** Open a Being, or return nothing when all places are taken. */
+  function obtain(store: BrowserStore, selected: AgentProfile, model: Model, token: string) {
+    const { id } = selected
     const key = store.owner + ':' + id
     let entry = cache.get(key)
     if (!entry) {
       if (cache.size >= maxBridges) {
-        const idle = Array.from(cache).find(([, item]) => !item.live.size)
-        if (!idle) return reply(res, 429, { error: 'AGENT_LIMIT' })
+        const idle = Array.from(cache).find(([, item]) => !item.live.size && !item.linking)
+        if (!idle) return
         evict(...idle)
       }
       const person = library().open(selected, {
@@ -358,6 +428,34 @@ export function createPersonal(
     }
     cache.delete(key)
     cache.set(key, entry)
+    return entry
+  }
+
+  function route(res: ServerResponse, token: string, id: string, input?: Record<string, unknown>) {
+    const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    const profile = store.load()
+    const model = activeModel(profile, agent)
+    const selected = lookup(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
+
+    let turn: { session: string; message: string } | undefined
+    if (input) {
+      const { session, message } = input
+      if (
+        Object.keys(input).length !== 2 ||
+        !uuid(session) ||
+        typeof message !== 'string' ||
+        !message.trim() ||
+        message.length > 4096
+      )
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      turn = { session, message }
+    }
+
+    const entry = obtain(store, selected, model, token)
+    if (!entry) return reply(res, 429, { error: 'AGENT_LIMIT' })
     if (!turn)
       return reply(res, 200, { name: selected.name, model: model.model, tools: entry.person.tools })
     if (entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
@@ -400,9 +498,10 @@ export function createPersonal(
     if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
     const run = proxy?.[2] === 'run'
     const approval = proxy?.[2] === 'approve'
-    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|body|boards)$/.exec(
-      req.url!,
-    )?.[1]
+    const action =
+      /^\/local\/v1\/(state|model|agents|reset|inherit|history|body|boards|contacts)$/.exec(
+        req.url!,
+      )?.[1]
     if ((!action && !run && !approval) || req.method !== 'POST')
       return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
@@ -443,8 +542,9 @@ export function createPersonal(
         : reply(res, 409, { error: 'APPROVAL_EXPIRED' })
     }
     const previous = store.load()
-    if (action === 'history') return history(res, store, previous, body)
+    if (action === 'history') return history(res, store, previous, body, token)
     if (action === 'body') return workspace(res, previous, body)
+    if (action === 'contacts') return contacts(res, store, previous, body, token)
     if (action === 'boards') return board(res, store, previous, body)
     const available = agent
     const roster = previous.agents.map((ref) => ({ ...ref }))
@@ -494,6 +594,7 @@ export function createPersonal(
       agents: action === 'agents' ? [...roster, next.agents.at(-1)!] : roster,
       ...(available && { agent: model === available ? 'linked' : 'available' }),
     })
+    void connect(store, token)
   }
   return {
     handle(req: IncomingMessage, res: ServerResponse) {

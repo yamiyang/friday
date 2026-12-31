@@ -2,12 +2,16 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   chatInviteLink,
+  consentRequest,
   createIdentity,
   finalizeEvent,
   importIdentity,
+  openMailbox,
   parseChatInvite,
+  readAnswer,
   sealMessage,
   shortKey,
+  verifyConsent,
 } from '@friday/core'
 import { SqliteEventStore, startRelay, type RunningRelay } from '@friday/relay'
 import { createDirect, restoreIdentity, type Direct, type DirectState } from '../src/direct'
@@ -273,6 +277,80 @@ it('uses the original encrypted draft with a separate namespace per recipient', 
   expect(storage.getItem(d.key)).not.toContain('private input')
   expect(device(storage).draft(peer).read().text).toBe('private input')
   expect(me.draft('agent').read().text).toBe('')
+})
+
+it('shows a consent request from a contact and answers it once with this identity', async () => {
+  const alice = device()
+  const river = createIdentity().identity
+  const answers: ReturnType<typeof readAnswer>[] = []
+  const box = openMailbox({
+    identity: river,
+    relay: relay.url,
+    since: 0,
+    receive: (message) => void answers.push(readAnswer(message)),
+  })
+  const request = (id: string, expiresAt = Date.now() + 60000) =>
+    JSON.stringify({
+      type: 'friday-body-consent@1',
+      id,
+      bodyId: 'local',
+      grantId: 'grant',
+      tenant: 'local',
+      workspace: 'self',
+      principal: 'River',
+      session: 'session',
+      action: { name: 'sandbox.exec', args: { command: 'ls' } },
+      expiresAt,
+    })
+  let state: DirectState
+  await alice.start((next) => {
+    state = next
+  })
+  await alice.add(river.npub, 'River')
+  const ask = (challenge: string) =>
+    box.send(alice.identity.pubkey, consentRequest(challenge, [river.pubkey])).sent
+  const find = (id: string) =>
+    state.peers[0]!.messages.find((message) => message.consent?.details.id === id)
+  await ask(request('yes'))
+  await vi.waitFor(() => expect(find('yes')).toBeDefined(), { timeout: 10000 })
+  expect(find('yes')!.consent).toMatchObject({ path: [river.pubkey], allowed: undefined })
+  await alice.decide(river.pubkey, find('yes')!.id, true)
+  await vi.waitFor(() => expect(find('yes')!.consent!.allowed).toBe(true), { timeout: 10000 })
+  await vi.waitFor(() => expect(answers).toHaveLength(1), { timeout: 10000 })
+  const { signature } = answers[0]!
+  expect(
+    verifyConsent(
+      alice.identity.pubkey,
+      request('yes', find('yes')!.consent!.details.expiresAt),
+      signature!,
+    ),
+  ).toBe(true)
+  await expect(alice.decide(river.pubkey, find('yes')!.id, false)).rejects.toThrow('closed')
+
+  await ask(request('no'))
+  await vi.waitFor(() => expect(find('no')).toBeDefined(), { timeout: 10000 })
+  await alice.decide(river.pubkey, find('no')!.id, false)
+  await vi.waitFor(() => expect(answers[1]).toEqual({}), { timeout: 10000 })
+  await vi.waitFor(() => expect(find('no')!.consent!.allowed).toBe(false), { timeout: 10000 })
+
+  await ask(request('late', Date.now() - 1))
+  await vi.waitFor(() => expect(find('late')).toBeDefined(), { timeout: 10000 })
+  await expect(alice.decide(river.pubkey, find('late')!.id, true)).rejects.toThrow('closed')
+  await expect(alice.decide(river.pubkey, 'missing', true)).rejects.toThrow('closed')
+  await expect(alice.decide('missing', 'missing', true)).rejects.toThrow('closed')
+  box.close()
+})
+
+it('meets other people at the relay that the server names', async () => {
+  vi.stubGlobal('location', new URL('http://127.0.0.1:1'))
+  const querySelector = vi.fn(() => ({ content: relay.url }))
+  vi.stubGlobal('document', { querySelector })
+  let state: DirectState
+  await device().start((next) => {
+    state = next
+  })
+  await vi.waitFor(() => expect(state.connected).toBe(true), { timeout: 10000 })
+  expect(querySelector).toHaveBeenCalledWith('meta[name="friday-relay"]')
 })
 
 it('shows a public board to contacts and a separate encrypted one in a single conversation', async () => {

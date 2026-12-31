@@ -348,6 +348,23 @@ try {
     await button(page, '梦境').click()
     await page.getByText(/· 后台做梦$/).waitFor()
     assert.equal(calls.length, 15)
+    await button(page, '关闭').click()
+    // Bring the Being online and talk to it through the encrypted relay instead of the local API.
+    const runs = sessions.length
+    await button(page, 'Being 联系人').click()
+    await button(page, '上线').click()
+    await page.getByText('在线', { exact: true }).waitFor()
+    await button(page, '关闭').click()
+    await button(page, 'Friday · 私信').click()
+    await submit(page, '消息', 'Private hello')
+    await message(page, 'Local answer 16').waitFor()
+    // A shared Body asks its owner in this conversation before it runs a command.
+    await submit(page, '消息', 'Print a test message')
+    await button(page, '允许这一次').click()
+    await message(page, 'Local answer 18').waitFor()
+    assert.match(calls[17].body.messages.at(-1).content, /approved/)
+    await page.locator('#stage p').filter({ hasText: '已允许' }).first().waitFor()
+    assert.equal(sessions.length, runs)
     await page.reload()
     await row(page, 'Friday').click()
     await message(page, declined).waitFor()
@@ -365,8 +382,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 16)
-    assert.deepEqual(calls[15], calls[5])
+    assert.equal(calls.length, 19)
+    assert.deepEqual(calls[18], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(
@@ -375,7 +392,7 @@ try {
   )
   assert.deepEqual(failures, [])
   console.log(
-    'PASS  Offline install, paired browser, native Being creation, shared Body, approvals, memory tools, status, restart, transcript recovery, linked model and isolation',
+    'PASS  Offline install, paired browser, native Being creation, shared Body, approvals, encrypted Being messages, signed consent, memory tools, status, restart, transcript recovery, linked model and isolation',
   )
 } finally {
   await browser?.close()

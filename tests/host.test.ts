@@ -142,3 +142,15 @@ test('standalone relay keeps the disabled CDN route explicit', async () => {
     await store.close()
   }
 })
+
+test('a shared relay address must be a plain WebSocket URL', async () => {
+  for (const relay of [
+    'https://relay.example',
+    'nonsense',
+    'wss://a:b@relay.example',
+    'wss://r.example/?k=1',
+  ])
+    await expect(startChat({ FRIDAY_RELAY: relay }, 'missing')).rejects.toThrow(
+      'Invalid FRIDAY_RELAY',
+    )
+})

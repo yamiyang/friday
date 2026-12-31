@@ -8,7 +8,7 @@ Use the Node and pnpm versions pinned at the repository root. Write a failing re
 - Draw the whole interface with Motmot. Reach for a component from `motmot-ui` before writing one, and do not add DOM views or stylesheets. Preserve the existing layout, Markdown safety, keyboard, IME and encrypted draft tests.
 - Treat the client, gateway and model as separate trust boundaries. Validate network input at each boundary. Bind decisions to a live session and action. Never render model or contact data as raw HTML.
 
-Chat owns the PWA, relay, pairing, transport and conversation storage. The [pinned client](../vendor/README.md) owns compatibility with the native runtime. Keep the client dependency out of the shared server. The boundary tests inspect its bundle graph and guard against native policy and schema access in application code. The shared browser suite simulates an external service.
+Chat owns the PWA, relay, pairing, transport and conversation storage. The [pinned client](../vendor/README.md) owns compatibility with the native runtime. Keep the client dependency out of the shared server. The tests in `tests/contacts.test.ts` run the native Being against a real relay and a model double. The boundary tests inspect its bundle graph and guard against native policy and schema access in application code. The shared browser suite simulates an external service.
 
 ## Personal packaging
 

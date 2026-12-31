@@ -12,6 +12,7 @@ import {
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { boardSchema } from './boards'
+import { contactSchema } from './contacts'
 import { transcriptSchema } from './transcripts'
 
 export type AgentProfile = {
@@ -58,6 +59,7 @@ function database(root: string) {
         schema +
         transcriptSchema +
         boardSchema +
+        contactSchema +
         'PRAGMA user_version=1; COMMIT;',
     )
     return db

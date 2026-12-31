@@ -1,5 +1,5 @@
 import { Column, Input, mot, Row, View } from 'motmot'
-import { Activity, ArrowLeft, History, LayoutTemplate, Settings, SquarePen } from 'lucide'
+import { Activity, ArrowLeft, History, LayoutTemplate, Settings, SquarePen, Users } from 'lucide'
 import type { DirectState } from '../direct'
 import { dayLabel, shortNpub } from '../lib/format'
 import type { LocalDraft } from '../lib/drafts'
@@ -10,6 +10,7 @@ import { AgentPart } from '../Thread'
 import type { Part, Turn } from '../timeline'
 import { Cards, pagesOf } from './Cards'
 import { Composer } from './Composer'
+import { ConsentCard } from './ConsentCard'
 import { MessageItem } from './MessageItem'
 import { MessageList, type Item } from './MessageList'
 import { Alert, Avatar, Button, IconButton, Line, lineWidth, Rule, Txt } from './ui'
@@ -233,10 +234,19 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
                 }}
                 onCopy={() => copy(m.text)}
                 memory={memory}
-              />
+              >
+                {m.consent ? (
+                  <ConsentCard
+                    request={m.consent}
+                    from={title}
+                    known={!peer!.request}
+                    decide={(allow) => direct.decide(id, m.id, allow)}
+                  />
+                ) : undefined}
+              </MessageItem>
             )
           },
-          { estimate: () => 60 + textHeight(m.text) },
+          { estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)) },
         ),
       )
     })
@@ -367,6 +377,14 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             </Line>
           </Column>
           <Row key="actions" gap={2} flexShrink={0}>
+            {profile && (
+              <IconButton
+                key="contacts"
+                icon={Users}
+                label="Being 联系人"
+                onClick={() => chat.show('Being 联系人')}
+              />
+            )}
             {pagesOf(boards).length > 0 && (
               <IconButton
                 key="panel"
