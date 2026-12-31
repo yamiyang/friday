@@ -12,7 +12,7 @@ describe('Agent timeline', () => {
     turn = progress(turn, { type: 'tool', ...b })
     turn = progress(turn, { type: 'approval', ...a })
     expect(turn.parts[1]).toMatchObject({ status: 'approval' })
-    turn = progress(turn, { type: 'result', ...b, result: 'READ' })
+    turn = progress(turn, { type: 'result', ...b, result: 'READ', failed: true })
     turn = progress(turn, { type: 'result', ...a, result: 'OK' })
     turn = progress(turn, { type: 'thinking' })
     for (const text of ['go', 'od']) turn = progress(turn, { type: 'text', text })
@@ -23,7 +23,7 @@ describe('Agent timeline', () => {
       parts: [
         { type: 'reasoning', text: 'look up' },
         { type: 'tool', ...a, status: 'done', result: 'OK' },
-        { type: 'tool', ...b, status: 'done', result: 'READ' },
+        { type: 'tool', ...b, status: 'done', result: 'READ', failed: true },
         { type: 'text', text: 'good' },
       ],
     })

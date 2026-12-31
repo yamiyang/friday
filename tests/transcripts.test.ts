@@ -184,13 +184,13 @@ test('preserves multiple tool results after interruption but skips incomplete to
   const turn = a.begin(session, 'review')
   const other = { ...tool, id: randomUUID(), name: 'sandbox.exec', args: { command: 'pwd' } }
   turn.event(tool)
-  turn.event({ type: 'result', name: tool.name, id: tool.id, result: '' })
+  turn.event({ type: 'result', name: tool.name, id: tool.id, result: '', failed: true })
   turn.event(text('intermediate'))
   turn.event(other)
   turn.event({ type: 'result', name: other.name, id: other.id, result: '/fixture' })
   const b = f.restart()
   expect(b.read(session)!.turns[0]?.parts).toEqual([
-    { ...tool, status: 'done', result: '' },
+    { ...tool, status: 'done', result: '', failed: true },
     text('intermediate'),
     { ...other, status: 'done', result: '/fixture' },
   ])

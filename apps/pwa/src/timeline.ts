@@ -7,6 +7,7 @@ export type Tool = {
   args: Record<string, string>
   status: 'running' | 'approval' | 'done'
   result?: string
+  failed?: true
 }
 export type Part = Tool | { type: 'reasoning' | 'text'; text: string }
 export type Turn = {
@@ -48,7 +49,13 @@ export function progress(turn: Turn, event: AgentEvent): Turn {
       const common = { type: 'tool' as const, id: event.id, name: event.name }
       const tool: Tool =
         event.type === 'result'
-          ? { ...common, args: old?.args ?? {}, status: 'done', result: event.result }
+          ? {
+              ...common,
+              args: old?.args ?? {},
+              status: 'done',
+              result: event.result,
+              ...(event.failed && { failed: true as const }),
+            }
           : {
               ...common,
               args: event.args,

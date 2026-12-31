@@ -39,15 +39,18 @@ const provider = createServer(async (req, res) => {
   const { messages } = calls.at(-1).body
   const last = messages.at(-1)
   const directoryRequest = last.content === 'lookup directory'
+  const broken = last.content === 'missing note'
   const memory =
     last.content === 'save'
       ? 'memory_remember'
-      : last.content === 'recall' || directoryRequest
+      : last.content === 'recall' || directoryRequest || broken
         ? 'memory_read'
         : undefined
-  const ref = directoryRequest
-    ? 'memory:directory'
-    : JSON.stringify(messages.at(-2)).match(/[a-f0-9]{24}/)?.[0]
+  const ref = broken
+    ? 'invalid-ref'
+    : directoryRequest
+      ? 'memory:directory'
+      : JSON.stringify(messages.at(-2)).match(/[a-f0-9]{24}/)?.[0]
   const args = last.content === 'save' ? { label: 'Weekend', detail: 'Train to Suzhou' } : { ref }
   const command = commands.get(last.content)
   const message = command
@@ -318,21 +321,30 @@ try {
     await send(page, 'Show the working directory', 10)
     assert(calls[9].body.messages.at(-1).content.includes(scratch))
     assert.deepEqual(approvals, [])
+    await send(page, 'missing note', 12)
+    const failure = calls[11].body.messages.at(-1)
+    assert.equal(failure.tool_call_id, 'call1')
+    assert.equal(JSON.parse(failure.content).error.code, 'UNAVAILABLE')
+    await page.getByText('调用失败', { exact: true }).waitFor()
     const composer = page.getByTestId('composer')
     for (const allow of [true, false]) {
       await composer.fill('Print a test message')
       await composer.press('Enter')
       await page.locator('.vote .host-warning').waitFor()
-      assert.equal(calls.length, allow ? 11 : 13)
+      assert.equal(calls.length, allow ? 13 : 15)
       await page.getByRole('button', { name: allow ? '允许一次' : '拒绝', exact: true }).click()
       if (allow) {
-        await page.getByTestId('answer').filter({ hasText: 'Local answer 12' }).waitFor()
-        assert.match(calls[11].body.messages.at(-1).content, /approved/)
+        await page.getByTestId('answer').filter({ hasText: 'Local answer 14' }).waitFor()
+        assert.match(calls[13].body.messages.at(-1).content, /approved/)
       } else {
         await page.getByText('已拒绝此操作', { exact: false }).first().waitFor()
-        assert.equal(calls.length, 13)
+        assert.equal(calls.length, 15)
       }
     }
+    await page.reload()
+    await page.getByTestId('agent').first().click()
+    await page.getByText('调用失败', { exact: true }).waitFor()
+    await page.getByTestId('answer').filter({ hasText: 'Local answer 12' }).waitFor()
   })
   if (process.env.CHECK_BEING_CLI) {
     const cli = spawn('friday-being', ['run', 'hello again'], {
@@ -342,8 +354,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 14)
-    assert.deepEqual(calls[13], calls[5])
+    assert.equal(calls.length, 16)
+    assert.deepEqual(calls[15], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(

@@ -46,7 +46,9 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
   const done = tool.status === 'done'
   const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
   const status = done
-    ? '已完成'
+    ? tool.failed
+      ? '调用失败'
+      : '已完成'
     : !active
       ? '已结束'
       : !waiting
@@ -73,7 +75,7 @@ function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: V
           {waiting ? <ShieldAlert /> : feeling ? <Sparkles /> : <Terminal />}
           <strong>{feeling ? '内省' : tool.name}</strong>
           <small>
-            {done && <Check />}
+            {done && (tool.failed ? <CircleAlert /> : <Check />)}
             {status}
           </small>
           <ChevronRight className="caret" />

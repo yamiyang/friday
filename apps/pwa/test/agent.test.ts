@@ -156,7 +156,7 @@ const events: AgentEvent[] = [
   { type: 'reasoning', text: '考える' },
   { type: 'tool', ...call },
   { type: 'approval', ...call },
-  { type: 'result', id, name: call.name, result: '' },
+  { type: 'result', id, name: call.name, result: '', failed: true },
   { type: 'text', text: 'OK 👩🏻‍🚀' },
   done,
 ]

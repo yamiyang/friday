@@ -397,3 +397,17 @@ it('offers manual retry for an interrupted memory lookup but keeps the warning a
   expect(screen.getByText(/操作可能已执行/)).toBeTruthy()
   expect(screen.queryByText('重试')).toBeNull()
 })
+
+it('distinguishes a failed call from a failed conversation', () => {
+  const { update } = turnView()
+  update({
+    parts: [
+      { ...tool, status: 'done', failed: true, result: 'CONFLICT' },
+      { type: 'text', text: 'No change' },
+    ],
+    usage: { used: 3, steps: 2 },
+  })
+  expect(screen.getByText('调用失败')).toBeTruthy()
+  expect(screen.getByText('No change')).toBeTruthy()
+  expect(screen.queryByText('已完成')).toBeNull()
+})

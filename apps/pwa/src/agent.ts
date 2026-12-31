@@ -4,7 +4,7 @@ export type AgentEvent =
   | { type: 'thinking' }
   | { type: 'reasoning' | 'text'; text: string }
   | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
-  | { type: 'result'; id: string; name: string; result: string }
+  | { type: 'result'; id: string; name: string; result: string; failed?: true }
   | { type: 'done'; used: number; steps: number }
   | { type: 'error'; code: string }
 
@@ -251,7 +251,7 @@ function eventFrom(line: string): AgentEvent | undefined {
       if (!uuid(id) || !label(name)) invalid()
       if (type === 'result') {
         if (typeof result !== 'string') invalid()
-        return { type, id, name, result }
+        return { type, id, name, result, ...(data.failed === true && { failed: true as const }) }
       }
       if (!object(args) || !Object.values(args).every((value) => typeof value === 'string'))
         invalid()

@@ -17,6 +17,7 @@ const storedTurn = z.object({
         args: z.record(z.string(), z.string()),
         status: z.literal('done'),
         result: z.string(),
+        failed: z.literal(true).optional(),
       }),
     ]),
   ),

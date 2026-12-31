@@ -13,7 +13,7 @@ export type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
-  | { type: 'result'; id: string; name: string; result: string }
+  | { type: 'result'; id: string; name: string; result: string; failed?: true }
 
 // Local providers can use a short placeholder key. Avoid corrupting ordinary words.
 function credential(value: string) {

@@ -39,6 +39,7 @@ type Tool = {
   args: Record<string, string>
   status: 'done'
   result: string
+  failed?: true
 }
 type Turn = {
   createdAt: number
@@ -155,6 +156,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
           ...call,
           status: 'done',
           result: e.result as string,
+          ...(e.failed === true && { failed: true as const }),
         }
         const position = body.parts.length + tools
         atomic(db, () => {
