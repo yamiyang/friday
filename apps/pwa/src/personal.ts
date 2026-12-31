@@ -34,6 +34,7 @@ const body = z.object({
       z.object({ relationship: z.literal('borrowed'), expiresAt: z.int().nonnegative() }),
     ])
     .nullable(),
+  active: z.boolean(),
 })
 export type BodySettings = z.infer<typeof body>
 export type BodyMode = NonNullable<BodySettings['policy']>['relationship']
@@ -78,11 +79,15 @@ async function local(action: string, input: object, ticket?: string): Promise<Pe
   return state.parse(await request(action, input, ticket))
 }
 // The CLI can change this mode too, so read it again each time the panel opens.
-export async function loadBody(): Promise<BodySettings> {
-  return body.parse(await request('body', {}))
+export async function loadBody(agent: string): Promise<BodySettings> {
+  return body.parse(await request('body', { agent }))
 }
-export async function saveBody(relationship: BodyMode, hours?: number): Promise<BodySettings> {
-  return body.parse(await request('body', { relationship, ...(hours && { hours }) }))
+export async function transferBody(
+  agent: string,
+  relationship: BodyMode,
+  hours?: number,
+): Promise<BodySettings> {
+  return body.parse(await request('body', { agent, relationship, ...(hours && { hours }) }))
 }
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined

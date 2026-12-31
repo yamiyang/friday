@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LockKeyhole, TriangleAlert } from 'lucide-react'
-import { loadBody, saveBody, type BodyMode, type BodySettings } from './personal'
+import {
+  loadBody,
+  transferBody,
+  type AgentProfile,
+  type BodyMode,
+  type BodySettings,
+} from './personal'
 
 const modes: { id: BodyMode; title: string; text: string }[] = [
   { id: 'shared', title: '共享', text: '常规读写和查看命令自动执行，敏感操作需要你确认。' },
@@ -15,16 +21,17 @@ const leases = [
   { hours: 720, label: '30 天' },
 ]
 
-function describe({ available, policy }: BodySettings) {
+function describe({ available, active, policy }: BodySettings) {
   if (!available) return '本次启动已停用本机工作区。保存的模式会在重新启用后生效。'
-  if (!policy) return '无法读取已保存的模式，本机权限已关闭。请重新选择并保存。'
+  if (!policy) return '无法读取已保存的模式，权限已关闭。请重新选择并保存。'
   const { title } = modes.find((mode) => mode.id === policy.relationship)!
   if (policy.relationship !== 'borrowed') return '当前模式：' + title
-  if (policy.expiresAt <= Date.now()) return '租期已结束，Being 不能再使用本机。'
+  if (!active) return '租期已结束，不能再使用这台电脑。'
   return '当前模式：租借，' + new Date(policy.expiresAt).toLocaleString('zh-CN') + ' 到期'
 }
 
-export function BodyPanel() {
+// Being names are unique on this computer, so each one carries its own transfer.
+export function BodyPanel({ agent }: { agent: AgentProfile }) {
   const [settings, update] = useState<BodySettings>()
   const [mode, choose] = useState<BodyMode>('shared')
   const [hours, setHours] = useState(8)
@@ -49,7 +56,7 @@ export function BodyPanel() {
       if (mounted.current) setBusy(false)
     }
   }
-  const load = () => run(loadBody, '无法读取本机权限，请检查 Chat 服务后重试。')
+  const load = () => run(() => loadBody(agent.id), '无法读取本机权限，请检查 Chat 服务后重试。')
   useEffect(() => {
     mounted.current = true
     void load()
@@ -61,7 +68,7 @@ export function BodyPanel() {
     event.preventDefault()
     if (busy) return
     const done = await run(
-      () => saveBody(mode, mode === 'borrowed' ? hours : undefined),
+      () => transferBody(agent.id, mode, mode === 'borrowed' ? hours : undefined),
       '保存失败，权限没有改变。请检查 Chat 服务后重试。',
     )
     if (done) setSaved(true)
@@ -73,7 +80,8 @@ export function BodyPanel() {
   )
   if (!settings)
     return (
-      <section className="personal-form" aria-busy={busy}>
+      <section className="personal-form body-panel" aria-label="本机权限" aria-busy={busy}>
+        <h3>本机权限</h3>
         {alert || <p className="muted">正在读取本机权限…</p>}
         {error && (
           <button type="button" className="btn" onClick={() => void load()}>
@@ -83,14 +91,20 @@ export function BodyPanel() {
       </section>
     )
   return (
-    <form className="personal-form" onSubmit={submit} aria-busy={busy}>
+    <form
+      className="personal-form body-panel"
+      aria-label="本机权限"
+      onSubmit={submit}
+      aria-busy={busy}
+    >
+      <h3>本机权限</h3>
       <div className="profile-host">
         <strong>{describe(settings)}</strong>
         <span className="body-root">工作目录：{settings.root}</span>
         {!settings.terminal && <p>终端已在启动时停用，只能使用文件工具。</p>}
       </div>
       <fieldset className="body-modes" disabled={busy}>
-        <legend>Being 可以怎样使用这台电脑</legend>
+        <legend>{agent.name} 可以怎样使用这台电脑</legend>
         {modes.map(({ id, title, text }) => (
           <label key={id} className={mode === id ? 'body-mode active' : 'body-mode'}>
             <input
@@ -137,8 +151,8 @@ export function BodyPanel() {
       )}
       <p className="personal-note">
         <LockKeyhole size={14} aria-hidden />
-        对本机所有 Being
-        和命令行生效。从下一条消息开始使用新权限，并重新开始对话上下文，长期记忆不变。
+        只对 {agent.name} 生效，终端中的同名 Being
+        也使用此权限。从下一条消息开始生效，并重新开始对话上下文，长期记忆不变。
       </p>
       {alert}
       {saved && (

@@ -203,16 +203,22 @@ export function createPersonal(
     return reply(res, 200, person.inspect((session as string | undefined) ?? 'inspection'))
   }
 
-  // An empty request reads the mode. Only the paired owner reaches this, never a Being.
-  function workspace(res: ServerResponse, body: Record<string, unknown>) {
+  // Agent owns the transfer. Chat only names the Being and forwards the owner's choice.
+  // Without a choice this reads the current one. Only the paired owner reaches this.
+  function workspace(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
+    let id
     try {
-      fields(body, ['relationship', 'hours'])
+      fields(body, ['agent', 'relationship', 'hours'])
+      id = agentId(body.agent)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    if (!Object.keys(body).length) return reply(res, 200, library().body())
+    const selected = lookup(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    const { bodies } = library()
+    if (Object.keys(body).length === 1) return reply(res, 200, bodies.inspect(selected.name))
     try {
-      return reply(res, 200, library().lend(body.relationship, body.hours))
+      return reply(res, 200, bodies.transfer(selected.name, body.relationship, body.hours))
     } catch (error) {
       if (error instanceof Error && error.message === 'INVALID_LOCAL_POLICY')
         return reply(res, 400, { error: 'BAD_REQUEST' })
@@ -378,7 +384,7 @@ export function createPersonal(
     const previous = store.load()
     if (action === 'history') return history(res, store, previous, body)
     if (action === 'being') return insight(res, previous, body)
-    if (action === 'body') return workspace(res, body)
+    if (action === 'body') return workspace(res, previous, body)
     const available = agent
     const roster = previous.agents.map((ref) => ({ ...ref }))
     for (const identity of library().list()) {

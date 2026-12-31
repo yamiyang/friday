@@ -28,15 +28,15 @@ The first command keeps file tools and disables the terminal. The second disable
 
 ### Choose an access mode
 
-Open settings and select **本机权限** to see the workspace and change how Beings may use it.
+Open a conversation with a Being and select **Being 设置** (the gear icon). **本机权限** in its profile shows the workspace and how that Being may use it.
 
-| Mode | Behavior |
-| --- | --- |
-| 共享 | Default. Sensitive actions need approval |
-| 完全授权 | File changes and terminal commands run without approval |
-| 租借 | Every action needs approval until the lease ends, from one hour to 30 days |
+| Mode     | Behavior                                                                   |
+| -------- | -------------------------------------------------------------------------- |
+| 共享     | Default. Sensitive actions need approval                                   |
+| 完全授权 | File changes and terminal commands run without approval                    |
+| 租借     | Every action needs approval until the lease ends, from one hour to 30 days |
 
-The choice is saved in `~/.friday/local-body.json` for all local Beings and the `friday` and `friday-being` commands. `friday body mode` reads and changes the same setting. It applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, Beings keep talking without workspace tools until you choose again. The two startup variables still take precedence.
+Each Being has its own mode. Changing one never affects another or Friday Agent itself. Friday Agent saves, expires and enforces the transfer in `~/.friday/local-body/`, and Chat only calls that interface. `friday-being` uses the same setting, and `friday body mode --being NAME` reads or changes it. A new mode applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, the Being keeps talking without workspace tools until you choose again. The two startup variables still take precedence.
 
 ## Reuse Friday Agent
 
@@ -70,11 +70,11 @@ The CLI controls lifecycle scheduling. Chat never starts a second clock or trigg
 
 ## Data and upgrades
 
-| Location | Contents |
-| --- | --- |
-| `~/.friday/being/memory.sqlite` | Native identity, private memories, lifecycle, Psyche and accounts |
-| `~/.friday-chat/agent.db` | Browser-scoped settings, conversation references and encrypted transcripts |
-| `~/.friday-chat/messages.db` | Relay envelopes for human conversations |
+| Location                        | Contents                                                                   |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| `~/.friday/being/memory.sqlite` | Native identity, private memories, lifecycle, Psyche and accounts          |
+| `~/.friday-chat/agent.db`       | Browser-scoped settings, conversation references and encrypted transcripts |
+| `~/.friday-chat/messages.db`    | Relay envelopes for human conversations                                    |
 
 `FRIDAY_CHAT_HOME` relocates Chat data only. The portable Mac launcher uses its own `.data` folder for Chat by default. Protect both directories and the browser profile. The native SQLite file uses the same filesystem protections as the CLI and contains readable private data.
 

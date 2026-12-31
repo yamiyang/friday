@@ -20,12 +20,7 @@ type Props = {
   onChange: (state: PersonalState, changedId?: string) => void
   onRemote: () => void
 }
-type Screen = 'model' | 'agents' | 'body' | AgentProfile
-const tabs = [
-  { id: 'model', label: '模型配置' },
-  { id: 'agents', label: 'Being 管理' },
-  { id: 'body', label: '本机权限' },
-] as const
+type Screen = 'model' | 'agents' | AgentProfile
 
 const createAgent = (): AgentProfile => ({
   id: crypto.randomUUID(),
@@ -161,7 +156,7 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
-  const current = typeof screen === 'object' ? 'agents' : screen
+  const current = screen === 'model' ? 'model' : 'agents'
   const [manual, setManual] = useState(false)
   const linked = state.agent === 'linked' && model
   const needsKey = !!linked || url.trim() !== model?.baseURL
@@ -226,15 +221,13 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
         onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
-          const buttons = event.currentTarget.querySelectorAll('button')
-          const index = tabs.findIndex((tab) => tab.id === current)
-          const step = event.key === 'ArrowRight' ? 1 : tabs.length - 1
-          const next = buttons[(index + step) % tabs.length]!
+          const next =
+            event.currentTarget.querySelector<HTMLButtonElement>('[aria-selected="false"]')!
           next.focus()
           next.click()
         }}
       >
-        {tabs.map(({ id: tab, label }) => (
+        {(['model', 'agents'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -246,7 +239,7 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
             tabIndex={current === tab ? 0 : -1}
             onClick={() => open(tab)}
           >
-            {label}
+            {tab === 'model' ? '模型配置' : 'Being 管理'}
           </button>
         ))}
       </div>
@@ -360,72 +353,73 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
               onRemove={model ? () => void save(resetModel) : undefined}
             />
           </form>
-        ) : screen === 'body' ? (
-          <BodyPanel />
         ) : screen === 'agents' ? (
           <AgentList agents={agents} open={open} />
         ) : (
-          <form
-            className="personal-form personal-editor"
-            onSubmit={(event) => submitAgent(event, screen)}
-            noValidate
-          >
-            <div className="personal-heading">
-              <div className="personal-preview">
-                <Avatar seed={agentSeed(screen.id)} size={44} />
-                <strong>{editing ? 'Being 资料' : '新建 Being'}</strong>
+          <>
+            <form
+              className="personal-form personal-editor"
+              onSubmit={(event) => submitAgent(event, screen)}
+              noValidate
+            >
+              <div className="personal-heading">
+                <div className="personal-preview">
+                  <Avatar seed={agentSeed(screen.id)} size={44} />
+                  <strong>{editing ? 'Being 资料' : '新建 Being'}</strong>
+                </div>
+                <button type="button" className="btn ghost small" onClick={() => open('agents')}>
+                  <ArrowLeft size={14} aria-hidden />
+                  返回 Being 列表
+                </button>
               </div>
-              <button type="button" className="btn ghost small" onClick={() => open('agents')}>
-                <ArrowLeft size={14} aria-hidden />
-                返回 Being 列表
-              </button>
-            </div>
-            <div className="personal-fields">
+              <div className="personal-fields">
+                <label className="field">
+                  名字
+                  <input
+                    required
+                    maxLength={40}
+                    placeholder="例如 小满"
+                    readOnly={!!editing}
+                    value={screen.name}
+                    data-testid="agent-name"
+                    onChange={(e) => setScreen({ ...screen, name: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  性别
+                  <input
+                    maxLength={20}
+                    placeholder="选填"
+                    readOnly={!!editing}
+                    value={screen.gender}
+                    data-testid="agent-gender"
+                    onChange={(e) => setScreen({ ...screen, gender: e.target.value })}
+                  />
+                </label>
+              </div>
               <label className="field">
-                名字
-                <input
-                  required
-                  maxLength={40}
-                  placeholder="例如 小满"
+                角色设定
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="选填。例如，喜欢科幻小说的插画师，聊天时常用电影里的场景举例。"
                   readOnly={!!editing}
-                  value={screen.name}
-                  data-testid="agent-name"
-                  onChange={(e) => setScreen({ ...screen, name: e.target.value })}
+                  value={screen.persona}
+                  data-testid="agent-persona"
+                  onChange={(e) => setScreen({ ...screen, persona: e.target.value })}
                 />
               </label>
-              <label className="field">
-                性别
-                <input
-                  maxLength={20}
-                  placeholder="选填"
-                  readOnly={!!editing}
-                  value={screen.gender}
-                  data-testid="agent-gender"
-                  onChange={(e) => setScreen({ ...screen, gender: e.target.value })}
-                />
-              </label>
-            </div>
-            <label className="field">
-              角色设定
-              <textarea
-                rows={3}
-                maxLength={2000}
-                placeholder="选填。例如，喜欢科幻小说的插画师，聊天时常用电影里的场景举例。"
-                readOnly={!!editing}
-                value={screen.persona}
-                data-testid="agent-persona"
-                onChange={(e) => setScreen({ ...screen, persona: e.target.value })}
-              />
-            </label>
-            <div className="personal-counter muted small">{screen.persona.length} / 2000</div>
-            {editing ? (
-              <p className="muted small">
-                资料与终端中的同名 Being 共用。可在「Being 状态」查看记忆。
-              </p>
-            ) : (
-              <Actions busy={busy} error={error} />
-            )}
-          </form>
+              <div className="personal-counter muted small">{screen.persona.length} / 2000</div>
+              {editing ? (
+                <p className="muted small">
+                  资料与终端中的同名 Being 共用。可在「Being 状态」查看记忆。
+                </p>
+              ) : (
+                <Actions busy={busy} error={error} />
+              )}
+            </form>
+            {editing && <BodyPanel agent={editing} />}
+          </>
         )}
       </div>
       <div className="personal-remote">
