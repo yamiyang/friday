@@ -6,6 +6,7 @@ import { HistoryDialog } from './components/HistoryDialog'
 import { Sidebar } from './components/Sidebar'
 import { Button, CopyButton, Heading, Txt } from './components/ui'
 import { Add, Connect, Invite, Profile } from './Dialogs'
+import { ContactPanel } from './ContactPanel'
 import type { Chat, Shell } from './model'
 import { PersonalSettings } from './PersonalSettings'
 import { narrow, palette } from './theme'
@@ -144,6 +145,8 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
           <CopyButton value={chat.selected.value!} label="复制公钥" />
         </Column>
       )
+    case 'Being 联系人':
+      return <ContactPanel agent={chat.profileOf()!} direct={chat.direct} />
     case 'Being 设置': {
       const { initial, agentId } = chat.tab.value
       return (

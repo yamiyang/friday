@@ -1,0 +1,292 @@
+import { randomUUID } from 'node:crypto'
+import type { Authorization, Channel, ChannelPort } from 'friday-being/client'
+import {
+  consentAnswer,
+  consentRequest,
+  openMailbox,
+  readAnswer,
+  readRequest,
+  until,
+  type ChatMessage,
+  type Identity,
+  type Mailbox,
+} from '../packages/core/src/index'
+
+/** What must survive a restart. */
+export interface ChannelState {
+  /** Unix seconds when this identity was created. */
+  since(): number
+  has(id: string): boolean
+  add(id: string): void
+}
+export interface ContactChannelOptions {
+  name: string
+  identity: Identity
+  relay: string
+  kind(contact: string): 'human' | 'agent' | undefined
+  state: ChannelState
+  maxBytes?: number
+}
+
+const REQUEST = 'x-a2a-request'
+const REPLY = 'x-a2a-reply'
+// One encrypted event holds at most 64 KiB after two layers of Base64.
+const CHUNK = 15000
+const FRESH_SECONDS = 600
+const MAX_REQUESTS = 8
+// The Being accepts four waiting messages from one contact and refuses the fifth.
+const MAX_TURNS = 4
+const busy = '现在无法回复，请稍后再试。'
+const failed = '这次没有完成。'
+
+type Part = { text?: string }
+type Task = {
+  status: { state: string; message?: { parts: Part[] } }
+  artifacts?: { parts: Part[] }[]
+}
+const joined = (parts: Part[]) => parts.map(({ text = '' }) => text).join('\n')
+function answerText(task?: Task) {
+  const text = joined([
+    ...(task?.artifacts ?? []).flatMap(({ parts }) => parts),
+    ...(task?.status.message?.parts ?? []),
+  ])
+  if (text.trim()) return text
+  return task?.status.state === 'TASK_STATE_REJECTED' ? busy : failed
+}
+
+interface Frame {
+  call: string
+  seq: number
+  data: Buffer
+  /** The last piece of one JSON text. */
+  end?: true
+  /** The last piece of the whole reply. */
+  last?: true
+}
+function readFrame({ parts, createdAt }: ChatMessage) {
+  const part = parts?.find(({ type }) => type === REQUEST || type === REPLY)
+  if (!part || Date.now() / 1000 - createdAt > FRESH_SECONDS) return
+  const { data: value } = part as { data?: Record<string, unknown> }
+  const { call, seq, data, end, last } = value ?? {}
+  if (
+    typeof call === 'string' &&
+    call.length <= 64 &&
+    Number.isSafeInteger(seq) &&
+    Number(seq) >= 0 &&
+    typeof data === 'string' &&
+    /^[A-Za-z0-9+/]*={0,2}$/.test(data) &&
+    [end, last].every((flag) => flag === undefined || flag === true)
+  )
+    return { type: part.type, frame: { ...value, data: Buffer.from(data, 'base64') } as Frame }
+}
+
+/** Put the pieces of one direction back in order. */
+function assembler(maxBytes: number) {
+  const waiting = new Map<number, Frame>()
+  let next = 0
+  let size = 0
+  let pieces: Buffer[] = []
+  /** Undefined means that the other side sent too much. */
+  return (frame: Frame) => {
+    if (frame.seq >= next) waiting.set(frame.seq, frame)
+    size += frame.data.length + 64
+    if (size > maxBytes) return undefined
+    const complete: { text: string; last?: true }[] = []
+    for (let piece; (piece = waiting.get(next)); next++) {
+      waiting.delete(next)
+      pieces.push(piece.data)
+      if (!piece.end && !piece.last) continue
+      complete.push({ text: Buffer.concat(pieces).toString(), last: piece.last })
+      pieces = []
+    }
+    return complete
+  }
+}
+
+interface Call {
+  contact: string
+  accept: ReturnType<typeof assembler>
+  events: string[]
+  end?: { error?: Error }
+  wake(): void
+}
+
+/**
+ * End-to-end encrypted messages between a Being and its contacts in Chat. People exchange ordinary
+ * chat messages. Two Beings exchange A2A requests, which are split into pieces that fit the relay.
+ */
+export function contactChannel(options: ContactChannelOptions): Channel {
+  const { name, identity, relay, kind, state, maxBytes = 4 * 1024 * 1024 } = options
+  const closing = new AbortController()
+  let port: ChannelPort
+  let box: Mailbox
+
+  function writer(contact: string, type: string, call: string, signal?: AbortSignal) {
+    let seq = 0
+    return async (text: string, flag: 'end' | 'last' = 'end') => {
+      const bytes = Buffer.from(text)
+      let at = 0
+      do {
+        const data = bytes.subarray(at, (at += CHUNK)).toString('base64')
+        const piece = { call, seq: seq++, data, ...(at >= bytes.length && { [flag]: true }) }
+        const content = { text: '', parts: [{ type, data: piece }] }
+        await box.send(contact, content, { signal }).sent
+      } while (at < bytes.length)
+    }
+  }
+
+  // Requests from other Beings
+  const requests = new Map<string, Map<string, ReturnType<typeof assembler>>>()
+  async function serve(contact: string, call: string, body: string) {
+    const write = writer(contact, REPLY, call)
+    try {
+      const reply = await port.receive(contact, body, '1.0', closing.signal)
+      if (typeof reply === 'string') await write(reply)
+      else for await (const event of reply) await write(event)
+    } catch {
+      // The Being refused this contact. An empty reply ends the call.
+    }
+    await write('', 'last')
+  }
+  function request(contact: string, frame: Frame) {
+    const open = requests.get(contact) ?? new Map<string, ReturnType<typeof assembler>>()
+    requests.set(contact, open)
+    if (!open.has(frame.call) && open.size >= MAX_REQUESTS) open.delete(open.keys().next().value!)
+    const accept = open.get(frame.call) ?? assembler(maxBytes)
+    open.set(frame.call, accept)
+    const complete = accept(frame)
+    if (complete && !complete.length) return
+    open.delete(frame.call)
+    if (complete) return serve(contact, frame.call, complete[0]!.text)
+  }
+
+  // Replies to this Being
+  const calls = new Map<string, Call>()
+  function reply(contact: string, frame: Frame) {
+    const call = calls.get(frame.call)
+    if (call?.contact !== contact) return
+    const complete = call.accept(frame)
+    if (!complete) call.end = { error: Error('TOO_LARGE') }
+    for (const { text, last } of complete ?? []) {
+      if (last) call.end = {}
+      else call.events.push(text)
+    }
+    call.wake()
+  }
+  async function* exchange(contact: string, body: string, signal: AbortSignal) {
+    const id = randomUUID()
+    const stop = AbortSignal.any([signal, closing.signal])
+    const call = { contact, accept: assembler(maxBytes), events: [] } as unknown as Call
+    const change = () => new Promise<void>((resolve) => (call.wake = resolve))
+    let changed = change()
+    calls.set(id, call)
+    try {
+      await writer(contact, REQUEST, id, signal)(body)
+      while (true) {
+        const event = call.events.shift()
+        if (event !== undefined) yield event
+        else if (call.end?.error) throw call.end.error
+        else if (call.end) return
+        else {
+          await until(changed, stop)
+          changed = change()
+        }
+      }
+    } finally {
+      calls.delete(id)
+    }
+  }
+  /** A person has no task to follow. The message counts as done once the relay has it. */
+  async function* tell(contact: string, body: string, signal: AbortSignal) {
+    const { id, method, params } = JSON.parse(body)
+    if (method !== 'SendStreamingMessage') throw Error('UNSUPPORTED')
+    await box.send(contact, { text: joined(params.message.parts) }, { signal }).sent
+    const task = { id: randomUUID(), status: { state: 'TASK_STATE_COMPLETED' } }
+    yield JSON.stringify({ jsonrpc: '2.0', id, result: { task } })
+  }
+
+  // Messages from people
+  const lines = new Map<string, { active: number; waiting: ChatMessage[] }>()
+  async function answer({ id, author, text }: ChatMessage) {
+    // The same ID after a restart finds the same task, so nothing runs twice.
+    const message = { messageId: id, role: 'ROLE_USER', contextId: 'direct', parts: [{ text }] }
+    const body = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message } }
+    const reply = await port.receive(author, JSON.stringify(body), '1.0', closing.signal)
+    // Count code points here, so an emoji never splits between two messages.
+    for (const page of answerText(JSON.parse(reply as string).result?.task).match(/[^]{1,8000}/gu)!)
+      if (page.trim()) await box.send(author, { text: page }, { replyTo: id }).sent
+    state.add(id)
+  }
+  function pump(contact: string) {
+    const line = lines.get(contact)!
+    while (line.active < MAX_TURNS && line.waiting.length) {
+      line.active++
+      attempt(
+        answer(line.waiting.shift()!).finally(() => {
+          line.active--
+          pump(contact)
+        }),
+      )
+    }
+  }
+
+  // Signatures from the owner of a Body
+  const questions = new Map<string, { contact: string; finish(signature?: string): void }>()
+  async function sign({ id, author }: ChatMessage, request: Authorization) {
+    if (state.has(id)) return
+    state.add(id)
+    const signature = await port.authorize(author, request).catch(() => undefined)
+    await box.send(author, consentAnswer(signature), { replyTo: id }).sent
+  }
+
+  /** Work fails here only when the contact is gone or the channel closes. */
+  function attempt(work: Promise<void> | undefined) {
+    work?.catch(() => {})
+  }
+  function receive(message: ChatMessage) {
+    const { id, author, parts, replyTo } = message
+    const speaker = kind(author)
+    if (!speaker) return
+    const decision = readAnswer(message)
+    const question = decision && questions.get(replyTo!)
+    if (question?.contact === author) question.finish(decision!.signature)
+    const wanted = readRequest(message)
+    if (wanted) attempt(sign(message, wanted))
+    const incoming = readFrame(message)
+    if (incoming?.type === REPLY) reply(author, incoming.frame)
+    else if (incoming) attempt(request(author, incoming.frame))
+    // Agents never get an automatic answer to plain text, so two of them cannot talk forever.
+    if (speaker === 'agent' || parts || state.has(id)) return
+    const line = lines.get(author) ?? { active: 0, waiting: [] }
+    lines.set(author, line)
+    line.waiting.push(message)
+    pump(author)
+  }
+
+  return {
+    name,
+    endToEnd: true,
+    start(own) {
+      port = own
+      box = openMailbox({ identity, relay, since: state.since(), receive })
+      return () => {
+        closing.abort(Error('CLOSED'))
+        box.close()
+      }
+    },
+    call: (contact, body, signal) =>
+      (kind(contact) === 'human' ? tell : exchange)(contact, body, signal),
+    async authorize(contact, { challenge, path }, signal) {
+      const { id, sent } = box.send(contact, consentRequest(challenge, path), { signal })
+      const answer = new Promise<string | undefined>((finish) =>
+        questions.set(id, { contact, finish }),
+      )
+      try {
+        await sent
+        return await until(answer, AbortSignal.any([signal, closing.signal]))
+      } finally {
+        questions.delete(id)
+      }
+    },
+  }
+}

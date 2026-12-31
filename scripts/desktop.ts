@@ -97,6 +97,7 @@ async function main() {
         FRIDAY_CHAT_ORIGIN: origin,
         FRIDAY_PERSONAL: '1',
         FRIDAY_DB: resolve(home, 'messages.db'),
+        FRIDAY_RELAY: process.env.FRIDAY_RELAY,
       },
       assets,
       { agent: link?.agent, binding },

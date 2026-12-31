@@ -46,7 +46,7 @@ export function MessageItem({
           </Txt>
         </Row>
       )}
-      {children ?? <Markdown text={message.text} />}
+      {children || <Markdown text={message.text} />}
     </Column>
   )
   const actions = (

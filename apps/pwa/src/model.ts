@@ -14,6 +14,7 @@ export type Panel =
   | '联系人信息'
   | '历史对话'
   | 'Being 状态'
+  | 'Being 联系人'
 export type SettingsTab = { initial: 'model' | 'agents' | 'new'; agentId?: string }
 
 /** State shared by the main canvas and the dialog canvas. */

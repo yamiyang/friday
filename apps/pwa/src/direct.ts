@@ -1,19 +1,34 @@
 import {
   FridayClient,
   chatInviteLink,
+  consentAnswer,
   conversationId,
   createIdentity,
   importIdentity,
   normalizeMnemonic,
   parseChatInvite,
   parsePubkey,
+  readAnswer,
+  readConsent,
+  readRequest,
   shortKey,
+  signConsent,
+  type ChatMessage,
+  type Consent,
   type Identity,
 } from '@friday/core'
 import { IdbChatStore } from '@friday/store-idb'
 import { LocalDraft } from './lib/drafts'
 import { liveQuery } from 'dexie'
 
+/** A Being asks this identity to allow one action on its Body. */
+export type ConsentMessage = {
+  details: Consent
+  challenge: string
+  path: string[]
+  /** Undefined until this identity has answered. */
+  allowed?: boolean
+}
 type Message = {
   id: string
   text: string
@@ -21,6 +36,7 @@ type Message = {
   time: number
   pending?: boolean
   replyTo?: string
+  consent?: ConsentMessage
 }
 type Peer = { pubkey: string; name: string; request: boolean; unread: number; messages: Message[] }
 export type DirectState = { connected: boolean; peers: Peer[] }
@@ -41,7 +57,8 @@ export function restoreIdentity(input: string): void {
 }
 
 function relayAddress(): string {
-  const configured = import.meta.env.VITE_FRIDAY_RELAY?.trim()
+  const named = globalThis.document?.querySelector<HTMLMetaElement>('meta[name="friday-relay"]')
+  const configured = named?.content ?? import.meta.env.VITE_FRIDAY_RELAY?.trim()
   const url = new URL(configured || location.origin.replace(/^http/, 'ws') + '/relay')
   if (
     !['ws:', 'wss:'].includes(url.protocol) ||
@@ -60,7 +77,7 @@ class PrivateClient extends FridayClient {
   override watchProfiles(): void {}
 }
 
-function contact(input: string) {
+export function parseContact(input: string) {
   try {
     const invite = parseChatInvite(input.trim())
     const { pubkey } = invite?.inviter ?? parsePubkey(input)
@@ -69,6 +86,13 @@ function contact(input: string) {
     // Never reflect pasted material (which may include a private key) in an error.
     throw new Error('Invalid contact or invite')
   }
+}
+
+function readMessage(row: ChatMessage, answers: Map<string, boolean>) {
+  const request = readRequest(row)
+  if (!request) return
+  // A valid request always has readable details.
+  return { ...request, details: readConsent(request.challenge)!, allowed: answers.get(row.id) }
 }
 
 /** Derive the UI atomically from IndexedDB. This also observes retries, relay replays and other tabs. */
@@ -94,6 +118,11 @@ async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
         store.getMeta('read:' + pubkey),
       ])
       const seen = new Set<string>(read && JSON.parse(read))
+      const answers = new Map<string, boolean>()
+      for (const row of rows) {
+        const answer = row.author === owner && row.replyTo && readAnswer(row)
+        if (answer) answers.set(row.replyTo!, answer.signature !== undefined)
+      }
       const messages = rows.map((row) => ({
         id: row.id,
         replyTo: row.replyTo,
@@ -101,6 +130,7 @@ async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
         mine: row.author === owner,
         time: row.createdAt * 1000,
         pending: pending.has(row.id),
+        consent: row.author === owner ? undefined : readMessage(row, answers),
       }))
       const unread = messages.filter((m) => !m.mine && !seen.has(m.id)).length
       return {
@@ -218,7 +248,7 @@ export class Direct {
   }
 
   async add(input: string, name?: string): Promise<string> {
-    const target = contact(input)
+    const target = parseContact(input)
     // Discard all relay hints. Only the operator-configured relay may receive a signed AUTH.
     const client = this.#active
     const existing = await client.store.getContact(target.pubkey)
@@ -238,6 +268,16 @@ export class Direct {
     if (!(await client.store.getContact(pubkey)))
       throw new Error('Accept this request before replying')
     await client.send(pubkey, text, { replyTo })
+  }
+
+  /** Sign the exact action that was shown, or refuse it. */
+  async decide(pubkey: string, id: string, allow: boolean): Promise<void> {
+    const peer = this.#peers.find((p) => p.pubkey === pubkey)
+    const consent = peer?.messages.find((message) => message.id === id)?.consent
+    if (!consent || consent.allowed !== undefined || consent.details.expiresAt <= Date.now())
+      throw new Error('This request is closed')
+    const signature = allow ? signConsent(this.#privateIdentity, consent.challenge) : undefined
+    await this.#active.send(pubkey, consentAnswer(signature), { replyTo: id })
   }
 
   async read(pubkey: string): Promise<void> {

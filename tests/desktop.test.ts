@@ -57,6 +57,7 @@ afterEach(() => {
 it('launches only the local personal server and opens the original workspace-independent URL', async () => {
   Object.assign(runtime.env, {
     HOST: '0.0.0.0',
+    FRIDAY_RELAY: 'wss://relay.example/relay',
     FRIDAY_API_KEY: 'ignored',
     FRIDAY_WITH_AGENT: '1',
     FRIDAY_CHAT_ORIGIN: 'http://remote.invalid',
@@ -71,6 +72,7 @@ it('launches only the local personal server and opens the original workspace-ind
       FRIDAY_CHAT_ORIGIN: 'http://localhost:8080',
       FRIDAY_PERSONAL: '1',
       FRIDAY_DB: join(home, '.friday-chat', 'messages.db'),
+      FRIDAY_RELAY: 'wss://relay.example/relay',
     },
     resolve('apps/pwa/dist'),
     basicOptions,

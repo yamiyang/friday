@@ -69,6 +69,21 @@ describe('RelayClient connection', () => {
     expect(statuses).toContain('disconnected')
   })
 
+  it('reconnects when a refused connection reports an error without closing', () => {
+    // Node 22 does this. The browser reports both, which must not count twice.
+    const { client, sockets, current } = setup()
+    client.connect()
+    const refused = current()
+    refused.onerror!({})
+    expect(client.status).toBe('disconnected')
+    refused.onclose!({})
+    vi.advanceTimersByTime(100)
+    expect(sockets).toHaveLength(2)
+    refused.onerror!({})
+    current().open()
+    expect(client.status).toBe('open')
+  })
+
   it('treats factory errors as disconnects', () => {
     let fail = true
     const { factory, sockets } = fakeFactory()

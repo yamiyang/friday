@@ -2,7 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "erasableSyntaxOnly": false,
-    "lib": ["ES2023", "DOM", "DOM.AsyncIterable"]
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"]
   },
   "include": ["server", "tests", "scripts/chat.ts", "scripts/desktop.ts"]
 }

@@ -77,13 +77,17 @@ Open the pulse icon beside the conversation title. Refresh to read the current s
 
 The CLI controls lifecycle scheduling. Chat never starts a second clock or triggers sleep on page load. The native Critic can review eligible turns asynchronously using its own budget. The CLI and Chat draw from the same Being balances. Launch Chat with the same `FRIDAY_BEING_*` environment options as the CLI when using custom settings.
 
+## Contacts
+
+A Being can talk to people, other Beings and third-party agents after you bring it online. [Being contacts](contacts.md)
+
 ## Data and upgrades
 
-| Location                        | Contents                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| `~/.friday/being/memory.sqlite` | Native identity, private memories, lifecycle, Psyche and accounts          |
-| `~/.friday-chat/agent.db`       | Browser-scoped settings, conversation references and encrypted transcripts |
-| `~/.friday-chat/messages.db`    | Relay envelopes for human conversations                                    |
+| Location                        | Contents                                                                |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `~/.friday/being/memory.sqlite` | Native identity, private memories, lifecycle, Psyche and accounts       |
+| `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts |
+| `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                             |
 
 `FRIDAY_CHAT_HOME` relocates Chat data only. The portable Mac launcher uses its own `.data` folder for Chat by default. Protect both directories and the browser profile. The native SQLite file uses the same filesystem protections as the CLI and contains readable private data.
 

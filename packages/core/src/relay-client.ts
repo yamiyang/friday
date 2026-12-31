@@ -175,10 +175,10 @@ export class RelayClient extends Emitter<{ status: [RelayStatus] }> {
     socket.onmessage = (ev) => {
       if (socket === this.#socket) this.#handle(ev.data)
     }
-    socket.onclose = () => {
+    // Node reports a refused connection as an error without a close event.
+    socket.onerror = socket.onclose = () => {
       if (socket === this.#socket) this.#onDisconnect()
     }
-    socket.onerror = () => {}
   }
 
   #onOpen(socket: SocketLike): void {

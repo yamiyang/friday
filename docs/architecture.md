@@ -12,6 +12,8 @@ flowchart LR
     SDK --> H[Personal host]
     H --> A[(agent.db)]
     H --> C[friday-being/client]
+    H <-->|Encrypted envelopes for each Being| R
+    H -->|A2A over HTTPS| T[Third-party agent]
     C --> F[Native Friday Being]
     CLI[Friday Being CLI] --> F
     F --> M[(memory.sqlite)]
@@ -42,6 +44,7 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |
 | /local/{id}/v1/info and /local/{id}/v1/run | Read public capabilities or stream a native turn up to 4,096 UTF-16 code units |
+| POST /local/v1/contacts | Bring a Being online or offline, change its contacts and settle interrupted work |
 | POST /local/{id}/v1/approve | Forward a decision for one live session and action |
 
 The wire paths retain their original names. Chat stores browser settings, conversation references and transcripts separately from the native database. New references retain an ID and name. Existing legacy records are preserved for upgrades. Personal requests skip Chat summary generation, additional prompts, automatic extraction, tool grants and dream scheduling. [Data and upgrades](personal.md#data-and-upgrades)
@@ -53,6 +56,12 @@ The direct adapter uses the existing Friday client and nostr-tools. It creates [
 The relay can observe recipient keys, traffic timing, sizes and network metadata. This protocol does not provide forward secrecy. Recovery material is in localStorage. Contacts and decrypted history are in IndexedDB. Drafts use the original encrypted, versioned records with a separate key per identity and conversation. Protect the browser profile and trust the origin serving the code. A compromised endpoint can read messages and keys. Recovery restores identity and may retrieve retained envelopes, but cannot guarantee recovery of local names, drafts or every historical message. The view pages 50 messages at a time within the most recent 500 per peer.
 
 The remote client holds the service token and transcript in page memory. Reloading disconnects. The remote operator controls retention of conversations and provider logs. Tool arguments and outputs can be sensitive. Never paste recovery material into a conversation.
+
+## Being contacts
+
+`server/contact-channel.ts` implements the channel interface of `friday-being/client`. It verifies the author of each envelope before Being sees the message. The adapter for people turns a chat message into an A2A request and the result back into a message. Between Beings, custom parts carry the original A2A text in numbered pieces of 15 KB. Each piece has its own envelope. The receiver restores the order and drops incomplete, malformed or oversized content.
+
+A connection belongs to one open Being. It ends with eviction, a changed model, a new pairing or shutdown, and the next instance waits until the previous one has stopped. Answered messages are recorded, so a restart answers what is left and repeats nothing. `server/web-access.ts` is the only path to third-party agents. [Being contacts](contacts.md)
 
 ## Streaming protocol
 

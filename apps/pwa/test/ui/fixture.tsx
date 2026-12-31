@@ -31,6 +31,7 @@ export function fakeDirect() {
     add: vi.fn(async (_id: string, _name?: string) => 'a'.repeat(64)),
     read: vi.fn(async (_id: string) => {}),
     send: vi.fn(async (_id: string, _text: string, _reply?: string) => {}),
+    decide: vi.fn(async (_id: string, _message: string, _allow: boolean) => {}),
   }
 }
 export type FakeDirect = ReturnType<typeof fakeDirect>

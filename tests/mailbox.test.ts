@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { SqliteEventStore, startRelay, type RunningRelay } from '../apps/relay/src/index'
+import {
+  createIdentity,
+  openMailbox,
+  type ChatMessage,
+  type Identity,
+} from '../packages/core/src/index'
+
+const person = () => createIdentity().identity
+let records: SqliteEventStore
+let relay: RunningRelay
+const boxes = new Set<{ close(): void }>()
+beforeEach(async () => {
+  records = new SqliteEventStore(':memory:')
+  relay = await startRelay({ host: '127.0.0.1', port: 0, store: records })
+})
+afterEach(async () => {
+  for (const box of boxes) box.close()
+  boxes.clear()
+  await relay.close()
+  await records.close()
+})
+function open(identity: Identity, since = 0, url = relay.url) {
+  const inbox: ChatMessage[] = []
+  const receive = vi.fn((message: ChatMessage) => void inbox.push(message))
+  const relayOptions = { minBackoffMs: 10, maxBackoffMs: 20, publishTimeoutMs: 100 }
+  const box = openMailbox({ identity, relay: url, since, receive, relayOptions, retryMs: 10 })
+  boxes.add(box)
+  return { box, inbox, receive }
+}
+const text = (inbox: ChatMessage[]) => inbox.map((message) => message.text)
+
+it('delivers stored messages oldest first and then new ones', async () => {
+  const [ann, bob] = [person(), person()]
+  const sender = open(ann)
+  for (const [text, at] of [
+    ['second', 20],
+    ['first', 10],
+  ] as const) {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(at * 1000)
+    await sender.box.send(bob.pubkey, { text }).sent
+  }
+  vi.restoreAllMocks()
+  const { inbox } = open(bob)
+  await vi.waitFor(() => expect(text(inbox)).toEqual(['first', 'second']))
+  const { id, sent } = sender.box.send(bob.pubkey, { text: 'third' }, { replyTo: inbox[0]!.id })
+  await sent
+  await vi.waitFor(() => expect(inbox).toHaveLength(3))
+  expect(inbox[2]).toMatchObject({ id, author: ann.pubkey, replyTo: inbox[0]!.id })
+  // No copy goes to the sender, and nobody else can open the envelope.
+  expect(sender.inbox).toEqual([])
+  expect(await records.query([{ '#p': [ann.pubkey] }], 10)).toEqual([])
+})
+
+it('ignores messages from before it existed and envelopes it cannot open', async () => {
+  const [ann, bob] = [person(), person()]
+  const sender = open(ann)
+  vi.spyOn(Date, 'now').mockReturnValueOnce(1000)
+  await sender.box.send(bob.pubkey, { text: 'old' }).sent
+  vi.restoreAllMocks()
+  const { inbox } = open(bob, Math.floor(Date.now() / 1000) - 5)
+  const [event] = await records.query([{ '#p': [bob.pubkey] }], 1)
+  await sender.box.send(bob.pubkey, { text: 'new' }).sent
+  await vi.waitFor(() => expect(text(inbox)).toEqual(['new']))
+  expect(event).toBeDefined()
+})
+
+it('keeps trying until the relay accepts the message', async () => {
+  const [ann, bob] = [person(), person()]
+  const { port } = relay
+  await relay.close()
+  const { box } = open(ann, 0, `ws://127.0.0.1:${port}`)
+  const { sent } = box.send(bob.pubkey, { text: 'hello' })
+  await new Promise((resolve) => setTimeout(resolve, 250))
+  relay = await startRelay({ host: '127.0.0.1', port, store: records })
+  await sent
+  expect(await records.query([{ '#p': [bob.pubkey] }], 10)).toHaveLength(1)
+})
+
+it('stops trying when the caller leaves or the mailbox closes', async () => {
+  const [ann, bob] = [person(), person()]
+  await relay.close()
+  const { box } = open(ann)
+  const control = new AbortController()
+  const left = box.send(bob.pubkey, { text: '1' }, { signal: control.signal }).sent
+  control.abort(Error('GONE'))
+  await expect(left).rejects.toThrow('GONE')
+  const open_ = box.send(bob.pubkey, { text: '2' }).sent
+  box.close()
+  await expect(open_).rejects.toThrow('CLOSED')
+  relay = await startRelay({ host: '127.0.0.1', port: 0, store: records })
+})

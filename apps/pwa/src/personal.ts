@@ -75,7 +75,7 @@ export function postPersonal(action: string, body: object, signal: AbortSignal, 
   })
 }
 
-async function request(action: string, input: object, ticket?: string): Promise<unknown> {
+export async function request(action: string, input: object, ticket?: string): Promise<unknown> {
   const response = await postPersonal(action, input, AbortSignal.timeout(12000), ticket)
   if (!response.ok) throw new Error('Local settings unavailable')
   return response.json()

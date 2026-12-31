@@ -10,6 +10,7 @@ Run the commands in the [quick start](../README.md#run-a-shared-server). The def
 | --- | --- | --- |
 | HOST, PORT | 127.0.0.1, 8080 | Node listener. Compose uses 0.0.0.0 inside the container. |
 | FRIDAY_DB | .data/messages.db | SQLite path relative to the server working directory |
+| FRIDAY_RELAY | none | Another relay for the page and local Beings, as a plain ws or wss URL |
 | FRIDAY_CHAT_ORIGIN | http://localhost:8080 | Exact public browser origin, including any nonstandard port, without a path or trailing slash |
 
 ### Run without Docker

@@ -1,5 +1,5 @@
 import { Column, Input, mot, Row, ScrollView, View } from 'motmot'
-import { Activity, ArrowLeft, History, Settings, SquarePen } from 'lucide'
+import { Activity, ArrowLeft, History, Settings, SquarePen, Users } from 'lucide'
 import type { DirectState } from '../direct'
 import { dayLabel, shortNpub } from '../lib/format'
 import type { LocalDraft } from '../lib/drafts'
@@ -9,6 +9,7 @@ import { narrow, palette, themeOf } from '../theme'
 import { AgentTurn } from '../Thread'
 import type { Turn } from '../timeline'
 import { Composer } from './Composer'
+import { ConsentCard } from './ConsentCard'
 import { MessageItem } from './MessageItem'
 import { Alert, Avatar, Button, IconButton, Line, Rule, Txt } from './ui'
 
@@ -174,6 +175,14 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             </Line>
           </Column>
           <Row key="actions" gap={2} flexShrink={0}>
+            {profile && (
+              <IconButton
+                key="contacts"
+                icon={Users}
+                label="Being 联系人"
+                onClick={() => chat.show('Being 联系人')}
+              />
+            )}
             {history && (
               <IconButton key="status" icon={Activity} label="Being 状态" onClick={() => chat.show('Being 状态')} />
             )}
@@ -260,7 +269,17 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
                   replyTo.value = m
                 }}
                 onCopy={() => copy(m.text)}
-              />,
+              >
+                {m.consent && (
+                  <ConsentCard
+                    key="consent"
+                    request={m.consent}
+                    from={title}
+                    known={!peer!.request}
+                    decide={(allow) => direct.decide(id, m.id, allow)}
+                  />
+                )}
+              </MessageItem>,
             ]
           })}
           {!restoring && !peer && !turns.length && (

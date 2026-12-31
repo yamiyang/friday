@@ -33,7 +33,7 @@ const mime = new Map([
 ])
 
 // Build a small in-memory snapshot at startup. No request URL becomes a filesystem path.
-async function loadAssets(root: string, personal: boolean) {
+async function loadAssets(root: string, meta: string) {
   const files = new Map<string, { type: string; content: Buffer }>()
   async function visit(prefix: string) {
     for (const item of await readdir(join(root, prefix), { withFileTypes: true })) {
@@ -50,13 +50,8 @@ async function loadAssets(root: string, personal: boolean) {
       const type = mime.get(extension)
       if (!item.isFile() || !type || !/^\w[\w.-]*$/.test(name)) continue
       let content = await readFile(join(root, prefix, name))
-      if (personal && extension === '.html') {
-        content = Buffer.from(
-          content
-            .toString()
-            .replace('</head>', '<meta name="friday-mode" content="personal"></head>'),
-        )
-      }
+      if (extension === '.html')
+        content = Buffer.from(content.toString().replace('</head>', meta + '</head>'))
       files.set('/' + prefix + name, { type, content })
     }
   }
@@ -64,6 +59,22 @@ async function loadAssets(root: string, personal: boolean) {
   if (!files.has('/index.html'))
     throw new Error('Missing index.html. Build the web client before starting Friday Chat.')
   return files
+}
+
+/** People on different computers need the same relay. Without one, this server is the relay. */
+function sharedRelay(value: string | undefined) {
+  if (!value) return
+  const url = URL.canParse(value) ? new URL(value) : undefined
+  if (
+    !url ||
+    !['ws:', 'wss:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error('Invalid FRIDAY_RELAY')
+  return url.href
 }
 
 export async function startChat(
@@ -77,8 +88,13 @@ export async function startChat(
   const origin = env.FRIDAY_CHAT_ORIGIN ?? 'http://localhost:8080'
   if (!/^https?:\/\//.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin)
     throw new Error('Invalid FRIDAY_CHAT_ORIGIN')
-  const files = await loadAssets(root, !!local)
-  const personal = local?.({ host, port, origin, db: path })
+  const meeting = sharedRelay(env.FRIDAY_RELAY)
+  const meta = [
+    ...(local ? ['<meta name="friday-mode" content="personal">'] : []),
+    ...(meeting ? [`<meta name="friday-relay" content="${meeting}">`] : []),
+  ]
+  const files = await loadAssets(root, meta.join(''))
+  const personal = local?.({ host, port, origin, db: path, relay: meeting })
   const http: RequestListener = (req, res) => {
     res.setHeader('content-security-policy', csp)
     res.setHeader('x-content-type-options', 'nosniff')
