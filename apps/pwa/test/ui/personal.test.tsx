@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { probe, runAgent } from '../../src/agent'
+import { attachAgent, probe, runAgent, stopAgent, type AgentEvent } from '../../src/agent'
 import type { PersonalState } from '../../src/personal'
 import {
   absent,
@@ -33,8 +33,10 @@ import {
 vi.mock('../../src/agent', async (original) => ({
   ...(await original<typeof import('../../src/agent')>()),
   approve: vi.fn(),
+  attachAgent: vi.fn(),
   probe: vi.fn(),
   runAgent: vi.fn(),
+  stopAgent: vi.fn(),
 }))
 
 const model = { baseURL: 'http://localhost:9898/v1', model: 'chat-test' }
@@ -45,9 +47,11 @@ const configured: PersonalState = { model, agents: [friday, friend] }
 const home = location.href
 const http = vi.fn<typeof fetch>()
 const run = vi.mocked(runAgent)
+const attach = vi.mocked(attachAgent)
+const stopRequest = vi.mocked(stopAgent)
 let direct: FakeDirect
 
-const reply = (state: PersonalState) => http.mockResolvedValueOnce(Response.json(state))
+const reply = (state: unknown) => http.mockResolvedValueOnce(Response.json(state))
 async function boot(state: PersonalState) {
   reply(state)
   const shell = app(direct)
@@ -84,6 +88,7 @@ beforeEach(() => {
   direct = fakeDirect()
   personalMode()
   stubFetch(http)
+  stopRequest.mockResolvedValue(undefined)
   run.mockImplementation(async (_config, _session, text, emit) => {
     emit({ type: 'text', text: 'reply ' + text })
     emit({ type: 'done', used: 10, steps: 1 })
@@ -291,4 +296,161 @@ it('opens a read-only profile and never shows private memory from the server', a
   await focus('消息')
   await type('hello')
   expect(exposed()).not.toContain('private:')
+})
+
+const saved = {
+  session: crypto.randomUUID(),
+  preview: 'saved question',
+  updatedAt: 1700000000,
+}
+const savedTurn = {
+  message: 'saved question',
+  createdAt: saved.updatedAt,
+  thinking: false,
+  parts: [{ type: 'text', text: 'saved answer' }],
+}
+const running = { message: 'still running', createdAt: 1700000100 }
+const located = { ...configured, history: { default: saved } }
+const stateWith = (data: object) => data as PersonalState
+
+it('follows a running turn from its saved history after a reload', async () => {
+  let emit!: (event: AgentEvent) => void
+  let settle!: (attached: boolean) => void
+  attach.mockImplementationOnce((_config, _session, push) => {
+    emit = push
+    return new Promise<boolean>((resolve) => {
+      settle = resolve
+    })
+  })
+  const shell = await boot(stateWith(located))
+  reply({ turns: [savedTurn], active: running })
+  await openRow('Friday')
+  await see('saved answer')
+  await see('still running')
+  await shown('button', '停止生成')
+  expect(attach).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ url: location.origin + '/local/default', personal: true }),
+    saved.session,
+    expect.any(Function),
+    expect.any(AbortSignal),
+  )
+  emit({ type: 'text', text: 'live answer' })
+  await see('live answer')
+  emit({ type: 'done', used: 5, steps: 1 })
+  settle(true)
+  await expect.poll(() => shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
+  await gone('停止生成')
+})
+
+it('stops a followed turn on the host and ignores late events after leaving it', async () => {
+  let emit!: (event: AgentEvent) => void
+  let fail!: (error: Error) => void
+  attach.mockImplementationOnce(
+    (_config, _session, push, signal) =>
+      new Promise<boolean>((_, reject) => {
+        emit = push
+        fail = reject
+        signal.addEventListener('abort', () => reject(new Error('aborted')))
+      }),
+  )
+  stopRequest.mockRejectedValueOnce(new Error('offline'))
+  const shell = await boot(stateWith(located))
+  reply({ turns: [savedTurn], active: running })
+  await openRow('Friday')
+  await see('still running')
+  await click('停止生成')
+  await see('已停止生成')
+  expect(stopRequest).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ url: location.origin + '/local/default', personal: true }),
+    saved.session,
+  )
+  expect(attach.mock.calls[0]![3]!.aborted).toBe(true)
+  await expect.poll(() => shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
+  emit({ type: 'text', text: 'late answer' })
+  fail(new Error('late'))
+  await gone('late answer')
+})
+
+it('re-reads history when the turn ended before it could attach and reports an attach failure', async () => {
+  attach.mockResolvedValueOnce(false)
+  const shell = await boot(stateWith(located))
+  reply({ turns: [savedTurn], active: running })
+  reply({
+    turns: [
+      {
+        ...savedTurn,
+        message: running.message,
+        parts: [{ type: 'text', text: 'finished while away' }],
+      },
+    ],
+  })
+  await openRow('Friday')
+  await see('finished while away')
+  await expect.poll(() => shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
+  attach.mockRejectedValueOnce(Error('offline'))
+  await click('新对话')
+  reply({ items: [{ ...saved, title: 'saved question' }] })
+  await click('历史对话')
+  await shown('dialog', '历史对话')
+  reply({ turns: [savedTurn], active: running })
+  await click('saved question')
+  await see('saved answer')
+  await see('still running')
+  await see('连接中断，请检查 Being')
+})
+
+it('drops a followed turn and its late events when a new conversation resets it', async () => {
+  let emit!: (event: AgentEvent) => void
+  let fail!: (error: Error) => void
+  attach.mockImplementationOnce((_config, _session, push) => {
+    emit = push
+    return new Promise<boolean>((_, reject) => {
+      fail = reject
+    })
+  })
+  const shell = await boot(stateWith(located))
+  reply({ turns: [savedTurn], active: running })
+  await openRow('Friday')
+  await see('still running')
+  await click('新对话')
+  expect(stopRequest).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ url: location.origin + '/local/default', personal: true }),
+    saved.session,
+  )
+  await gone('still running')
+  emit({ type: 'text', text: 'late answer' })
+  fail(new Error('late'))
+  await gone('late answer')
+  expect(shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
+})
+
+it('discards a followed turn that resolves after its conversation was reset', async () => {
+  let settle!: (attached: boolean) => void
+  attach.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        settle = resolve
+      }),
+  )
+  const shell = await boot(stateWith(located))
+  reply({ turns: [savedTurn], active: running })
+  await openRow('Friday')
+  await see('still running')
+  await click('新对话')
+  await gone('still running')
+  settle(true)
+  await expect.poll(() => attach.mock.calls[0]![3]!.aborted).toBe(true)
+  await gone('saved answer')
+  expect(shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
+})
+
+it('shows saved turns without following a running turn when no local model is configured', async () => {
+  const shell = await boot(stateWith({ ...configured, model: null, history: { default: saved } }))
+  await click('关闭')
+  reply({ turns: [savedTurn], active: running })
+  await openRow('Friday')
+  await see('saved answer')
+  await gone('still running')
+  expect(attach).not.toHaveBeenCalled()
+  expect(shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
 })

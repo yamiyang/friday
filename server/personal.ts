@@ -192,10 +192,15 @@ export function createPersonal(
     const selected = lookup(profile, agent)
     if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     const log = archive(store, agent)
+    const key = store.owner + ':' + agent
+    const entry = cache.get(key)
     if (op === 'list') return reply(res, 200, log.list(before))
     if (op === 'read') {
       const page = log.read(session, before)
       if (!page) return reply(res, 404, { error: 'NOT_FOUND' })
+      const active = before === undefined ? entry?.bridge.active(session) : undefined
+      // The running turn is still partial in storage. The page follows it separately.
+      if (active) page.turns.pop()
       // Older transcripts hold only a code. Being explains its own, the browser the rest.
       for (const turn of page.turns)
         if (turn.error && !turn.errorText) {
@@ -203,10 +208,8 @@ export function createPersonal(
           const text = explainError(turn.error, turn.message, acted)
           if (text) Object.assign(turn, { errorText: text }, !acted && { retry: true })
         }
-      return reply(res, 200, page)
+      return reply(res, 200, active ? { ...page, active } : page)
     }
-    const key = store.owner + ':' + agent
-    const entry = cache.get(key)
     if (entry?.bridge.busySession(session)) return reply(res, 409, { error: 'SESSION_BUSY' })
     // Being keeps its own record of the conversation, with or without a live connection.
     // If it cannot erase that record, the transcript stays so the owner can try again.
@@ -359,7 +362,7 @@ export function createPersonal(
   function evict(key: string, entry: Entry) {
     cache.delete(key)
     for (const res of entry.live) res.destroy()
-
+    entry.bridge.abortAll()
     const settled = entry.bridge.drained().then(() => entry.person.drain())
     retiring.add(settled)
     void settled.finally(() => retiring.delete(settled))
@@ -390,7 +393,9 @@ export function createPersonal(
     let entry = cache.get(key)
     if (!entry) {
       if (cache.size >= maxBridges) {
-        const idle = Array.from(cache).find(([, item]) => !item.live.size && !item.linking)
+        const idle = Array.from(cache).find(
+          ([, item]) => !item.live.size && !item.linking && !item.bridge.busy(),
+        )
         if (!idle) return
         evict(...idle)
       }
@@ -431,20 +436,41 @@ export function createPersonal(
     return entry
   }
 
-  function route(res: ServerResponse, token: string, id: string, input?: Record<string, unknown>) {
+  function route(
+    res: ServerResponse,
+    token: string,
+    id: string,
+    input?: Record<string, unknown>,
+    action: 'info' | 'run' | 'attach' | 'stop' = 'info',
+  ) {
     const store = database.browser(token)
     if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
     const profile = store.load()
-    const model = activeModel(profile, agent)
     const selected = lookup(profile, id)
     if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    if (action === 'attach' || action === 'stop') {
+      const body = input!
+      if (Object.keys(body).length !== 1 || !uuid(body.session))
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      const entry = cache.get(store.owner + ':' + id)
+      if (action === 'stop') {
+        entry?.bridge.stop(body.session)
+        return reply(res, 200, { ok: true })
+      }
+      if (!entry?.bridge.attach(body.session, res)) return reply(res, 404, { error: 'NOT_RUNNING' })
+      entry.live.add(res)
+      res.once('close', () => entry.live.delete(res))
+      return
+    }
+    const model = activeModel(profile, agent)
     if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
 
     let turn: { session: string; message: string } | undefined
-    if (input) {
-      const { session, message } = input
+    if (action === 'run') {
+      const body = input!
+      const { session, message } = body
       if (
-        Object.keys(input).length !== 2 ||
+        Object.keys(body).length !== 2 ||
         !uuid(session) ||
         typeof message !== 'string' ||
         !message.trim() ||
@@ -485,7 +511,7 @@ export function createPersonal(
     if (req.headersDistinct.authorization?.length !== 1 || !uuid(token) || token[14] !== '4')
       return reply(res, 401, { error: 'UNAUTHORIZED' })
 
-    const proxy = /^\/local\/([^/]+)\/v1\/(info|run|approve)$/.exec(req.url!)
+    const proxy = /^\/local\/([^/]+)\/v1\/(info|run|attach|stop|approve)$/.exec(req.url!)
     if (req.url === '/local/v1/boards' && req.method === 'GET') {
       const store = database.browser(token)
       if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
@@ -497,12 +523,14 @@ export function createPersonal(
     }
     if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
     const run = proxy?.[2] === 'run'
+    const attach = proxy?.[2] === 'attach'
+    const stop = proxy?.[2] === 'stop'
     const approval = proxy?.[2] === 'approve'
     const action =
       /^\/local\/v1\/(state|model|agents|reset|inherit|history|body|boards|contacts)$/.exec(
         req.url!,
       )?.[1]
-    if ((!action && !run && !approval) || req.method !== 'POST')
+    if ((!action && !run && !approval && !attach && !stop) || req.method !== 'POST')
       return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -513,7 +541,9 @@ export function createPersonal(
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     if (!body) return reply(res, 413, { error: 'TOO_LARGE' })
-    if (run) return route(res, token, proxy![1]!, body)
+    if (run) return route(res, token, proxy![1]!, body, 'run')
+    if (attach) return route(res, token, proxy![1]!, body, 'attach')
+    if (stop) return route(res, token, proxy![1]!, body, 'stop')
     // No await in this bounded read-modify-replace transaction, so concurrent updates cannot lose data.
     const store = database.browser(token)
     const tickets = req.headersDistinct['x-friday-link']

@@ -14,7 +14,7 @@ const http = vi.fn<typeof fetch>()
 const stream = (body: BodyInit) =>
   new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })
 const Chat = mot(() => {
-  const { send, vote, threads } = createConversations()
+  const { send, vote, threads } = createConversations(() => undefined)
   const allow = (id: string, yes: boolean) => vote('agent', link, id, yes)
   return () => {
     const turn = threads.value.agent?.turns[0]

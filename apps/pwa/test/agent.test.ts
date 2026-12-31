@@ -1,5 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { approve, probe, runAgent, type AgentConfig, type AgentEvent } from '../src/agent'
+import {
+  approve,
+  attachAgent,
+  probe,
+  runAgent,
+  stopAgent,
+  type AgentConfig,
+  type AgentEvent,
+} from '../src/agent'
 
 const config: AgentConfig = { url: 'https://agent.example/bridge/', token: 'x'.repeat(32) }
 const session = '91c86744-9082-4f7e-a4ed-01cbda2b8deb'
@@ -425,4 +433,62 @@ test('a turn has no timer or size limit of its own', async () => {
   expect(receive).toHaveBeenLastCalledWith(done)
   expect(limit).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('attach follows a running turn over the same event stream', async () => {
+  respond(stream(events.map((e) => JSON.stringify(e)).join('\n')))
+  const received: AgentEvent[] = []
+  expect(
+    await attachAgent(
+      config,
+      session,
+      (event) => received.push(event),
+      new AbortController().signal,
+    ),
+  ).toBe(true)
+  expect(received).toEqual(events)
+  expect(transport).toHaveBeenCalledExactlyOnceWith(
+    'https://agent.example/bridge/v1/attach',
+    expect.objectContaining({
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session }),
+    }),
+  )
+})
+test('attach reports a turn that is no longer running by returning false', async () => {
+  respond(Response.json({ error: 'NOT_RUNNING' }, { status: 404 }))
+  expect(await attachAgent(config, session, vi.fn(), new AbortController().signal)).toBe(false)
+})
+test('attach rejects an invalid session before sending a request', async () => {
+  vi.stubGlobal('fetch', transport)
+  await expect(attachAgent(config, 'bad', vi.fn(), new AbortController().signal)).rejects.toThrow(
+    'Invalid agent request',
+  )
+  expect(transport).not.toHaveBeenCalled()
+})
+test('stop asks the host to end a running turn', async () => {
+  respond(Response.json({ ok: true }))
+  await stopAgent(config, session)
+  expect(transport).toHaveBeenCalledExactlyOnceWith(
+    'https://agent.example/bridge/v1/stop',
+    expect.objectContaining({
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session }),
+    }),
+  )
+})
+test('stop rejects invalid sessions and missing acknowledgements', async () => {
+  vi.stubGlobal('fetch', transport)
+  await expect(stopAgent(config, 'bad')).rejects.toThrow('Invalid agent request')
+  expect(transport).not.toHaveBeenCalled()
+  respond(Response.json({ ok: false }))
+  await expect(stopAgent(config, session)).rejects.toThrow('Invalid agent response')
+})
+test('attach caps a response without events or errors safely', async () => {
+  respond(stream(''))
+  await expect(
+    attachAgent(config, session, vi.fn(), new AbortController().signal),
+  ).rejects.toMatchObject({ code: 'TRUNCATED_RESPONSE' })
 })

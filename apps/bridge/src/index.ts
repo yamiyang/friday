@@ -16,13 +16,22 @@ type Options = {
   token: string
   apiKey: string
 }
+type Active = {
+  message: string
+  createdAt: number
+  events: StreamEvent[]
+  listeners: Map<ServerResponse, () => void>
+  control: AbortController
+  done: Promise<void>
+}
 
 const line = (value: object) => JSON.stringify(value) + '\n'
 
-// One connection carries an opaque event stream. History is a write-only sink.
-// The sender decides when a turn ends. Only a lost connection or a failed write stops it here.
+// One turn runs on the host, independent of the connection that asked for it.
+// Any connection may follow its events from the start, and a lost connection
+// only detaches that reader. Only an explicit stop, eviction or failed history stops it.
 export function createBridge({ send, history, apiKey, token }: Options) {
-  const active = new Map<string, Promise<void>>()
+  const active = new Map<string, Active>()
   async function stream(session: string, message: string, res: ServerResponse) {
     let log
     try {
@@ -32,30 +41,49 @@ export function createBridge({ send, history, apiKey, token }: Options) {
     }
     const control = new AbortController()
     const { signal } = control
-    const closed = () => control.abort('DISCONNECTED')
-    res.once('close', closed)
+    const listeners = new Map<ServerResponse, () => void>()
+    const events: StreamEvent[] = []
+    let ended!: () => void
+    const done = new Promise<void>((resolve) => {
+      ended = resolve
+    })
+    const turn: Active = {
+      message,
+      createdAt: Math.floor(Date.now() / 1000),
+      events,
+      listeners,
+      control,
+      done,
+    }
+    const publish = (payload: string) => {
+      for (const listener of listeners.keys()) listener.write(payload)
+    }
+    const emit = (event: StreamEvent) => {
+      signal.throwIfAborted()
+      try {
+        log.event(event)
+      } catch {
+        control.abort('HISTORY_UNAVAILABLE')
+      }
+      signal.throwIfAborted()
+      events.push(event)
+      publish(line(event))
+    }
+    const follow = (listener: ServerResponse) => {
+      const leave = () => listeners.delete(listener)
+      listeners.set(listener, leave)
+      listener.once('close', leave)
+    }
     res.writeHead(200, {
       'content-type': 'application/x-ndjson; charset=utf-8',
       'x-accel-buffering': 'no',
     })
+    follow(res)
+    active.set(session, turn)
     let terminal: Success | Failure = { type: 'error', code: 'RUN_FAILED' }
     let answer: string | undefined
     try {
-      const response = await send(
-        session,
-        message,
-        (event) => {
-          signal.throwIfAborted()
-          try {
-            log.event(event)
-          } catch {
-            control.abort('HISTORY_UNAVAILABLE')
-          }
-          signal.throwIfAborted()
-          res.write(line(event))
-        },
-        signal,
-      )
+      const response = await send(session, message, emit, signal)
       if (response.type === 'error') terminal = response
       else {
         answer = log.visible(response.output)
@@ -65,8 +93,6 @@ export function createBridge({ send, history, apiKey, token }: Options) {
       }
     } catch {
       // Never expose exception bodies or credentials.
-    } finally {
-      res.off('close', closed)
     }
     try {
       log.flush()
@@ -79,19 +105,48 @@ export function createBridge({ send, history, apiKey, token }: Options) {
     } catch {
       terminal = { type: 'error', code: 'HISTORY_UNAVAILABLE' }
     }
-    if (!res.destroyed) res.end(line(terminal))
+    const tail = line(terminal)
+    for (const [listener, leave] of listeners) {
+      listener.off('close', leave)
+      if (!listener.destroyed) listener.end(tail)
+    }
+    listeners.clear()
+    active.delete(session)
+    ended()
   }
   return {
     busySession: (session: string) => active.has(session),
-    drained: () => Promise.all(active.values()),
+    busy: () => active.size > 0,
+    active: (session: string) => {
+      const turn = active.get(session)
+      return turn && { message: turn.message, createdAt: turn.createdAt }
+    },
+    drained: () => Promise.all(Array.from(active.values(), (turn) => turn.done)),
+    stop(session: string) {
+      const turn = active.get(session)
+      if (!turn) return false
+      turn.control.abort('STOP')
+      return true
+    },
+    abortAll() {
+      for (const turn of active.values()) turn.control.abort('DISCONNECTED')
+    },
+    /** Follow a running turn from its beginning. Returns false when nothing is running. */
+    attach(session: string, res: ServerResponse) {
+      const turn = active.get(session)
+      if (!turn) return false
+      res.writeHead(200, {
+        'content-type': 'application/x-ndjson; charset=utf-8',
+        'x-accel-buffering': 'no',
+      })
+      for (const event of turn.events) res.write(line(event))
+      const leave = () => turn.listeners.delete(res)
+      turn.listeners.set(res, leave)
+      res.once('close', leave)
+      return true
+    },
     async run(session: string, message: string, res: ServerResponse) {
-      const request = stream(session, message, res)
-      active.set(session, request)
-      try {
-        await request
-      } finally {
-        active.delete(session)
-      }
+      await stream(session, message, res)
     },
   }
 }

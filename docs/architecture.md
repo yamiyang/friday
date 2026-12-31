@@ -26,7 +26,7 @@ flowchart LR
 
 The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
-Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat records display events, forwards cancellation and drains outstanding work on shutdown. A transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
+Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat runs each turn on the host, independent of the connection that asked for it, records display events, forwards an explicit stop and drains outstanding work on shutdown. A lost connection only detaches its reader; a new connection can follow the running turn, and a transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
 
@@ -45,6 +45,8 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |
 | /local/{id}/v1/info and /local/{id}/v1/run | Read public capabilities or stream a native turn up to 4,096 UTF-16 code units |
+| /local/{id}/v1/attach | Follow a turn that is already running, replaying its events from the start |
+| /local/{id}/v1/stop | Ask the host to stop a running session |
 | POST /local/v1/contacts | Bring a Being online or offline, change its contacts and settle interrupted work |
 | POST /local/{id}/v1/approve | Forward a decision for one live session and action |
 
@@ -82,9 +84,11 @@ The browser sends a bearer token to the chosen service. Each conversation has a 
 | --- | --- |
 | GET /v1/info | Read the service name, model and advertised tools |
 | POST /v1/run | Send `session` and `message` and receive newline-delimited JSON events |
+| POST /v1/attach | Send `session` and follow a running turn from its start, or receive 404 when it is idle |
+| POST /v1/stop | Send `session` and ask the service to stop that turn |
 | POST /v1/approve | Forward a user's decision to the service that requested it |
 
-The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. The agent limits the length, silence and output of a turn. Chat has no timer or size limit for the stream and stops it only on cancellation, a lost connection or a failed transcript write. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+The personal route rejects extra run fields. Attach and stop requests contain only `session`; a history read of a running session returns its finished turns and reports the active turn separately. A turn runs on the personal host while any connection follows it: closing the page detaches that reader without stopping the turn, and reopening the conversation follows it again from its first event. Only an explicit stop, eviction, a reset or a failed transcript write stops a turn. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. The agent limits the length, silence and output of a turn. Chat has no timer or size limit for the stream. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
 
 Each event has a `type`, and the UI picks its layout from the type alone.
 

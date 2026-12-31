@@ -31,7 +31,8 @@ const before = count.optional()
 const item = summary.extend({ title: z.string() })
 export type HistoryItem = z.infer<typeof item>
 const list = z.object({ items: z.array(item), before })
-const page = z.object({ turns: z.array(storedTurn), before })
+const active = z.object({ message: z.string(), createdAt: count })
+const page = z.object({ turns: z.array(storedTurn), before, active: active.optional() })
 const deleted = z.object({ ok: z.literal(true) })
 
 export class HistoryBusy extends Error {}

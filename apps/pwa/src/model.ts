@@ -35,7 +35,11 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const toast = signal('')
   /** Set while editing my own cards from my profile, not those of the open conversation. */
   const mine = signal(false)
-  const conversations = createConversations()
+  const conversations = createConversations((id) => {
+    const state = personal.value
+    const profile = state?.agents.find((agent) => agent.id === id)
+    return state && profile ? localConnection(state, profile) : remote.value
+  })
   const beings = createBeingBoards()
   // A gateway connection has its own row and cannot replace a local Agent.
   const gatewayId = initial ? 'remote' : 'agent'

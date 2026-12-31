@@ -75,7 +75,7 @@ The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not token
 
 The agent ends a turn after 999 minutes, including condensing and the time an approval waits for you. A failed command does not end a turn. The agent sees the error and carries on. One command may run for 10 minutes, and long output reaches the model shortened, with the full text in a temporary file. If a turn does stop, write 继续 and the agent picks up from what it had done.
 
-The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you do, or when the connection or the local history fails.
+The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you ask it to stop (or reset the conversation, change the model, pair another browser or close Chat), or when the local history fails. Refreshing or closing the page does not stop a running turn: reopen the conversation and the answer continues where it is.
 
 ## Inspect a Being
 

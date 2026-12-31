@@ -9,10 +9,7 @@ const session = randomUUID(),
 const done = { type: 'done' as const, used: 4, steps: 1 }
 const result = { ...done, output: 'ok' }
 const tool = { type: 'tool' as const, name: 'arbitrary', args: { value: apiKey }, id: randomUUID() }
-function fixture(send: Sender, options = {}) {
-  const event = vi.fn(),
-    finish = vi.fn(),
-    begin = vi.fn(() => ({ event, finish }))
+function connection() {
   const chunks: string[] = []
   const res = Object.assign(new EventEmitter(), {
     writeHead: vi.fn(),
@@ -20,9 +17,15 @@ function fixture(send: Sender, options = {}) {
     write: (v: string) => chunks.push(v),
     end: vi.fn((v: string) => chunks.push(v)),
   })
+  return { res, lines: () => chunks.map((v) => JSON.parse(v)) }
+}
+function fixture(send: Sender, options = {}) {
+  const event = vi.fn(),
+    finish = vi.fn(),
+    begin = vi.fn(() => ({ event, finish }))
+  const { res, lines } = connection()
   const bridge = createBridge({ send, history: { begin }, apiKey, token, ...options })
   const run = () => bridge.run(session, 'hello ' + token, res as unknown as ServerResponse)
-  const lines = () => chunks.map((v) => JSON.parse(v))
   return { begin, event, finish, run, lines, res, bridge }
 }
 test('only relays the original user message and runtime events, with an inert redacted archive', async () => {
@@ -102,9 +105,14 @@ test.each(['chunk', 'flush', 'finish'])('a %s failure cannot appear as a success
   await f.run()
   expect(f.lines().at(-1)).toEqual({ type: 'error', code: 'HISTORY_UNAVAILABLE' })
 })
-test('a lost connection cancels the sender and sends nothing more', async () => {
+test('a lost connection detaches only its reader and the sender finishes', async () => {
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const f = fixture(async (_, __, emit, signal) => {
-    await new Promise((resolve) => signal.addEventListener('abort', resolve))
+    await waiting
+    expect(signal.aborted).toBe(false)
     emit({ type: 'text', text: 'late' })
     return result
   })
@@ -112,11 +120,118 @@ test('a lost connection cancels the sender and sends nothing more', async () => 
   expect(f.bridge.busySession(session)).toBe(true)
   f.res.destroyed = true
   f.res.emit('close')
+  release()
   await f.bridge.drained()
   await pending
-  expect(f.finish).toHaveBeenCalledWith({ type: 'error', code: 'DISCONNECTED' }, undefined)
+  expect(f.finish).toHaveBeenCalledWith(done, 'ok')
+  expect(f.lines()).toEqual([])
   expect(f.res.end).not.toHaveBeenCalled()
   expect(f.bridge.busySession(session)).toBe(false)
+})
+test('another connection follows a running turn from its beginning and ends with it', async () => {
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const f = fixture(async (_, __, emit) => {
+    emit({ type: 'text', text: 'first' })
+    await waiting
+    emit(tool)
+    emit({ type: 'result', id: tool.id, name: tool.name, result: 'ok' })
+    return result
+  })
+  const pending = f.run()
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  const next = connection()
+  expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
+  expect(f.bridge.active(session)).toEqual({
+    message: 'hello ' + token,
+    createdAt: expect.any(Number),
+  })
+  release()
+  await f.bridge.drained()
+  await pending
+  expect(next.lines()).toEqual([
+    { type: 'text', text: 'first' },
+    tool,
+    { type: 'result', id: tool.id, name: tool.name, result: 'ok' },
+    done,
+  ])
+  expect(f.lines()).toEqual(next.lines())
+  expect(f.bridge.attach(session, connection().res as unknown as ServerResponse)).toBe(false)
+  expect(f.bridge.active(session)).toBeUndefined()
+})
+test('an explicit stop aborts the sender and records the stop', async () => {
+  const f = fixture(async (_, __, emit, signal) => {
+    emit({ type: 'text', text: 'partial' })
+    return new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve(result))
+    })
+  })
+  const pending = f.run()
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  expect(f.bridge.stop(session)).toBe(true)
+  await pending
+  expect(f.bridge.stop(session)).toBe(false)
+  expect(f.finish).toHaveBeenCalledWith({ type: 'error', code: 'STOP' }, undefined)
+  expect(f.lines().at(-1)).toEqual({ type: 'error', code: 'STOP' })
+  expect(f.bridge.busy()).toBe(false)
+})
+test('eviction aborts every running turn as disconnected', async () => {
+  const f = fixture(async (_, __, emit, signal) => {
+    emit({ type: 'thinking' })
+    return new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve(result))
+    })
+  })
+  const pending = f.run()
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  expect(f.bridge.busy()).toBe(true)
+  f.bridge.abortAll()
+  await pending
+  expect(f.finish).toHaveBeenCalledWith({ type: 'error', code: 'DISCONNECTED' }, undefined)
+})
+test('a follower that disconnects stops receiving events while the turn continues', async () => {
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const f = fixture(async (_, __, emit) => {
+    emit({ type: 'text', text: 'first' })
+    await waiting
+    emit({ type: 'text', text: 'second' })
+    return result
+  })
+  const next = connection()
+  const pending = f.run()
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
+  next.res.emit('close')
+  release()
+  await pending
+  expect(next.lines()).toEqual([{ type: 'text', text: 'first' }])
+  expect(next.res.end).not.toHaveBeenCalled()
+  expect(f.lines().map((e: { type: string }) => e.type)).toEqual(['text', 'text', 'done'])
+})
+
+test('a destroyed listener receives no terminal event', async () => {
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const f = fixture(async (_, __, emit) => {
+    emit({ type: 'text', text: 'partial' })
+    await waiting
+    return result
+  })
+  const next = connection()
+  const pending = f.run()
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
+  next.res.destroyed = true
+  release()
+  await pending
+  expect(next.res.end).not.toHaveBeenCalled()
 })
 test('silence, a review and a large output last as long as the sender allows', async () => {
   vi.useFakeTimers()

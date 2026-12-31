@@ -92,16 +92,19 @@ async function fetchHeaders(url: string, init: RequestInit & { signal: AbortSign
   }
 }
 
+type Action = 'info' | 'approve' | 'run' | 'attach' | 'stop'
 async function request<T>(
   config: AgentConfig,
-  action: 'info' | 'approve' | 'run',
+  action: Action,
   body: object | undefined,
   signal: AbortSignal | undefined,
   read: (response: Response, active: AbortSignal) => Promise<T>,
+  absent?: T,
 ): Promise<T> {
   const url = endpoint(config) + '/v1/' + action
   // The agent decides how long a turn may take and how much it may say.
-  const timeout = action === 'run' ? undefined : AbortSignal.timeout(12_000)
+  const streamed = action === 'run' || action === 'attach'
+  const timeout = streamed ? undefined : AbortSignal.timeout(12_000)
   const active = AbortSignal.any([signal, timeout].filter((s) => s !== undefined))
   try {
     active.throwIfAborted()
@@ -120,6 +123,7 @@ async function request<T>(
     })
     if (response.status === 401) throw new AgentError('UNAUTHORIZED')
     if (response.status === 403) throw new AgentError('FORBIDDEN')
+    if (action === 'attach' && response.status === 404) return absent as T
     if (response.status === 409)
       throw new AgentError(action === 'approve' ? 'APPROVAL_EXPIRED' : 'BUSY')
     if (response.status === 503 && config.personal) {
@@ -129,7 +133,7 @@ async function request<T>(
     }
     if (!response.ok) throw new AgentError('HTTP_ERROR')
     const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
-    if (mime !== (action === 'run' ? 'application/x-ndjson' : 'application/json')) invalid()
+    if (mime !== (streamed ? 'application/x-ndjson' : 'application/json')) invalid()
     return await read(response, active)
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Agent request cancelled.', 'AbortError')
@@ -270,6 +274,29 @@ function eventFrom(line: string): AgentEvent | undefined {
   }
 }
 
+async function readEvents(
+  response: Response,
+  active: AbortSignal,
+  onEvent: (event: AgentEvent) => void,
+) {
+  let pending = ''
+  const dispatch = (line: string) => {
+    active.throwIfAborted()
+    if (!line.trim()) return false
+    const event = eventFrom(line)
+    if (!event) return false
+    onEvent(event)
+    return event.type === 'error' || event.type === 'done'
+  }
+  for await (const part of chunks(response, active, Infinity)) {
+    const lines = part.split('\n')
+    lines[0] = pending + lines[0]
+    pending = lines.pop()!
+    for (const line of lines) if (dispatch(line)) return
+  }
+  if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
+}
+
 export async function runAgent(
   config: AgentConfig,
   session: string,
@@ -279,22 +306,36 @@ export async function runAgent(
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > (config.personal ? 4096 : 12000))
     throw new AgentError('INVALID_REQUEST')
-  await request(config, 'run', { session, message }, signal, async (response, active) => {
-    let pending = ''
-    const dispatch = (line: string) => {
-      active.throwIfAborted()
-      if (!line.trim()) return false
-      const event = eventFrom(line)
-      if (!event) return false
-      onEvent(event)
-      return event.type === 'error' || event.type === 'done'
-    }
-    for await (const part of chunks(response, active, Infinity)) {
-      const lines = part.split('\n')
-      lines[0] = pending + lines[0]
-      pending = lines.pop()!
-      for (const line of lines) if (dispatch(line)) return
-    }
-    if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
+  await request(config, 'run', { session, message }, signal, (response, active) =>
+    readEvents(response, active, onEvent),
+  )
+}
+
+/** Follow a turn that is already running, replaying it from its first event. */
+export async function attachAgent(
+  config: AgentConfig,
+  session: string,
+  onEvent: (event: AgentEvent) => void,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (!uuid(session)) throw new AgentError('INVALID_REQUEST')
+  return request(
+    config,
+    'attach',
+    { session },
+    signal,
+    async (response, active) => {
+      await readEvents(response, active, onEvent)
+      return true
+    },
+    false,
+  )
+}
+
+export async function stopAgent(config: AgentConfig, session: string): Promise<void> {
+  if (!uuid(session)) throw new AgentError('INVALID_REQUEST')
+  await request(config, 'stop', { session }, undefined, async (response, active) => {
+    const data: unknown = await readJson(response, active)
+    if (!object(data) || data.ok !== true) invalid()
   })
 }

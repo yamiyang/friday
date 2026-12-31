@@ -24,8 +24,8 @@ export type Turn = {
   usage?: { used: number; steps: number }
 }
 
-export function beginTurn(message: string): Turn {
-  return { createdAt: Math.floor(Date.now() / 1000), message, parts: [], thinking: true }
+export function beginTurn(message: string, createdAt = Math.floor(Date.now() / 1000)): Turn {
+  return { createdAt, message, parts: [], thinking: true }
 }
 
 // Keep tool output bound to its call even if multiple actions are in flight.

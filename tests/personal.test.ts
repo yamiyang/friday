@@ -387,16 +387,78 @@ test('the least recently used idle agent is evicted while an active stream retai
   await send(friend.id)
   // Being keeps the conversation, so an evicted connection continues where it stopped.
   expect((await send('default', 'again')).messages[1].content).toBe('test')
+  let finish!: (response: Response) => void
+  let stopped = false
   transport.mockImplementationOnce(
     (_url, init) =>
-      new Promise((_, reject) =>
-        init!.signal!.addEventListener('abort', () => reject(Error('aborted'))),
-      ),
+      new Promise((resolve) => {
+        init!.signal!.addEventListener('abort', () => {
+          stopped = true
+        })
+        finish = resolve
+      }),
   )
   const live = await run()
   expect((await info(friend.id)).status).toBe(429)
   await live.body!.cancel()
+  // Losing the connection does not end the turn or free its slot.
+  expect((await info(friend.id)).status).toBe(429)
+  expect(stopped).toBe(false)
+  finish(answer())
   await vi.waitFor(async () => expect((await info(friend.id)).status).toBe(200))
+})
+
+test('a closed run connection keeps the turn running and a new connection follows it', async () => {
+  const f = await fixture()
+  await f.save()
+  let finish!: (response: Response) => void
+  let signal!: AbortSignal
+  f.transport.mockImplementationOnce((_url, init) => {
+    signal = init!.signal!
+    return new Promise((resolve) => {
+      finish = resolve
+    })
+  })
+  const live = await f.run('default', 'still running')
+  await live.body!.cancel()
+  // The history lists finished turns only and reports the running turn separately.
+  const page = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
+  expect(page).toEqual({
+    turns: [],
+    active: { message: 'still running', createdAt: expect.any(Number) },
+  })
+  expect(signal.aborted).toBe(false)
+  const attached = await f.post('/local/default/v1/attach', { session })
+  expect(attached.status).toBe(200)
+  expect(await (await f.post('/local/default/v1/stop', { session: randomUUID() })).json()).toEqual({
+    ok: true,
+  })
+  finish(answer('finished after refresh'))
+  const followed = await attached.text()
+  expect(followed).toContain('"type":"done"')
+  await vi.waitFor(async () => {
+    const saved = await (
+      await f.post(historyPath, { agent: 'default', op: 'read', session })
+    ).json()
+    expect(saved).toEqual({
+      turns: [
+        {
+          message: 'still running',
+          createdAt: expect.any(Number),
+          thinking: false,
+          parts: [{ type: 'text', text: 'finished after refresh' }],
+          usage: { steps: 1, used: 1 },
+        },
+      ],
+    })
+  })
+  expect(signal.aborted).toBe(false)
+  expect((await f.post('/local/default/v1/attach', { session })).status).toBe(404)
+  for (const path of ['attach', 'stop']) {
+    expect((await f.post('/local/default/v1/' + path, {})).status).toBe(400)
+    expect((await f.post('/local/default/v1/' + path, { session: 'wrong' })).status).toBe(400)
+    expect((await f.post('/local/default/v1/' + path, { session, extra: true })).status).toBe(400)
+  }
 })
 
 test('reset aborts a live personal turn and removes its cached credentials', async () => {
@@ -851,10 +913,11 @@ test('history controls require an owned Agent, valid request fields, and an idle
     (await f.post('/local/default/v1/run', { message: 'hello', session: randomUUID() })).status,
   ).toBe(409)
   expect((await being(f)).budget.pending).toBe(true)
+  expect(await (await f.post('/local/default/v1/stop', { session })).json()).toEqual({ ok: true })
   await live.body!.cancel()
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
   await vi.waitFor(async () =>
-    expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('INTERRUPTED'),
+    expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('STOP'),
   )
   // The next message can continue from the interrupted one.
   const { messages } = await f.send()
