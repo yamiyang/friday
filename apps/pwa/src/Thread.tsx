@@ -127,6 +127,8 @@ const errors = new Map(
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
     BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
+    STEP_LIMIT_REACHED: '本轮达到步数上限，回答在完成前停止。',
+    BUDGET_EXHAUSTED: '本轮输出 token 预算已用完，回答在完成前停止。',
     RUN_FAILED: '本轮执行失败。',
     MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
     INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',

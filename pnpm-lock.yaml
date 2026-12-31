@@ -1823,7 +1823,7 @@ packages:
     engines: {node: '>=14'}
 
   friday-being@file:vendor/friday-being-0.8.0-alpha.4.tgz:
-    resolution: {integrity: sha512-idckVxT2HgPY9Srmbx0BPNu1snsVKBLRBx7LPg+oyR4DLgEvpWvPTGTUo2sgyEdLYCXGaMWyr/XD6+cPXraqWg==, tarball: file:vendor/friday-being-0.8.0-alpha.4.tgz}
+    resolution: {integrity: sha512-X+/rkA59YJ/UpoYRYlyAlgPkYZHXLW+NzbrJrc7+4nuZdm09tkcIS0uNmNMdkEue3ZEBhbkhGzRRP9InZ07RTg==, tarball: file:vendor/friday-being-0.8.0-alpha.4.tgz}
     version: 0.8.0-alpha.4
     engines: {node: '>=22.18'}
     hasBin: true

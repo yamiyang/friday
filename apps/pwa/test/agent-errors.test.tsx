@@ -60,6 +60,8 @@ it.each([
   ['PROVIDER_REQUEST', /模型服务拒绝了请求/],
   ['PROVIDER_NETWORK', /Being 无法连接模型服务/],
   ['TIMEOUT', /本轮对话超时/],
+  ['STEP_LIMIT_REACHED', /达到步数上限/],
+  ['BUDGET_EXHAUSTED', /输出 token 预算已用完/],
 ] as const)('renders provider code %s using a fixed actionable label', async (code, notice) => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code, details: secret })))
   start()

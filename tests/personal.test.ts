@@ -865,7 +865,7 @@ test('new and default Beings expose the original owner memory tools and retain e
     await b.post(home + 'being', { agent: friend.id, op: 'inspect', session })
   ).json()
   expect(view.life.contacts).toBe(4)
-  expect(view.balance.interactive).toBeLessThan(65536)
+  expect(view.balance.interactive).toBeLessThan(819200)
   expect(view.learned).toEqual([
     expect.objectContaining({ text: expect.stringContaining('green') }),
   ])
@@ -879,7 +879,7 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
   const cli = openBeing(db, {
     scope: { tenant: 'local', owner: 'self', id: 'Nova' },
     identity: { name: 'Nova', persona: 'editor', gender: '' },
-    allowance: { interactive: 65536 },
+    allowance: { interactive: 819200 },
     now: Date.now,
   })
   try {
@@ -901,7 +901,7 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
     const input = await a.send(id, 'hello')
     expect(input.messages[0].content).toContain('editor')
     expect(input.messages.at(-2).content).toContain('travel')
-    expect(cli.balance().interactive).toBe(65535)
+    expect(cli.balance().interactive).toBe(819199)
     cli.sleep()
     const result = await (
       await a.post(home + 'being', { op: 'inspect', agent: id, session })
