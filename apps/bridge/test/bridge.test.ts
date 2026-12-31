@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { createBridge, type Sender } from '../src/index'
 const session = randomUUID(),
   token = randomUUID(),
@@ -113,7 +113,7 @@ test('oversized streams end without forwarding the overflowing event', async () 
   await f.run()
   expect(f.lines()).toEqual([{ type: 'error', code: 'OUTPUT_LIMIT' }])
 })
-test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'TIMEOUT', 'DISCONNECTED'])(
+test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'DISCONNECTED'])(
   'cancels a stalled connection on %s',
   async (code) => {
     const f = fixture(
@@ -123,7 +123,7 @@ test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'TIMEOUT', 'DISCONNECTED'])(
         emit({ type: 'text', text: 'late' })
         return result
       },
-      { idleMs: 40, turnMs: code === 'TIMEOUT' ? 5 : 200 },
+      { idleMs: 40 },
     )
     const pending = f.run()
     expect(f.bridge.busySession(session)).toBe(true)
@@ -138,15 +138,21 @@ test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'TIMEOUT', 'DISCONNECTED'])(
     expect(f.bridge.busySession(session)).toBe(false)
   },
 )
-test('a review may wait past model idle while the overall deadline stays active', async () => {
-  const f = fixture(
-    async (_, __, emit, signal) => {
-      emit({ ...tool, type: 'approval' })
-      await new Promise((resolve) => signal.addEventListener('abort', resolve))
-      return result
-    },
-    { turnMs: 45, idleMs: 5 },
-  )
-  await f.run()
-  expect(f.lines().at(-1).code).toBe('TIMEOUT')
+test('a review and a busy turn last as long as the sender allows', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const f = fixture(async (_, __, emit) => {
+    emit({ ...tool, type: 'approval' })
+    await new Promise((resolve) => setTimeout(resolve, 600 * 60_000))
+    for (let i = 0; i < 600; i++) {
+      emit({ type: 'thinking' })
+      await new Promise((resolve) => setTimeout(resolve, 30_000))
+    }
+    return result
+  })
+  const pending = f.run()
+  await vi.advanceTimersByTimeAsync(998 * 60_000)
+  await pending
+  expect(f.lines().at(-1)).toEqual(done)
+  expect(vi.getTimerCount()).toBe(0)
 })

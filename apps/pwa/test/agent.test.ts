@@ -440,8 +440,10 @@ test('visible reasoning and answer deltas renew the idle timer until completion'
   const { push, failure, result } = pendingStream()
   await vi.advanceTimersByTimeAsync(50_000)
   push({ type: 'reasoning', text: 'progress' })
-  await vi.advanceTimersByTimeAsync(50_000)
-  push({ type: 'text', text: 'response' })
+  for (let i = 0; i < 100; i++) {
+    await vi.advanceTimersByTimeAsync(50_000)
+    push({ type: 'text', text: 'response' })
+  }
   await vi.advanceTimersByTimeAsync(50_000)
   push(done)
   await result
@@ -453,7 +455,7 @@ test('the idle timer pauses for tool approval, resumes after the result and flag
   const { push, failure, cancel } = pendingStream()
   push({ type: 'tool', ...call })
   push({ type: 'approval', ...call })
-  await vi.advanceTimersByTimeAsync(90_000)
+  await vi.advanceTimersByTimeAsync(998 * 60_000)
   expect(cancel).not.toHaveBeenCalled()
   push({ type: 'result', id, name: call.name, result: 'approved' })
   await vi.advanceTimersByTimeAsync(60_000)

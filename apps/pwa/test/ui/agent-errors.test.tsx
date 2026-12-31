@@ -83,13 +83,6 @@ it('preserves partial output when the stream stops without a terminal frame', as
   await see('partial')
 })
 
-it('distinguishes a local timeout from a network outage', async () => {
-  vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort())
-  await start()
-  await see(/本轮对话超时/)
-  expect(http).not.toHaveBeenCalled()
-})
-
 it('reports a real transport outage without reflecting the raw failure', async () => {
   http.mockRejectedValueOnce(new Error(secret))
   await start()
