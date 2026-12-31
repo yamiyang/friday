@@ -69,6 +69,8 @@ it('keeps the title and the next message in place across tool and text updates',
   const top = (text: string) =>
     page.getByText(text, { exact: true }).element().getBoundingClientRect().top
   const next = top('下一条消息')
+  expect(top('执行中')).toBeLessThan(10)
+  expect(top('开始') - top('执行中')).toBeLessThanOrEqual(22)
   ui.set({ data: snapshot('使用工具', '开始' + '检查'.repeat(150)) })
   await see('开始' + '检查'.repeat(150))
   expect(top('下一条消息')).toBe(next)
@@ -171,7 +173,7 @@ it('never shows data from another message, and hides the live slot on completion
         calls: 1,
         detail,
         truncated,
-        recent: [{ id: '1', name: '读取文件', status: '执行中' }],
+        recent: [{ id: '1', name: '读取文件', status: '执行中', preview: 'src/main.ts' }],
       },
     },
   })
@@ -179,6 +181,7 @@ it('never shows data from another message, and hides the live slot on completion
   ui.set({ data: data('检查', false) })
   await see('检查')
   await see('读取文件')
+  await see('src/main.ts')
   await see('工具调用 1 次')
   ui.set({ status: 'waiting', data: data('尾部', true) })
   await see('…尾部')

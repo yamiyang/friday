@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { TracePage } from '@friday/schema'
 import type { MessagePlugin, MessageContext } from '../../host/message'
 import { Dialog } from '../../../components/Dialog'
-import { Button, Disclosure, Txt } from '../../../components/ui'
+import { Button, Disclosure, TextButton, Txt } from '../../../components/ui'
 import { postPersonal } from '../../../personal'
 import { clock } from '../../../lib/format'
 
@@ -107,15 +107,11 @@ export default {
     )
       return null
     return (
-      <Button
+      <TextButton
         key="execution-history"
-        small
-        tone="ghost"
-        alignSelf="start"
+        label="查看执行过程"
         onClick={() => context.show(<History context={context} />)}
-      >
-        查看执行过程
-      </Button>
+      />
     )
   },
 } satisfies MessagePlugin

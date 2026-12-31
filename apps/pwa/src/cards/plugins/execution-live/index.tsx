@@ -1,7 +1,8 @@
 import { mot, Row, ScrollView } from 'motmot'
 import { z } from 'zod'
 import type { MessagePlugin } from '../../host/message'
-import { Card, Txt } from '../../../components/ui'
+import { Card, Line, Txt } from '../../../components/ui'
+import { palette } from '../../../theme'
 import { createFeed } from './feed'
 
 const projection = z.object({
@@ -11,7 +12,16 @@ const projection = z.object({
     calls: z.int(),
     detail: z.string().max(2000),
     truncated: z.boolean(),
-    recent: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })).max(5),
+    recent: z
+      .array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          status: z.string(),
+          preview: z.string().optional(),
+        }),
+      )
+      .max(5),
   }),
 })
 type Snapshot = z.infer<typeof projection>['execution']
@@ -61,10 +71,12 @@ const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
       }
     }
     return (
-      <Card padding={10} height={182} flexShrink={0}>
-        <Row justifyContent="space-between" flexShrink={0}>
-          <Txt fontWeight={600}>执行中</Txt>
-          <Txt muted fontSize={12}>
+      <Card padding={10} paddingTop={6} gap={4} height={182} flexShrink={0}>
+        <Row justifyContent="space-between" alignItems="center" flexShrink={0}>
+          <Txt fontSize={12} lineHeight={17} fontWeight={500}>
+            执行中
+          </Txt>
+          <Txt muted fontSize={12} lineHeight={17}>
             工具调用 {live.calls} 次
           </Txt>
         </Row>
@@ -80,11 +92,16 @@ const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
         >
           {rows.value.map((row) =>
             'call' in row ? (
-              <Row key={row.key} gap={10}>
-                <Txt flex={1} fontSize={12}>
+              <Row key={row.key} gap={8} alignItems="center" justifyContent="space-between">
+                <Txt fontSize={13} fontWeight={600} maxWidth="48%">
                   {row.call.name}
                 </Txt>
-                <Txt muted fontSize={12}>
+                {!!row.call.preview && (
+                  <Line flex={1} minWidth={0} size={13} color={palette.value.muted}>
+                    {row.call.preview}
+                  </Line>
+                )}
+                <Txt muted fontSize={12} flexShrink={0}>
                   {row.call.status}
                 </Txt>
               </Row>

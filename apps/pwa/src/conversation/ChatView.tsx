@@ -15,6 +15,7 @@ import { MessageList, type Item } from './MessageList'
 import { Alert, Avatar, Button, IconButton, Line, lineWidth, Rule, Txt } from '../components/ui'
 
 export const PAGE_SIZE = 50
+const MESSAGE_GAP = 16
 
 type Message = DirectState['peers'][number]['messages'][number]
 
@@ -232,7 +233,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
               </MessageItem>
             )
           },
-          { estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)) },
+          { gap: MESSAGE_GAP, estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)) },
         ),
       )
     })
@@ -298,6 +299,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             )
           },
           {
+            gap: MESSAGE_GAP,
             pinned: status === 'running' || status === 'waiting',
             estimate: () => 60 + textHeight(content),
           },

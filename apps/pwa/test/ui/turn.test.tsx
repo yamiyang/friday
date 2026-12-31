@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
 import { Answer } from '../../src/conversation/Thread'
 import { beginTurn, type Approval } from '../../src/conversation/timeline'
 import { absent, announced, click, close, gone, see, shown } from './canvas'
@@ -66,6 +67,8 @@ it.each([true, false])('offers cancellation when available: %s', async (enabled)
   const stop = vi.fn()
   const { update } = view(undefined, enabled ? stop : undefined)
   await see('等待模型响应…')
+  const waiting = page.getByText('等待模型响应…', { exact: true }).element().getBoundingClientRect()
+  expect(waiting.top).toBeLessThan(4)
   vi.advanceTimersByTime(10000)
   await see('已等待 10 秒')
   if (enabled) {

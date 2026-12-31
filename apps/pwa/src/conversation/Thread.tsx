@@ -3,7 +3,7 @@ import { Spinner } from 'motmot-ui'
 import { CircleAlert } from 'lucide'
 import type { ChatMessage } from '@friday/schema'
 import { Markdown } from '../components/Markdown'
-import { Button, Icon, Txt } from '../components/ui'
+import { Button, Icon, TextButton, Txt } from '../components/ui'
 import { ApprovalControl, type Vote } from '../controls/Approval'
 import type { Memory } from '../lib/memory'
 import type { OptionsReplyHandler } from '../lib/options'
@@ -57,11 +57,7 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
           <Txt muted fontSize={12}>
             已等待 {seconds.value} 秒
           </Txt>
-          {stop && (
-            <Button small onClick={stop}>
-              停止等待
-            </Button>
-          )}
+          {stop && <TextButton label="停止等待" onClick={stop} />}
         </Row>
       )}
     </Column>
@@ -89,7 +85,7 @@ export function Answer({
   const again = retry || resume || (!errorText && error === 'TIMEOUT')
   return (
     <Column gap={8}>
-      {content && (
+      {content.length > 0 && (
         <Markdown
           key="text"
           text={content}

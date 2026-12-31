@@ -15,5 +15,5 @@ export type LiveExecution = {
   detail: string
   truncated: boolean
   calls: number
-  recent: { id: string; name: string; status: string }[]
+  recent: { id: string; name: string; status: string; preview?: string }[]
 }

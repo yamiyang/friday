@@ -2,6 +2,21 @@ import type { LiveExecution } from '../../packages/schema/src/execution'
 import type { TurnIds } from '../../packages/schema/src/message'
 import type { StreamEvent } from '../../apps/bridge/src/recording'
 
+// Only project the target of the action, never arbitrary payloads or file contents.
+function argumentPreview(args: Record<string, string>, redact: (value: string) => string) {
+  const value = args.command || args.path || args.file || args.query || args.pattern
+  if (!value) return
+  const text = redact(value).replace(/\s+/g, ' ').trim()
+  if (
+    /authorization|bearer\s|password|passwd|secret|token|api[-_]?key|cookie|private[-_ ]key|:\/\/[^/\s]+@/i.test(
+      text,
+    )
+  )
+    return '[参数已隐藏]'
+  const chars = Array.from(text)
+  return chars.length > 120 ? chars.slice(0, 119).join('') + '…' : text
+}
+
 // One bounded projection per active reply, never an event log.
 export function liveProjection(
   ids: TurnIds,
@@ -47,6 +62,7 @@ export function liveProjection(
           {
             id: e.id,
             name: redact(e.title ?? e.name).slice(0, 100),
+            preview: argumentPreview(e.args, redact),
             status: e.type === 'approval' ? '等待授权' : '执行中',
           },
         ].slice(-5)

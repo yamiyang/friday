@@ -185,6 +185,17 @@ export function Tap({ label, onClick, disabled, testId, children, key, ...style 
   )
 }
 
+export function TextButton(props: Pick<TapProps, 'label' | 'onClick' | 'key'>) {
+  const { label } = props
+  return (
+    <Tap {...props} alignSelf="start" flexShrink={0} paddingLeft={4} paddingRight={4}>
+      <Txt fontSize={12} fontWeight={500} lineHeight={24} color={palette.value.muted}>
+        {label}
+      </Txt>
+    </Tap>
+  )
+}
+
 export function IconButton({
   icon,
   size = 18,

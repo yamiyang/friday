@@ -58,6 +58,25 @@ test.each(['invalid', 'link'])('a failed trace write cannot stop execution: %s',
   expect(() => trace.start(scope, redact).run()).not.toThrow()
   expect(() => trace.read(scope, 0)).toThrow()
 })
+test('the live card shows a short sanitized description, not the complete argument payload', () => {
+  const push = vi.fn()
+  const live = liveProjection(ids, redact, push)
+  const preview = (args: Record<string, string>) => {
+    live.event({ type: 'tool', id: 'id', name: 'sandbox.exec', args })
+    return push.mock.calls.at(-1)![0].recent[0].preview
+  }
+  expect(preview({ command: 'git status\n  --short' })).toBe('git status --short')
+  expect(preview({ path: 'src/main.ts', content: 'private file body' })).toBe('src/main.ts')
+  expect(preview({ query: 'secret-value private-token' })).toBe('[redacted] [redacted]')
+  expect(
+    preview({ command: 'curl -H "Authorization: Bearer not-for-display" example.org' }),
+  ).not.toContain('not-for-display')
+  expect(preview({ password: 'private', key: 'private' })).toBeUndefined()
+  expect(preview({ pattern: '*.tsx' })).toBe('*.tsx')
+  expect(preview({})).toBeUndefined()
+  expect(preview({ command: 'x'.repeat(500) })).toMatch(/^x{119}…$/)
+})
+
 test('coalesces live deltas, limits the tail and tools, flushes status immediately and cancels timers', () => {
   vi.useFakeTimers()
   onTestFinished(() => void vi.useRealTimers())
