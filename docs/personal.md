@@ -69,13 +69,15 @@ Try asking River to remember a travel preference. Look for `memory.remember` and
 
 ## Long conversations
 
-Being saves each conversation, so you can continue it after a restart or a model change. When the context fills, Being condenses older content in levels and carries on with the task. The agent says so in a system message, shown apart from its answer. The full transcript stays in Chat, and the model can read any original message back.
+Being saves each conversation, so you can continue it after a restart or a model change. Once history uses 60 percent of its available space, Being prepares a summary in the background. It aims to leave about 70 percent free for new work, keeping the current request and the latest tool result. At 85 percent it can wait for an unfinished summary. Only a foreground summary shows a system message. The full transcript stays in Chat, and the model can read any original message back.
 
 The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Being says so. Shorten the message or start a new conversation.
 
 The agent ends a turn after 999 minutes, including condensing and the time an approval waits for you. A failed command does not end a turn. The agent sees the error and carries on. One command may run for 10 minutes, and long output reaches the model shortened, with the full text in a temporary file. If a turn does stop, write 继续 and the agent picks up from what it had done.
 
 The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you ask it to stop (or reset the conversation, change the model, pair another browser or close Chat), or when the local history fails. Refreshing or closing the page does not stop a running turn: reopen the conversation and the answer continues where it is.
+
+Chat keeps a task going through transient model service failures. A request that fails before its response starts (a network error, HTTP 408, 429 or 5xx) is retried up to two times by Chat. If a turn still ends with a recoverable model service failure (an unparseable response, timeout, rate limit or unavailable service), Chat shows a system notice and asks the Being to continue the same task automatically once. The Being keeps the conversation, so the continuation sees the tools and results already produced. If the model fails again, the turn shows the error. A failure after actions that may have run offers **继续任务**, which sends a continuation instead of repeating the original prompt. Other failures, such as invalid credentials or an exhausted budget, end the turn without another request.
 
 ## Inspect a Being
 
