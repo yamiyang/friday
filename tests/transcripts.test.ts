@@ -346,3 +346,26 @@ test('timeouts after tool dispatch keep the side effect warning even before the 
   empty.finish({ type: 'error', code: 'TIMEOUT' })
   expect(a.read(session)!.turns.map((t) => t.error)).toEqual(['INTERRUPTED_TOOL', 'TIMEOUT'])
 })
+
+test('saves system messages, titles and the explanation of a failure as separate fields', () => {
+  const f = fixture()
+  const session = randomUUID()
+  const turn = f.store().begin(session, 'hi')
+  const id = randomUUID()
+  turn.event({ type: 'system', text: 'Condensing' })
+  turn.event({ type: 'system', text: '…' })
+  turn.event(text('Answer'))
+  turn.event({ type: 'tool', id, name: 'look', title: 'Look', args: {} })
+  turn.event({ type: 'result', id, name: 'look', result: 'ok' })
+  turn.finish({ type: 'error', code: 'NEW_CODE', text: 'Try later.', retry: true })
+  expect(f.restart().read(session)!.turns[0]).toMatchObject({
+    parts: [
+      { type: 'system', text: 'Condensing…' },
+      text('Answer'),
+      { type: 'tool', id, name: 'look', title: 'Look', result: 'ok' },
+    ],
+    error: 'NEW_CODE',
+    errorText: 'Try later.',
+    retry: true,
+  })
+})

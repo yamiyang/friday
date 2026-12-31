@@ -64,7 +64,23 @@ The browser sends a bearer token to the chosen service. Each conversation has a 
 | POST /v1/run | Send `session` and `message` and receive newline-delimited JSON events |
 | POST /v1/approve | Forward a user's decision to the service that requested it |
 
-The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. Human review suspends the stream idle timer while the overall turn deadline remains in force. The UI renders text, tool activity, results and terminal events. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. Human review suspends the stream idle timer while the overall turn deadline remains in force. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+
+Each event has a `type`, and the UI picks its layout from the type alone.
+
+| Type | Fields | Shown as |
+| --- | --- | --- |
+| `thinking` | None | Waiting indicator |
+| `reasoning` | `text` | Collapsible reasoning |
+| `text` | `text` | The agent's answer |
+| `system` | `text` | A muted line with an info icon, apart from the answer |
+| `tool` | `id`, `name`, `args`, optional `title` | Tool card |
+| `approval` | Same as `tool`, optional `note` | Tool card with the note and a decision |
+| `result` | `id`, `name`, `result`, optional `failed` | Output inside the tool card |
+| `done` | `used`, `steps` | Usage |
+| `error` | `code`, optional `text` and `retry` | The agent's explanation, with a retry button when `retry` is true |
+
+The agent supplies the wording in `text`, `title` and `note`, and Chat shows it unchanged. Chat words only its own failures, such as a lost connection, a timeout or a transcript that cannot be saved. A new tool or agent error therefore needs no change in Chat.
 
 ## Direct conversation
 

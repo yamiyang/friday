@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { openLibrary, validateProvider } from 'friday-being/client'
+import { explainError, openLibrary, validateProvider } from 'friday-being/client'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
@@ -180,7 +180,15 @@ export function createPersonal(
     if (op === 'list') return reply(res, 200, log.list(before))
     if (op === 'read') {
       const page = log.read(session, before)
-      return page ? reply(res, 200, page) : reply(res, 404, { error: 'NOT_FOUND' })
+      if (!page) return reply(res, 404, { error: 'NOT_FOUND' })
+      // Older transcripts hold only a code. Being explains its own, the browser the rest.
+      for (const turn of page.turns)
+        if (turn.error && !turn.errorText) {
+          const acted = turn.parts.some((part) => part.type === 'tool')
+          const text = explainError(turn.error, turn.message, acted)
+          if (text) Object.assign(turn, { errorText: text }, !acted && { retry: true })
+        }
+      return reply(res, 200, page)
     }
     const key = store.owner + ':' + agent
     const entry = cache.get(key)

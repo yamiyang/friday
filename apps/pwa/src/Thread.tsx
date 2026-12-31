@@ -1,7 +1,7 @@
 import { Column, mot, Row, ScrollView, signal } from 'motmot'
 import { Spinner } from 'motmot-ui'
 import { Control } from 'motmot'
-import { CircleAlert, ShieldAlert, Sparkles, Terminal } from 'lucide'
+import { CircleAlert, Info, ShieldAlert, Sparkles, Terminal } from 'lucide'
 import { agentErrorCode } from './agent'
 import { Markdown } from './components/Markdown'
 import { Alert, Button, Card, CopyButton, Disclosure, Icon, Txt } from './components/ui'
@@ -42,7 +42,6 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }
     const c = palette.value
     const waiting = tool.status === 'approval' && active
     const done = tool.status === 'done'
-    const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
     const status = done
       ? tool.failed
         ? '调用失败'
@@ -70,14 +69,14 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }
       <Card color={waiting ? c.warn : c.line} padding={6}>
         <Disclosure
           open={waiting || done}
-          title={feeling ? '内省' : tool.name}
-          icon={waiting ? ShieldAlert : feeling ? Sparkles : Terminal}
+          title={tool.title ?? tool.name}
+          icon={waiting ? ShieldAlert : Terminal}
           status={status}
           statusColor={tool.failed ? c.err : done ? c.ok : c.muted}
           memory={memory}
         >
           <Column gap={6} padding={6} paddingTop={0}>
-            {!feeling && (
+            {Object.keys(tool.args).length > 0 && (
               <>
                 <Txt muted fontSize={12}>
                   调用参数
@@ -100,9 +99,9 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }
         </Disclosure>
         {waiting && choice.value === undefined && (
           <Column gap={8} padding={6} paddingTop={0}>
-            {tool.name === 'sandbox.exec' && (
+            {tool.note && (
               <Txt fontSize={12} color={c.warn}>
-                本机终端，命令可访问工作区之外的文件
+                {tool.note}
               </Txt>
             )}
             {failed.value && <Alert key="alert" text={failed.value} />}
@@ -121,9 +120,9 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }
   }
 })
 
+// Only failures of this app and its connection. The agent explains its own.
 const errors = new Map(
   Object.entries({
-    DENIED: '已拒绝此操作',
     TIMEOUT: '本轮对话超时，请缩短输入或稍后重试。',
     OUTPUT_LIMIT: '输出超过限制',
     STOP: '已停止生成',
@@ -132,13 +131,8 @@ const errors = new Map(
     STREAM_IDLE: '模型长时间未响应，已停止等待。',
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
-    BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
-    STEP_LIMIT_REACHED: '本轮达到步数上限，回答在完成前停止。',
-    BUDGET_EXHAUSTED: '本轮输出 token 预算已用完，回答在完成前停止。',
-    CONTEXT_LIMIT: '上下文已满，本轮已停止。请缩短消息或新建对话。',
     RUN_FAILED: '本轮执行失败。',
-    BODY_UNAVAILABLE: '无法打开本机工作区，请检查 Being 资料中的「Body 权限」和服务启动目录。',
-    MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
+    EMPTY_RESPONSE: '没有收到可显示的回复，请重试。',
     INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',
     INVALID_REQUEST: '消息为空或过长，本机 Being 每次最多接收 4096 个字符。',
     INVALID_RESPONSE: 'Being 返回的数据格式无效，请检查网关地址和版本。',
@@ -149,12 +143,6 @@ const errors = new Map(
     INVALID_APPROVAL: '授权请求无效，请重新发送消息。',
     APPROVAL_EXPIRED: '授权请求已过期，请重新发送消息。',
     HTTP_ERROR: 'Being 服务请求失败，请检查服务状态后重试。',
-    PROVIDER_AUTH: '模型服务认证失败，请检查 API Key 和模型访问权限。',
-    PROVIDER_RATE_LIMIT: '模型服务已限流或额度不足，请检查用量并稍后重试。',
-    PROVIDER_UNAVAILABLE: '模型服务暂时不可用，请稍后重试。',
-    PROVIDER_RESPONSE: '模型服务返回了无法解析的内容，请检查接口是否兼容 OpenAI 协议。',
-    PROVIDER_REQUEST: '模型服务拒绝了请求，请检查 Base URL、模型名称和输入内容。',
-    PROVIDER_NETWORK: 'Being 无法连接模型服务，请检查 Base URL 和 Being 所在机器的网络。',
   }),
 )
 
@@ -211,22 +199,15 @@ function Failure({
   error: string
   retry: () => void
 }) {
-  // Older personal transcripts recorded a missing memory ref as RUN_FAILED.
-  const tools = turn.parts.filter((part) => part.type === 'tool')
-  const lookupStopped =
-    error === 'RUN_FAILED' && tools.length > 0 && tools.every((tool) => tool.name === 'memory.read')
+  // The agent knows what ran. Without its word, any tool call may have changed something.
+  const explained = turn.errorText !== undefined
   const risk =
-    error === 'INTERRUPTED_TOOL' ||
-    error === 'STREAM_IDLE_TOOL' ||
-    (error !== 'DENIED' && tools.length > 0 && !lookupStopped)
-  const code = lookupStopped
-    ? 'MEMORY_LOOKUP_STOPPED'
-    : error === 'INTERRUPTED' && risk
-      ? 'INTERRUPTED_TOOL'
-      : error
+    !explained && (error.endsWith('_TOOL') || turn.parts.some((part) => part.type === 'tool'))
+  const again = explained ? turn.retry : !risk && error !== 'HISTORY_UNAVAILABLE'
+  const code = error === 'INTERRUPTED' && risk ? 'INTERRUPTED_TOOL' : error
   const c = palette.value
   const color = code === 'INTERRUPTED' ? c.muted : c.err
-  const text = errors.get(code) ?? '连接中断，请检查 Being'
+  const text = turn.errorText ?? errors.get(code) ?? '连接中断，请检查 Being'
   return (
     <Column key={key} gap={6} alignItems="start">
       <Row gap={8}>
@@ -236,7 +217,7 @@ function Failure({
           {risk && '操作可能已执行。请先检查结果。'}
         </Txt>
       </Row>
-      {!risk && code !== 'HISTORY_UNAVAILABLE' && (
+      {again && (
         <Button small onClick={retry}>
           重试
         </Button>
@@ -270,6 +251,14 @@ export function AgentPart({
     <Column gap={8}>
       {part?.type === 'tool' && (
         <ToolCard key="tool" tool={part} active={active} vote={vote} memory={memory} />
+      )}
+      {part?.type === 'system' && (
+        <Row key="system" gap={8} alignItems="center">
+          <Icon icon={Info} color={palette.value.muted} />
+          <Txt muted fontSize={12} flexShrink={1}>
+            {part.text}
+          </Txt>
+        </Row>
       )}
       {part?.type === 'reasoning' && (
         <Disclosure

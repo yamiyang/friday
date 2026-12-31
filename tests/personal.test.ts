@@ -17,7 +17,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
+import { openAgentStore } from '../server/agent-store'
 import type { PersonalOptions } from '../server/personal'
+import { transcripts } from '../server/transcripts'
 
 const owner = randomUUID()
 const other = randomUUID()
@@ -746,7 +748,7 @@ test('deleting a conversation erases the native record even when no connection i
   }
   expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
 })
-test('a full context is condensed in the same turn and the agent says so in its reply', async () => {
+test('a full context is condensed in the same turn and the agent says so in a system message', async () => {
   const f = await fixture(undefined, 64, undefined, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
   await f.save()
   const notes: string[] = []
@@ -761,16 +763,49 @@ test('a full context is condensed in the same turn and the agent says so in its 
     streams.push(await (await f.run('default', text)).text())
   for (const stream of streams) expect(stream).toContain('"type":"done"')
   const notice = 'This conversation is long. Condensing older content…'
-  expect(streams.join('')).toContain(JSON.stringify({ type: 'text', text: notice }))
+  expect(streams.join('')).toContain(JSON.stringify({ type: 'system', text: notice }))
   expect(notes[0]).toContain('first topic')
   expect(streams.join('')).not.toContain('Handover note')
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Handover note')
   const saved = await (await f.post(historyPath, read)).json()
   expect(saved.turns).toHaveLength(5)
-  expect(JSON.stringify(saved)).toContain(JSON.stringify(notice + '\n\n' + 'x'.repeat(2500)))
+  const condensed = saved.turns.find((turn: { parts: { type: string }[] }) =>
+    turn.parts.some((part) => part.type === 'system'),
+  )
+  expect(condensed.parts).toEqual([
+    { type: 'system', text: notice },
+    { type: 'text', text: 'x'.repeat(2500) },
+  ])
   expect(JSON.stringify(saved)).not.toContain('Handover note')
   // The notice is for the reader. It never becomes model context.
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain(notice)
+})
+test('explains the bare error codes of older transcripts without changing them', async () => {
+  const f = await fixture()
+  await f.save()
+  const database = openAgentStore(join(f.files.root, 'data'))
+  try {
+    const store = database.browser(owner)
+    const log = transcripts(database.db, store.owner, 'default', store.codec)
+    log.begin(session, 'hello').finish({ type: 'error', code: 'PROVIDER_AUTH' })
+    const acted = log.begin(session, '你好')
+    acted.event({ type: 'tool', id: 'a', name: 'fs.write', args: {} })
+    acted.event({ type: 'result', id: 'a', name: 'fs.write', result: 'ok' })
+    acted.finish({ type: 'error', code: 'PROVIDER_AUTH' })
+    log.begin(session, 'hello').finish({ type: 'error', code: 'TIMEOUT' })
+    const { turns } = await (await f.post(historyPath, read)).json()
+    expect(turns[0]).toMatchObject({
+      errorText: expect.stringContaining('rejected the credentials'),
+      retry: true,
+    })
+    expect(turns[1].errorText).toContain('操作可能已执行')
+    expect(turns[1]).not.toHaveProperty('retry')
+    // The connection failed here, so the browser has the words for it.
+    expect(turns[2]).not.toHaveProperty('errorText')
+    expect(log.read(session)!.turns[0]).not.toHaveProperty('errorText')
+  } finally {
+    database.close()
+  }
 })
 test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
   const f = await fixture()
@@ -1147,7 +1182,8 @@ test('only a paired live conversation can answer an exact review once', async ()
     .trim()
     .split('\n')
     .map((row) => JSON.parse(row))
-  const { id } = events.find((e) => e.type === 'approval')
+  const { id, note } = events.find((e) => e.type === 'approval')
+  expect(note).toContain('outside the workspace')
   expect(events).toContainEqual({ type: 'tool', id, name: 'sandbox.exec', args })
   const yes = { session, id, allow: true }
   expect((await f.post(path, yes, other)).status).toBe(403)
