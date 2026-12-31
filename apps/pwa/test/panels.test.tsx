@@ -12,10 +12,8 @@ vi.mock('../src/agent', async (importOriginal) => ({
   probe: vi.fn(),
 }))
 vi.mock('../src/direct', () => ({ restoreIdentity: vi.fn() }))
-const qr = vi.hoisted(() =>
-  vi.fn<(text: string, options: { width: number; margin: number }) => Promise<string>>(),
-)
-vi.mock('qrcode', () => ({ default: { toDataURL: qr } }))
+const qr = vi.hoisted(()=>vi.fn<(link:string)=>string>())
+vi.mock('../src/muser/invite',()=>({drawInvite:qr}))
 
 const info = { name: 'Friday', model: 'fixture', tools: ['fs.read', 'fs.write'] }
 const config = { url: 'https://agent.example/bridge', token: 'x'.repeat(32) }
@@ -104,10 +102,10 @@ it('shows the current tool permissions without exposing owner credentials', () =
 it('generates an invitation QR code and retains a selectable URL if rendering fails', async () => {
   const url = 'https://chat.example/#/add?u=npub123'
   const image = 'data:image/png;base64,AA'
-  qr.mockResolvedValueOnce(image).mockRejectedValueOnce(Error('QR error'))
+  qr.mockReturnValueOnce(image).mockReturnValueOnce('')
   const view = render(<Invite link={url} />)
   expect((await screen.findByAltText('邀请二维码')).getAttribute('src')).toBe(image)
-  expect(qr).toHaveBeenCalledWith(url, { width: 380, margin: 2 })
+  expect(qr).toHaveBeenCalledWith(url)
   const field = screen.getByLabelText('邀请链接') as HTMLInputElement
   fireEvent.focus(field)
   expect([field.selectionStart, field.selectionEnd]).toEqual([0, url.length])

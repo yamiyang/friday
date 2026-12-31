@@ -13,3 +13,15 @@ Chat owns the PWA, relay, pairing, transport and conversation storage. The [pinn
 ## Personal packaging
 
 Use `pnpm desktop --no-open` after a build to exercise local settings. Use `pnpm pack:chat` to build and stage a self-contained npm tarball in .release. Run `pnpm smoke:personal` to install it under a disposable home, pair a real browser, write and read a native claim, restart the server and check isolation. With the matching CLI installed, `CHECK_BEING_CLI=1 pnpm smoke:personal` also checks the CLI directory and compares complete CLI and Chat requests to the same loopback provider double. Keep these checks independent of real credentials. On macOS or Linux with zip and unzip installed, `pnpm pack:mac` creates and checks a portable Mac folder from that same tarball. Only the application files are staged. The Mac launcher creates data on first start.
+
+## Comparing Muser with the previous UI
+
+Build the reference revision in a separate checkout with its own frozen lockfile. Keep its `apps/pwa/dist` folder outside the current checkout. The reference for the migration is `b23f7ca`.
+
+```sh
+pnpm build
+pnpm exec playwright install chromium
+node scripts/visual.mjs /path/to/reference/apps/pwa/dist /tmp/friday-visual
+```
+
+The runner serves both bundles from intercepted requests, with a disposable test identity, fixed time and mock history. It blocks service workers and intercepts the relay. Chromium renders 19 states under four viewport and theme combinations, including two touch viewports. Both builds use software rasterization, with animations, transitions and caret blinking disabled for still frames. The comparison checks every pixel without masks or color tolerance. It saves both PNGs and a difference map for any mismatch. Run both smoke suites separately to check streaming, encrypted conversations, permissions and recovery.

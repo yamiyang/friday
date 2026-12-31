@@ -1,3 +1,4 @@
+import { scene } from '../muser/scene'
 import { useEffect, useState } from 'react'
 import { Activity, BookOpen, MoonStar, RefreshCw, ArrowLeftRight, ChevronDown } from 'lucide-react'
 import { z } from 'zod'
@@ -283,7 +284,6 @@ export function BeingPanel({
 
   close: () => void
 }) {
-  const [tab, setTab] = useState('状态')
   const [view, setView] = useState<View>()
   const [request, run] = useState(0)
   const [status, set] = useState<'loading' | 'failed' | 'ready'>('loading')
@@ -306,50 +306,68 @@ export function BeingPanel({
     return () => control.abort()
   }, [agent, session, request])
   const refresh = () => run(request + 1)
-  return (
-    <Dialog title="Being 状态" onClose={close} wide>
-      <section className="bp">
-        <div className="bp-line">
-          <Avatar seed={agentSeed(agent)} size={38} />
-          <div className="bp-owner">
-            <strong>{name}</strong>
-            <small>{view ? '更新于 ' + stamp(view.at) : '个人空间'}</small>
-          </div>
-          <button
-            className="icon-btn"
-            title="刷新状态"
-            aria-label="刷新状态"
-            onClick={refresh}
-            disabled={status === 'loading'}
-          >
-            <RefreshCw size={16} />
-          </button>
-        </div>
-        <div className="bp-tabs">
-          {tabs.map(([label, Icon]) => (
-            <button key={label} aria-pressed={tab === label} onClick={() => setTab(label)}>
-              <Icon size={15} />
-              {label}
-            </button>
-          ))}
-        </div>
-        {status === 'failed' ? (
-          <div className="bp-line">
-            <p role="alert">状态读取失败，请重试。</p>
-            <button className="btn small" onClick={refresh}>
-              重试
-            </button>
-          </div>
-        ) : !view ? (
-          <p role="status">正在读取状态…</p>
-        ) : tab === '状态' ? (
-          <Overview view={view} />
-        ) : tab === '记忆' ? (
-          <Memory view={view} />
-        ) : (
-          <Dreams view={view} />
-        )}
-      </section>
-    </Dialog>
-  )
+  return <Inspector {...{ agent, name, view, status, refresh, close }} />
 }
+type InspectorProps = {
+  agent: string
+  name: string
+  view?: View
+  status: 'loading' | 'failed' | 'ready'
+  refresh: () => void
+  close: () => void
+}
+const Inspector = scene<InspectorProps, { tab: (typeof tabs)[number][0] }>(
+  () => ({ tab: '状态' }),
+  ({ agent, name, view, status, refresh, close }, { tab }, patch) => {
+    return (
+      <Dialog title="Being 状态" onClose={close} wide>
+        <section className="bp" data-muser="being">
+          <div className="bp-line">
+            <Avatar seed={agentSeed(agent)} size={38} />
+            <div className="bp-owner">
+              <strong>{name}</strong>
+              <small>{view ? '更新于 ' + stamp(view.at) : '个人空间'}</small>
+            </div>
+            <button
+              className="icon-btn"
+              title="刷新状态"
+              aria-label="刷新状态"
+              onClick={refresh}
+              disabled={status === 'loading'}
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
+          <div className="bp-tabs">
+            {tabs.map(([label, Icon]) => (
+              <button
+                key={label}
+                aria-pressed={tab === label}
+                onClick={() => patch({ tab: label })}
+              >
+                <Icon size={15} />
+                {label}
+              </button>
+            ))}
+          </div>
+          {status === 'failed' ? (
+            <div className="bp-line">
+              <p role="alert">状态读取失败，请重试。</p>
+              <button className="btn small" onClick={refresh}>
+                重试
+              </button>
+            </div>
+          ) : !view ? (
+            <p role="status">正在读取状态…</p>
+          ) : tab === '状态' ? (
+            <Overview view={view} />
+          ) : tab === '记忆' ? (
+            <Memory view={view} />
+          ) : (
+            <Dreams view={view} />
+          )}
+        </section>
+      </Dialog>
+    )
+  },
+)

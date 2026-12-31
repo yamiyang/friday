@@ -11,7 +11,7 @@ vi.mock('../src/agent', async (original) => ({
   ...(await original<typeof import('../src/agent')>()),
   runAgent: vi.fn(),
 }))
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,AA') } }))
+vi.mock('../src/muser/invite', () => ({ drawInvite: () => 'data:image/png;base64,AA' }))
 const identity = createIdentity().identity
 const direct = {
   name: 'Me',

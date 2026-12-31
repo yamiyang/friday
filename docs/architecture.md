@@ -1,10 +1,10 @@
 # Architecture
 
-The PWA uses one presentation layer and two distinct transports. The original Friday stylesheet, sidebar, chat header, message markup, Markdown renderer, encrypted draft storage and composer form the interface. The adapters keep Being data out of the human relay and private messages out of provider requests.
+The PWA uses one presentation layer and two distinct transports. Muser drives navigation and the conversation views. React commits their native elements using the original Friday stylesheet. The adapters keep Being data out of the human relay and private messages out of provider requests.
 
 ```mermaid
 flowchart LR
-    UI[Friday conversation view] --> DM[Direct adapter]
+    UI[Muser scenes and native controls] --> DM[Direct adapter]
     UI --> SDK[HTTP client]
     DM --> IDB[(Browser storage)]
     DM <-->|Encrypted envelopes over WSS| R[Relay]
@@ -19,6 +19,21 @@ flowchart LR
     SDK <-->|Authenticated HTTPS stream| GW[External service]
     E --> P[Configured model]
 ```
+
+## Presentation
+
+Each [scene](../apps/pwa/src/muser/scene.ts) is a Muser Element with its own state and RootRenderer. The renderer returns a React element tree to the browser host. Input events patch the scene and flush the update before the browser paints. Unmounting the view destroys its root. Late responses cannot update the replacement scene.
+
+| Scene | Local state |
+| --- | --- |
+| Workspace and sidebar | Selection, invitations, open dialogs and search |
+| Conversation and tool cards | Visible history, reply targets, contact requests and pending approval choices |
+| Being inspector and history | Selected tab, deletion confirmation and error feedback |
+| Settings | Active form, fields and save status |
+
+The browser lays out the conversation once. Native text, Markdown, focus, scrolling, input methods and accessibility remain available without a second hidden interaction tree. The [invitation renderer](../apps/pwa/src/muser/invite.ts) paints a 380 × 380 Canvas bitmap from the QR module matrix. The invitation link remains usable if rendering fails.
+
+Effects, encrypted draft revisions, network subscriptions and storage stay outside scene state. Approval cards send decisions to the existing API. Only Being evaluates execution permissions.
 
 ## Runtime boundary
 

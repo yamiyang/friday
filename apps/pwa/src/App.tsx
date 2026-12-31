@@ -1,3 +1,4 @@
+import { scene } from './muser/scene'
 import { useEffect, useState } from 'react'
 import type { Direct, DirectState } from './direct'
 import { loadPersonal, localConnection, type PersonalState } from './personal'
@@ -56,18 +57,39 @@ function PersonalApp(props: Props) {
   )
 }
 
-function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) {
+type ChatProps = Props & { initial?: PersonalState }
+type Navigation = {
+  selected?: string
+  panel?: Panel
+  tab: { initial: 'model' | 'agents' | 'new'; agentId?: string }
+  invite: string
+}
+const Chat = scene<ChatProps, Navigation>(
+  ({ initial }) => ({
+    tab: { initial: 'model' },
+    panel:
+      initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
+    invite: '',
+  }),
+  (props, { selected, panel, tab, invite }, navigate) => (
+    <Workspace {...props} {...{ selected, panel, tab, invite, navigate }} />
+  ),
+)
+
+function Workspace({
+  direct,
+  reload,
+  initial,
+  selected,
+  panel,
+  tab,
+  invite,
+  navigate,
+}: ChatProps & Navigation & { navigate: (next: Partial<Navigation>) => void }) {
   const [personal, configure] = useState(initial)
   const [remote, linkTo] = useState<Connection>()
-  const [tab, setTab] = useState<{ initial: 'model' | 'agents' | 'new'; agentId?: string }>({
-    initial: 'model',
-  })
   const [snapshot, setSnapshot] = useState<DirectState>({ connected: false, peers: [] })
-  const [selected, setSelected] = useState<string>()
-  const [panel, show] = useState<Panel | undefined>(
-    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
-  )
-  const [invite, setInvite] = useState('')
+  const show = (panel?: Panel) => navigate({ panel })
   const [toast, notify] = useState('')
   const peer = snapshot.peers.find((p) => p.pubkey === selected)
   // A gateway connection has its own row and cannot replace a local Agent.
@@ -90,8 +112,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
   const link = profile ? localConnection(personal!, profile) : remote
   const now = new Date()
   function preferences(initial: 'model' | 'agents' | 'new', agentId?: string) {
-    setTab({ initial, agentId })
-    show('Being 设置')
+    navigate({ tab: { initial, agentId }, panel: 'Being 设置' })
   }
   function update(next: PersonalState, changedId?: string) {
     const has = (id?: string) => next.agents.some((a) => a.id === id)
@@ -102,8 +123,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
     open(has(changedId) ? changedId : has(selected) ? selected : next.agents[0]?.id)
   }
   function open(id?: string) {
-    setSelected(id)
-    show(undefined)
+    navigate({ selected: id, panel: undefined })
     notify('')
   }
   function settings() {
@@ -116,8 +136,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
     void direct.start(setSnapshot).catch(() => notify('无法打开本地消息库，请检查浏览器存储权限。'))
     function hash() {
       if (location.hash.startsWith('#/add?')) {
-        setInvite(location.hash)
-        show('新建聊天')
+        navigate({ invite: location.hash, panel: '新建聊天' })
         history.replaceState(null, '', location.pathname)
       }
     }
@@ -127,7 +146,7 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
       direct.stop()
       window.removeEventListener('hashchange', hash)
     }
-  }, [direct])
+  }, [direct, navigate])
   useEffect(() => {
     if (peer?.unread) void direct.read(peer.pubkey).catch(() => notify('未能标记为已读'))
   }, [direct, peer])
@@ -146,13 +165,12 @@ function Chat({ direct, reload, initial }: Props & { initial?: PersonalState }) 
     return send(room, link, message)
   }
   const add = () => {
-    setInvite('')
-    show('新建聊天')
+    navigate({ invite: '', panel: '新建聊天' })
   }
   const share = () => show('我的邀请链接')
   const close = () => show(undefined)
   return (
-    <div className={selected ? 'app has-selection' : 'app'}>
+    <div data-muser="navigation" className={selected ? 'app has-selection' : 'app'}>
       <Sidebar
         direct={direct}
         snapshot={snapshot}

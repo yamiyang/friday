@@ -24,3 +24,4 @@ playwright-report/
 test-results/
 
 !vendor/friday-being-0.8.0-alpha.2.tgz
+!vendor/muser-2.0.0-dev.6.tgz

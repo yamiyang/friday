@@ -1,3 +1,4 @@
+import { scene } from './muser/scene'
 import { useEffect, useState } from 'react'
 import {
   Check,
@@ -39,79 +40,84 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
 }
 
 type Vote = (id: string, allow: boolean) => Promise<void>
-function ToolCard({ tool, active, vote }: { tool: Tool; active: boolean; vote: Vote }) {
-  const [choice, choose] = useState<boolean>()
-  const [failed, fail] = useState('')
-  const waiting = tool.status === 'approval' && active
-  const done = tool.status === 'done'
-  const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
-  const status = done
-    ? '已完成'
-    : !active
-      ? '已结束'
-      : !waiting
-        ? '执行中'
-        : choice === undefined
-          ? '需要授权'
-          : choice
-            ? '已允许'
-            : '已拒绝'
-  async function submit(allow: boolean) {
-    fail('')
-    choose(allow)
-    try {
-      await vote(tool.id, allow)
-    } catch (error) {
-      fail(errors.get(agentErrorCode(error)) ?? '授权失败，请重试')
-      choose(undefined)
+const ToolCard = scene<
+  { tool: Tool; active: boolean; vote: Vote },
+  { choice: boolean | undefined; failed: string }
+>(
+  () => ({ choice: undefined, failed: '' }),
+  ({ tool, active, vote }, { choice, failed }, patch) => {
+    const waiting = tool.status === 'approval' && active
+    const done = tool.status === 'done'
+    const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
+    const status = done
+      ? '已完成'
+      : !active
+        ? '已结束'
+        : !waiting
+          ? '执行中'
+          : choice === undefined
+            ? '需要授权'
+            : choice
+              ? '已允许'
+              : '已拒绝'
+    async function submit(allow: boolean) {
+      patch({ failed: '', choice: allow })
+      try {
+        await vote(tool.id, allow)
+      } catch (error) {
+        patch({
+          failed: errors.get(agentErrorCode(error)) ?? '授权失败，请重试',
+          choice: undefined,
+        })
+      }
     }
-  }
-  return (
-    <div className={'tool ' + (waiting ? 'ask' : '')}>
-      <details open={waiting || done}>
-        <summary>
-          {waiting ? <ShieldAlert /> : feeling ? <Sparkles /> : <Terminal />}
-          <strong>{feeling ? '内省' : tool.name}</strong>
-          <small>
-            {done && <Check />}
-            {status}
-          </small>
-          <ChevronRight className="caret" />
-        </summary>
-        <div className="tool-body">
-          {!feeling && (
-            <>
-              <span>调用参数</span>
-              <pre>{JSON.stringify(tool.args, null, 2)}</pre>
-            </>
-          )}
-          {done && (
-            <>
-              <div>
-                执行结果 <CopyButton value={tool.result!} />
-              </div>
-              <pre>{tool.result || '（无输出）'}</pre>
-            </>
-          )}
-        </div>
-      </details>
-      {waiting && choice === undefined && (
-        <div className="vote">
-          {tool.name === 'sandbox.exec' && (
-            <p className="host-warning">本机终端，命令可访问工作区之外的文件</p>
-          )}
-          {failed && <span role="alert">{failed}</span>}
-          <button className="btn small" onClick={() => submit(false)}>
-            拒绝
-          </button>
-          <button className="btn primary small" onClick={() => submit(true)}>
-            允许一次
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
+    return (
+      <div data-muser="tool" className={'tool ' + (waiting ? 'ask' : '')}>
+        <details open={waiting || done}>
+          <summary>
+            {waiting ? <ShieldAlert /> : feeling ? <Sparkles /> : <Terminal />}
+            <strong>{feeling ? '内省' : tool.name}</strong>
+            <small>
+              {done && <Check />}
+              {status}
+            </small>
+            <ChevronRight className="caret" />
+          </summary>
+          <div className="tool-body">
+            {!feeling && (
+              <>
+                <span>调用参数</span>
+                <pre>{JSON.stringify(tool.args, null, 2)}</pre>
+              </>
+            )}
+            {done && (
+              <>
+                <div>
+                  执行结果 <CopyButton value={tool.result!} />
+                </div>
+                <pre>{tool.result || '（无输出）'}</pre>
+              </>
+            )}
+          </div>
+        </details>
+        {waiting && choice === undefined && (
+          <div className="vote">
+            {tool.name === 'sandbox.exec' && (
+              <p className="host-warning">本机终端，命令可访问工作区之外的文件</p>
+            )}
+            {failed && <span role="alert">{failed}</span>}
+            <button className="btn small" onClick={() => submit(false)}>
+              拒绝
+            </button>
+            <button className="btn primary small" onClick={() => submit(true)}>
+              允许一次
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  },
+)
 
 const errors = new Map(
   Object.entries({

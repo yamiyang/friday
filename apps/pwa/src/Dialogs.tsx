@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link2, KeyRound, LockKeyhole } from 'lucide-react'
-import QRCode from 'qrcode'
+import { drawInvite } from './muser/invite'
 import { restoreIdentity, type Direct } from './direct'
 import { probe, type AgentConfig, type AgentInfo } from './agent'
 import { CopyButton } from './Thread'
@@ -109,12 +109,9 @@ export function Connect({
 }
 
 export function Invite({ link }: { link: string }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    void QRCode.toDataURL(link, { width: 380, margin: 2 }).then(setUrl, () => setUrl(''))
-  }, [link])
+  const url = useMemo(() => drawInvite(link), [link])
   return (
-    <section className="chat-form">
+    <section className="chat-form" data-muser="invite">
       <p>分享给想聊天的人。对方打开链接后，确认添加即可开始加密私聊。</p>
       {url && <img className="qr" alt="邀请二维码" src={url} />}
       <input

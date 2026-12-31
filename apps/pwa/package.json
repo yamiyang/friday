@@ -19,6 +19,7 @@
     "lucide": "^1.96.0",
     "lucide-react": "^0.577.0",
     "morphicons": "^2.0.2",
+    "muser": "file:../../vendor/muser-2.0.0-dev.6.tgz",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
