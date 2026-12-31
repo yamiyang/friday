@@ -118,6 +118,7 @@ test('a Being shows its state on its own and follows each turn live', async () =
     name: 'Friday',
     bio: '',
     mood: expect.any(String),
+    moodEmoji: '😊',
     energy: expect.any(Number),
     phase: '清醒',
   })
@@ -206,15 +207,16 @@ test('a newly paired browser ends the stream of the previous one', async () => {
 
 test('the supplied name badge stays steady through a turn and returns to the idle mood', () => {
   const badge = cards.find((card) => card.id === 'being.badge')!
-  const view = (status: string) =>
+  const view = (status: string, moodEmoji = '😌') =>
     renderCard(badge, {
-      public: { being: { mood: '平静' } },
+      public: { being: { moodEmoji } },
       session: { being: { status } },
     })
   for (const status of ['思考中', '使用工具', '等待授权', '回复中']) {
     expect(view(status)).toMatchObject({ children: [{ text: '执行中' }] })
   }
-  expect(view('')).toMatchObject({ children: [{ text: '平静' }] })
+  expect(view('')).toMatchObject({ children: [{ text: '😌' }] })
+  expect(view('', '')).toBeUndefined()
 })
 
 test('maps native events and states to short labels', () => {
@@ -242,9 +244,25 @@ test('maps native events and states to short labels', () => {
     name: 'A',
     bio: 'x'.repeat(120),
     mood: 'new',
+    moodEmoji: '',
     phase: 'new',
     energy: 0,
   })
+  const moods = {
+    excitement: '🤩',
+    calm: '😌',
+    satisfaction: '😊',
+    frustration: '😣',
+    relief: '😮‍💨',
+    disappointment: '😞',
+  }
+  for (const [emotion, emoji] of Object.entries(moods)) {
+    const state = {
+      ...insight,
+      state: { ...insight.state, emotion },
+    } as unknown as Parameters<typeof sessionState>[0]
+    expect(publicState({ name: 'A', persona: '' }, state).moodEmoji).toBe(emoji)
+  }
 })
 
 test('every supplied card is valid and shows a real Being without a gap', async () => {

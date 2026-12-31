@@ -8,7 +8,7 @@ export default {
     type: 'row',
     children: [
       { type: 'badge', text: '执行中', tone: 'info', when: 'session.being.status' },
-      { type: 'badge', text: '{{public.being.mood}}', when: '!session.being.status' },
+      { type: 'text', text: '{{public.being.moodEmoji}}', when: '!session.being.status' },
     ],
   },
 } satisfies Card

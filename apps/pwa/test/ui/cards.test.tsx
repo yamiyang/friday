@@ -5,7 +5,22 @@ import type { BoardPair } from '../../src/direct'
 import { cards as supplied } from '../../../../server/cards/catalog'
 import { idle, publicState, sessionState, type Insight } from '../../../../server/cards/being'
 import { Cards } from '../../src/cards/host/Cards'
-import { absent, click, close, count, fill, focus, gone, press, see, shown, wheel } from './canvas'
+import { templates } from '../../src/cards/templates'
+import {
+  absent,
+  all,
+  canvasOf,
+  click,
+  close,
+  count,
+  fill,
+  focus,
+  gone,
+  press,
+  see,
+  shown,
+  wheel,
+} from './canvas'
 import {
   app,
   deferred,
@@ -53,6 +68,22 @@ const badge = (text: string): Board['cards'][number] => ({
   slot: 'name.right',
   ui: { type: 'badge', text, tone: 'info' },
 })
+function pixels(el: Element) {
+  const canvas = canvasOf('stage')
+  const box = el.getBoundingClientRect()
+  const ratio = canvas.width / canvas.clientWidth
+  const x = Math.floor(box.left * ratio)
+  const y = Math.floor(box.top * ratio)
+  const width = Math.max(1, Math.ceil(box.width * ratio))
+  const height = Math.max(1, Math.ceil(box.height * ratio))
+  return canvas.getContext('2d')!.getImageData(x, y, width, height).data
+}
+function diff(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+  let changed = 0
+  for (let i = 0; i < a.length; i += 4)
+    if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) changed++
+  return changed
+}
 
 it('shows the cards of a contact beside the name and above the composer, and updates them', async () => {
   app(direct)
@@ -142,6 +173,43 @@ it('edits my public board from my profile, including hand-written cards and my o
     { data: { being: 'mine', song: '' }, cards: [badge('{{public.song}}')] },
     undefined,
   )
+})
+
+it('lets me set a public emoji status with the status card and shows it beside my name', async () => {
+  const shell = app(direct)
+  await click(/^我的资料与设置/)
+  await click('我的卡片')
+  await click('状态')
+  expect(await value('数据 JSON')).toEqual({ status: '' })
+  await fill('数据 JSON', '{"status":"🌱"}')
+  await see('🌱')
+  wheel(5000, 'layer')
+  await click('保存卡片')
+  await absent('dialog')
+  const [board, target] = direct.show.mock.calls.at(-1)!
+  expect(target).toBeUndefined()
+  expect(board).toEqual({
+    data: { status: '🌱' },
+    cards: [{ name: '状态', slot: 'name.right', ui: { type: 'text', text: '{{public.status}}' } }],
+  })
+  await gone('🌱')
+  const profile = all('button', /^我的资料与设置/)[0]!
+  const before = pixels(profile)
+  direct.start.mock.calls[0]![0]({ connected: false, peers: [], board })
+  await expect.poll(() => diff(before, pixels(profile))).toBeGreaterThan(10)
+  expect(shell.chat.value!.boardsOf(direct.identity.pubkey)?.public.data).toEqual({ status: '🌱' })
+})
+
+it('shows a contact public emoji status beside the name in the list and in the chat header', async () => {
+  app(direct)
+  publish(direct, [boards({})])
+  await shown('button', /^Alice，/)
+  const before = pixels(all('button', /^Alice，/)[0]!)
+  const status = { data: { status: '🌱' }, cards: [templates['状态']!('public')] }
+  publish(direct, [boards({ public: status })])
+  await expect.poll(() => diff(before, pixels(all('button', /^Alice，/)[0]!))).toBeGreaterThan(10)
+  await openRow('Alice')
+  await see('🌱')
 })
 
 const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
@@ -331,6 +399,21 @@ async function being() {
   return session
 }
 const last = () => JSON.parse(String(http.mock.calls.at(-1)![1]!.body))
+
+it('shows a Being mood as an emoji beside its name, replacing it with the execution badge during a turn', async () => {
+  const session = await being()
+  const quiet = update('default', session, native())
+  for (const item of quiet) stream.push(JSON.stringify(item) + '\n')
+  await see('😊')
+  const active = update('default', session, native())
+  ;(active[1]!.board.data as { being: { status: string } }).being.status = '思考中'
+  for (const item of active) stream.push(JSON.stringify(item) + '\n')
+  await see('执行中')
+  await gone('😊')
+  for (const item of update('default', session, native())) stream.push(JSON.stringify(item) + '\n')
+  await see('😊')
+  await gone('执行中')
+})
 
 it('draws the state, memories and dreams from the data and cards of the Being plugin', async () => {
   const session = await being()

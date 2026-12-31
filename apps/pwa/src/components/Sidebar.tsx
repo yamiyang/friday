@@ -76,6 +76,7 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
     const { direct } = chat
     const me = direct.identity.pubkey
     const connected = chat.snapshot.value.connected
+    const meName = direct.name || shortNpub(me)
     const status = connected ? '已连接' : '离线'
     const q = query.value.trim().toLowerCase()
     const list = rows(chat, new Date()).filter(
@@ -99,9 +100,17 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
           >
             <Row gap={8} padding={6} alignItems="center">
               <Avatar seed={me} size={28} />
-              <Line flex={1} weight={600}>
-                {direct.name || shortNpub(me)}
+              <Line
+                key="name"
+                weight={600}
+                width={lineWidth(meName, 14, 600)}
+                maxWidth={160}
+                flexShrink={1}
+              >
+                {meName}
               </Line>
+              <Cards key="cards" boards={chat.boardsOf(me)} slot="name.right" />
+              <View key="space" flex={1} />
               <View
                 width={8}
                 height={8}

@@ -219,7 +219,7 @@ export const Cards = mot<{ boards?: BoardPair; slot: 'name.right' | 'composer.to
       if (!views.length) return null
       if (slot === 'name.right')
         return (
-          <Row key={slot} height={18} maxWidth={180} gap={4} flexShrink={0}>
+          <Row key={slot} height={20} maxWidth={180} gap={4} alignItems="center" flexShrink={0}>
             {views.map(draw)}
           </Row>
         )

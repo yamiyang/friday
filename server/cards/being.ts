@@ -14,6 +14,15 @@ const feelings = {
   relief: '释然',
   disappointment: '失落',
 }
+const moods: Record<string, string> = {
+  excitement: '🤩',
+  calm: '😌',
+  satisfaction: '😊',
+  frustration: '😣',
+  relief: '😮‍💨',
+  disappointment: '😞',
+}
+const mood = (key: unknown) => moods[String(key)] ?? ''
 const phases = { awake: '清醒', sleeping: '睡眠中', dormant: '休眠' }
 const efforts = { low: '低', medium: '中', high: '高' }
 const strategies = { direct: '直接回答', verify: '核实证据', explore: '探索可能' }
@@ -40,6 +49,7 @@ export function publicState(identity: { name: string; persona: string }, insight
     bio: identity.persona.trim().slice(0, 120),
     ...(insight && {
       mood: label(feelings, insight.state.emotion),
+      moodEmoji: mood(insight.state.emotion),
       energy: share(1 - insight.state.fatigue),
       phase: label(phases, insight.life.phase),
     }),

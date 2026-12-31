@@ -66,6 +66,8 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const sessionOf = (id: string) => conversations.threads.value[id]?.session ?? latest(id)
   /** What the other side of a conversation shows to me. */
   function boardsOf(id: string): BoardPair | undefined {
+    if (id === direct.identity.pubkey)
+      return { public: snapshot.value.board ?? emptyBoard(), session: emptyBoard() }
     if (personal.value?.agents.some((a) => a.id === id)) {
       const session = sessionOf(id)
       return { public: beings.get(id), session: session ? beings.get(id, session) : emptyBoard() }
