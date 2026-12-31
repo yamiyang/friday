@@ -3,6 +3,7 @@ import { SqliteEventStore, startRelay, type RunningRelay } from '../apps/relay/s
 import {
   createIdentity,
   openMailbox,
+  sealMessage,
   type ChatMessage,
   type Identity,
 } from '../packages/core/src/index'
@@ -33,17 +34,17 @@ const text = (inbox: ChatMessage[]) => inbox.map((message) => message.text)
 
 it('delivers stored messages oldest first and then new ones', async () => {
   const [ann, bob] = [person(), person()]
-  const sender = open(ann)
-  for (const [text, at] of [
+  // Stored messages can arrive from the relay in any order; the mailbox sorts them by time.
+  for (const [content, createdAt] of [
     ['second', 20],
     ['first', 10],
   ] as const) {
-    vi.spyOn(Date, 'now').mockReturnValueOnce(at * 1000)
-    await sender.box.send(bob.pubkey, { text }).sent
+    const { wraps } = sealMessage(ann, [bob.pubkey], { text: content }, { createdAt })
+    await records.save(wraps[0]!.event)
   }
-  vi.restoreAllMocks()
   const { inbox } = open(bob)
   await vi.waitFor(() => expect(text(inbox)).toEqual(['first', 'second']), { timeout: 15000 })
+  const sender = open(ann)
   const { id, sent } = sender.box.send(bob.pubkey, { text: 'third' }, { replyTo: inbox[0]!.id })
   await sent
   await vi.waitFor(() => expect(inbox).toHaveLength(3), { timeout: 15000 })
@@ -51,6 +52,25 @@ it('delivers stored messages oldest first and then new ones', async () => {
   // No copy goes to the sender, and nobody else can open the envelope.
   expect(sender.inbox).toEqual([])
   expect(await records.query([{ '#p': [ann.pubkey] }], 10)).toEqual([])
+})
+
+it('keeps messages sent within one second in send order', async () => {
+  const [ann, bob] = [person(), person()]
+  const at = Math.floor(Date.now() / 1000)
+  vi.spyOn(Date, 'now').mockReturnValue(at * 1000)
+  try {
+    const a = open(ann)
+    const b = open(bob)
+    for (const content of ['one', 'two']) await a.box.send(bob.pubkey, { text: content }).sent
+    await vi.waitFor(() => expect(text(b.inbox)).toEqual(['one', 'two']), { timeout: 15000 })
+    expect(b.inbox[0]!.createdAt).toBe(at)
+    expect(b.inbox[1]!.createdAt).toBe(at + 1)
+    await b.box.send(ann.pubkey, { text: 'three' }).sent
+    await vi.waitFor(() => expect(text(a.inbox)).toEqual(['three']), { timeout: 15000 })
+    expect(a.inbox[0]!.createdAt).toBe(at + 2)
+  } finally {
+    vi.restoreAllMocks()
+  }
 })
 
 it('ignores messages from before it existed and envelopes it cannot open', async () => {

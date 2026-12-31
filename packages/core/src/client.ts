@@ -87,6 +87,7 @@ export class FridayClient extends Emitter<ClientEvents> {
   #outboxTimer?: ReturnType<typeof setInterval>
   readonly #now: () => number
   readonly #controlSeen = new Set<string>()
+  readonly #messageTimes = new Map<string, number>()
   readonly #syncTimeout: number
   #subscription: { close(): void } | undefined
   #lastSeen = 0
@@ -316,6 +317,18 @@ export class FridayClient extends Emitter<ClientEvents> {
     return (await Promise.all(sealed.wraps.map(w => this.pool.publish(w.event)))).flat()
   }
 
+  /** Later messages get later seconds, so a burst within one second keeps its send order. */
+  async #messageTime(conversation: string): Promise<number> {
+    const [last] = await this.store.listMessages(conversation, { limit: 1 })
+    const at = Math.max(
+      this.#now(),
+      (last?.createdAt ?? 0) + 1,
+      (this.#messageTimes.get(conversation) ?? 0) + 1,
+    )
+    this.#messageTimes.set(conversation, at)
+    return at
+  }
+
   /** Resolves with relay publication results. onQueued signals durable local acceptance, not delivery. */
   async send(target: string, content: MessageContent | string, opts: { replyTo?: string; onQueued?: () => void; onOutboxQueued?: () => void } = {}): Promise<SendResult> {
     await this.#loadGroups()
@@ -324,14 +337,14 @@ export class FridayClient extends Emitter<ClientEvents> {
     if (group) {
       const name = (await this.store.getMeta(PROFILE_NAME_KEY)) ?? ''
       const sealed = sealGroupMessage(this.identity, group.key.pubkey, name, body, {
-        createdAt: this.#now(),
+        createdAt: await this.#messageTime(group.key.pubkey),
         replyTo: opts.replyTo,
       })
       return this.#deliver(sealed, opts.onQueued, opts.onOutboxQueued)
     }
     const conversation = await this.resolveConversation(target)
     const { message, wraps } = sealMessage(this.identity, conversation.participants, body, {
-      createdAt: this.#now(),
+      createdAt: await this.#messageTime(conversation.id),
       replyTo: opts.replyTo,
     })
     return this.#deliver({ message, wraps }, opts.onQueued, opts.onOutboxQueued)

@@ -1,6 +1,7 @@
 import { KIND_GIFT_WRAP, type MessageContent } from '@friday/schema'
 import { finalizeEvent, type NostrEvent } from 'nostr-tools/pure'
 import { WRAP_JITTER_SECONDS } from './client'
+import { conversationId } from './conversation'
 import type { Identity } from './identity'
 import { type ChatMessage, compareMessages } from './message'
 import { RelayPool } from './pool'
@@ -46,6 +47,10 @@ export function openMailbox(options: MailboxOptions): Mailbox {
   })
   // A relay returns stored messages newest first, so put them in order before delivery.
   let stored: ChatMessage[] | undefined = []
+  // Later messages get later seconds, so a burst within one second keeps its send order.
+  const times = new Map<string, number>()
+  const note = (message: ChatMessage) =>
+    times.set(message.conversationId, Math.max(times.get(message.conversationId) ?? 0, message.createdAt))
   const filter = {
     kinds: [KIND_GIFT_WRAP],
     '#p': [identity.pubkey],
@@ -55,6 +60,7 @@ export function openMailbox(options: MailboxOptions): Mailbox {
     onEvent(event) {
       const message = openWrap(identity, event)
       if (!message || message.createdAt < since) return
+      note(message)
       if (stored) stored.push(message)
       else receive(message)
     },
@@ -75,7 +81,9 @@ export function openMailbox(options: MailboxOptions): Mailbox {
   }
   return {
     send(to, content, { replyTo, signal } = {}) {
-      const createdAt = Math.floor(Date.now() / 1000)
+      const conversation = conversationId([identity.pubkey, to])
+      const createdAt = Math.max(Math.floor(Date.now() / 1000), (times.get(conversation) ?? 0) + 1)
+      times.set(conversation, createdAt)
       const { message, wraps } = sealMessage(identity, [to], content, { createdAt, replyTo })
       const stop = AbortSignal.any([closing.signal, ...(signal ? [signal] : [])])
       return { id: message.id, sent: deliver(wraps[0]!.event, stop) }

@@ -222,6 +222,33 @@ describe('FridayClient', () => {
     bob.stop()
   })
 
+  it('keeps messages sent within one second in conversation order', async () => {
+    const relay = new MiniRelay()
+    const now = () => 3_000_000
+    const alice = makeClient(relay, { now })
+    const bob = makeClient(relay, { now })
+    await alice.start()
+    await bob.start()
+    await alice.send(bob.identity.npub, 'one')
+    await alice.send(bob.identity.npub, 'two')
+    await vi.waitFor(async () =>
+      expect((await bob.readMessages(alice.identity.npub)).map((m) => m.text)).toEqual(['one', 'two']),
+    )
+    await bob.send(alice.identity.npub, 'three')
+    await vi.waitFor(async () =>
+      expect((await alice.readMessages(bob.identity.npub)).map((m) => m.text)).toEqual([
+        'one',
+        'two',
+        'three',
+      ]),
+    )
+    expect((await alice.readMessages(bob.identity.npub)).map((m) => m.createdAt)).toEqual([
+      3_000_000, 3_000_001, 3_000_002,
+    ])
+    alice.stop()
+    bob.stop()
+  })
+
   it('works with default clock, timeout and socket options', async () => {
     const client = new FridayClient({ identity: createIdentity().identity, store: new MemoryChatStore(), relays: [] })
     await client.start()

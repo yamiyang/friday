@@ -336,7 +336,16 @@ test('malformed, expired and oversized frames are dropped', async () => {
   // An envelope from an hour ago would start work that nobody waits for any more.
   const early = Date.now() - 3600000
   vi.spyOn(Date, 'now').mockReturnValueOnce(early)
-  await frame({ ...valid, call: 'old', data: btoa('old') })
+  const past = openMailbox({
+    identity: bot.identity,
+    relay: relay.url,
+    since: 0,
+    receive: vi.fn(),
+  })
+  open.push(past.close)
+  await past
+    .send(river.identity.pubkey, { text: '', parts: [{ type: 'x-a2a-request', data: { ...valid, call: 'old', data: btoa('old') } }] })
+    .sent
   vi.restoreAllMocks()
   await frame({ ...valid, call: 'new', data: btoa('new') })
   await soon(() => expect(river.receive).toHaveBeenCalledTimes(2))
