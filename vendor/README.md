@@ -6,7 +6,7 @@ The personal build imports `friday-being/client` from the same distribution as t
 
 | Archive | SHA-256 |
 | --- | --- |
-| `friday-being-0.8.0-alpha.10.tgz` | `f86fd5b2f857af3086e9fa994cb882ed62bc7c0dea08efef2bee01b017519696` |
+| `friday-being-0.8.0-alpha.11.tgz` | `dcd4400babd21157692a4c457cdc4607f4036af3d95a4de20e1cea40ab7be1f3` |
 
 Build the distribution with `pnpm pack:cli` in Friday Being. Update the archive, package reference, ignore exception, lockfile and digest together. Run Chat's type checks, coverage and both browser suites. With the same CLI on PATH, `CHECK_BEING_CLI=1 pnpm smoke:personal` compares complete provider requests in a temporary home against a local model double.
 

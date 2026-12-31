@@ -137,7 +137,7 @@ const errors = new Map(
   }),
 )
 
-const Waiting = mot<{ compacting: boolean; stop?: () => void }>(({ signal, onMount }) => {
+const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
   const seconds = signal(0)
   onMount(() => {
     const start = Date.now()
@@ -146,7 +146,7 @@ const Waiting = mot<{ compacting: boolean; stop?: () => void }>(({ signal, onMou
     }, 1000)
     return () => clearInterval(timer)
   })
-  return ({ compacting, stop }) => {
+  return ({ stop }) => {
     const slow = seconds.value >= 10
     return (
       <Column gap={6}>
@@ -159,7 +159,7 @@ const Waiting = mot<{ compacting: boolean; stop?: () => void }>(({ signal, onMou
             flexShrink={0}
           />
           <Txt muted fontSize={13}>
-            {compacting ? '对话较长，正在压缩较早的内容…' : '等待模型响应…'}
+            等待模型响应…
           </Txt>
         </Row>
         {slow && (
@@ -248,9 +248,7 @@ export function AgentTurn({
           )
         return <Markdown key={'part:' + i} text={p.text} onOptionsReply={turn.usage && reply} />
       })}
-      {turn.thinking && (
-        <Waiting key="waiting" compacting={turn.thinking === 'compacting'} stop={stop} />
-      )}
+      {turn.thinking && <Waiting key="waiting" stop={stop} />}
       {turn.usage && (
         <Txt key="usage" muted fontSize={11}>
           {turn.usage.steps} 步 · {turn.usage.used} tokens

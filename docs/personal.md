@@ -69,7 +69,7 @@ Try asking River to remember a travel preference. Look for `memory.remember` and
 
 ## Long conversations
 
-Being saves each conversation, so you can continue it after a restart or a model change. When the context fills, Being condenses older content in levels and carries on with the task. Chat shows 正在压缩较早的内容 while this happens. The full transcript stays in Chat, and the model can read any original message back.
+Being saves each conversation, so you can continue it after a restart or a model change. When the context fills, Being condenses older content in levels and carries on with the task. The agent says so in the reply while it works. The full transcript stays in Chat, and the model can read any original message back.
 
 The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Chat reports 上下文已满. Shorten the message or start a new conversation.
 

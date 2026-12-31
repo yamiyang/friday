@@ -14,7 +14,7 @@ export type Turn = {
   createdAt: number
   message: string
   parts: Part[]
-  thinking: boolean | 'compacting'
+  thinking: boolean
   error?: string
   usage?: { used: number; steps: number }
 }
@@ -29,8 +29,6 @@ export function progress(turn: Turn, event: AgentEvent): Turn {
   switch (event.type) {
     case 'thinking':
       return { ...next, thinking: true }
-    case 'compacting':
-      return { ...next, thinking: 'compacting' }
     case 'done':
       return { ...next, usage: { used: event.used, steps: event.steps } }
     case 'error':
@@ -42,7 +40,7 @@ export function progress(turn: Turn, event: AgentEvent): Turn {
         last?.type === event.type
           ? [...turn.parts.slice(0, -1), { ...last, text: last.text + event.text }]
           : [...turn.parts, event]
-      return { ...next, parts, thinking: !event.text.trim() && turn.thinking }
+      return { ...next, parts, thinking: turn.thinking && !event.text.trim() }
     }
     default: {
       const parts = [...turn.parts]

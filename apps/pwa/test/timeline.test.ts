@@ -49,11 +49,3 @@ it('keeps the waiting indicator until actual content arrives and preserves leadi
   expect(turn.thinking).toBe(false)
   expect(turn.parts).toEqual([{ type: 'text', text: ' hello ' }])
 })
-
-it('shows compaction until the model starts, answers or fails', () => {
-  const turn = progress(beginTurn('hello'), { type: 'compacting' })
-  expect(turn).toMatchObject({ thinking: 'compacting', parts: [] })
-  expect(progress(turn, { type: 'thinking' }).thinking).toBe(true)
-  expect(progress(turn, { type: 'text', text: 'hello' }).thinking).toBe(false)
-  expect(progress(turn, { type: 'error', code: 'CONTEXT_LIMIT' }).thinking).toBe(false)
-})

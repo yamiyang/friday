@@ -746,7 +746,7 @@ test('deleting a conversation erases the native record even when no connection i
   }
   expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
 })
-test('a full context is condensed in the same turn and reported to the browser', async () => {
+test('a full context is condensed in the same turn and the agent says so in its reply', async () => {
   const f = await fixture(undefined, 64, undefined, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
   await f.save()
   const notes: string[] = []
@@ -760,13 +760,17 @@ test('a full context is condensed in the same turn and reported to the browser',
   for (const text of ['first topic', 'second', 'third', 'fourth', 'fifth'])
     streams.push(await (await f.run('default', text)).text())
   for (const stream of streams) expect(stream).toContain('"type":"done"')
-  expect(streams.join('')).toContain('{"type":"compacting"}')
+  const notice = 'This conversation is long. Condensing older content…'
+  expect(streams.join('')).toContain(JSON.stringify({ type: 'text', text: notice }))
   expect(notes[0]).toContain('first topic')
   expect(streams.join('')).not.toContain('Handover note')
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Handover note')
   const saved = await (await f.post(historyPath, read)).json()
   expect(saved.turns).toHaveLength(5)
-  expect(JSON.stringify(saved)).not.toMatch(/Handover note|compacting/)
+  expect(JSON.stringify(saved)).toContain(JSON.stringify(notice + '\n\n' + 'x'.repeat(2500)))
+  expect(JSON.stringify(saved)).not.toContain('Handover note')
+  // The notice is for the reader. It never becomes model context.
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain(notice)
 })
 test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
   const f = await fixture()

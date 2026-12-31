@@ -113,14 +113,6 @@ it('offers to stop after ten seconds without a reply', async () => {
   await expect.poll(() => vi.getTimerCount()).toBe(0)
 })
 
-it('says that older content is being condensed, then returns to waiting for the model', async () => {
-  const { update } = view({ thinking: 'compacting' })
-  await see('对话较长，正在压缩较早的内容…')
-  update({ thinking: true })
-  await see('等待模型响应…')
-  await gone('对话较长，正在压缩较早的内容…')
-})
-
 it('only reports the wait when the turn cannot be stopped', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
   view({ thinking: true })

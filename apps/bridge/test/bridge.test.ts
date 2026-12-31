@@ -31,7 +31,6 @@ test('only relays the original user message and runtime events, with an inert re
     expect(user).toBe('hello ' + token)
     expect(signal.aborted).toBe(false)
     emit({ type: 'thinking' })
-    emit({ type: 'compacting' })
     emit({ type: 'reasoning', text: 'private' })
     emit(tool)
     emit({ type: 'result', id: tool.id, name: tool.name, result: apiKey })
@@ -41,7 +40,6 @@ test('only relays the original user message and runtime events, with an inert re
   })
   await f.run()
   expect(f.lines()).toContainEqual(tool)
-  expect(f.lines()).toContainEqual({ type: 'compacting' })
   expect(f.lines().at(-1)).toEqual(done)
   expect(f.begin).toHaveBeenCalledWith(session, 'hello [redacted]')
   expect(f.event.mock.calls.map(([e]) => e)).toEqual([
@@ -137,21 +135,6 @@ test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'TIMEOUT', 'DISCONNECTED'])(
     expect(f.bridge.busySession(session)).toBe(false)
   },
 )
-test('repeated compaction notices keep a quiet connection open', async () => {
-  const f = fixture(
-    async (_, __, emit) => {
-      for (let i = 0; i < 6; i++) {
-        emit({ type: 'compacting' })
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      }
-      return result
-    },
-    { idleMs: 60, turnMs: 2000 },
-  )
-  await f.run()
-  expect(f.lines().at(-1)).toEqual(done)
-  expect(f.event).not.toHaveBeenCalled()
-})
 test('a review may wait past model idle while the overall deadline stays active', async () => {
   const f = fixture(
     async (_, __, emit, signal) => {
