@@ -1,5 +1,6 @@
 import { Column, mot, Row, View } from 'motmot'
 import { BeingPanel } from './components/BeingPanel'
+import { CardEditor } from './components/CardEditor'
 import { ChatView } from './components/ChatView'
 import { Dialog } from './components/Dialog'
 import { HistoryDialog } from './components/HistoryDialog'
@@ -85,7 +86,13 @@ const Toast = mot<Props>(() => ({ chat }) => {
   if (!chat.toast.value) return null
   return (
     <Row position="absolute" left={0} right={0} bottom={110} justifyContent="center">
-      <View backgroundColor={c.primary} borderRadius={9} padding={10} paddingLeft={16} paddingRight={16}>
+      <View
+        backgroundColor={c.primary}
+        borderRadius={9}
+        padding={10}
+        paddingLeft={16}
+        paddingRight={16}
+      >
         <Txt fontSize={13} color={c.onPrimary}>
           {chat.toast.value}
         </Txt>
@@ -120,7 +127,12 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
               新建 Being
             </Button>
           )}
-          <Add key={chat.invite.value} direct={chat.direct} invite={chat.invite.value} open={chat.open} />
+          <Add
+            key={chat.invite.value}
+            direct={chat.direct}
+            invite={chat.invite.value}
+            open={chat.open}
+          />
           <Button onClick={share}>我的邀请链接</Button>
         </Column>
       )
@@ -130,6 +142,7 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
       return (
         <Column gap={12}>
           <Button onClick={share}>我的邀请链接</Button>
+          <Button onClick={chat.myCards}>我的卡片</Button>
           {personal && <Button onClick={() => chat.preferences('agents')}>Being 管理</Button>}
           <Profile direct={chat.direct} close={close} reload={chat.reload} />
         </Column>
@@ -144,6 +157,8 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
           <CopyButton value={chat.selected.value!} label="复制公钥" />
         </Column>
       )
+    case '卡片':
+      return <CardEditor chat={chat} />
     case 'Being 设置': {
       const { initial, agentId } = chat.tab.value
       return (

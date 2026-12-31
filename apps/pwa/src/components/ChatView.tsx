@@ -1,5 +1,5 @@
 import { Column, Input, mot, Row, View } from 'motmot'
-import { Activity, ArrowLeft, History, Settings, SquarePen } from 'lucide'
+import { Activity, ArrowLeft, History, LayoutTemplate, Settings, SquarePen } from 'lucide'
 import type { DirectState } from '../direct'
 import { dayLabel, shortNpub } from '../lib/format'
 import type { LocalDraft } from '../lib/drafts'
@@ -8,10 +8,11 @@ import { agentSeed } from '../personal'
 import { narrow, palette, themeOf } from '../theme'
 import { AgentPart } from '../Thread'
 import type { Part, Turn } from '../timeline'
+import { Cards } from './Cards'
 import { Composer } from './Composer'
 import { MessageItem } from './MessageItem'
 import { MessageList, type Item } from './MessageList'
-import { Alert, Avatar, Button, IconButton, Line, Rule, Txt } from './ui'
+import { Alert, Avatar, Button, IconButton, Line, lineWidth, Rule, Txt } from './ui'
 
 export const PAGE_SIZE = 50
 
@@ -109,6 +110,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     const agent = chat.agents().find((a) => a.id === id)
     const title = (peer ?? agent)!.name
     const link = chat.link()
+    const boards = chat.boardsOf(id)
     const thread = conversations.threads.value[id]
     const turns = peer ? [] : (thread?.turns ?? [])
     const history = profile && conversations.historyFor(id, chat.latest(id))
@@ -342,9 +344,18 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
           )}
           <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} />
           <Column key="title" flex={1}>
-            <Line size={16} weight={600} role="heading">
-              {title}
-            </Line>
+            <Row gap={8} alignItems="center">
+              <Line
+                key="name"
+                size={16}
+                weight={600}
+                role="heading"
+                width={lineWidth(title, 16, 600)}
+              >
+                {title}
+              </Line>
+              <Cards key="cards" boards={boards} slot="name.right" />
+            </Row>
             <Line size={12} color={stop ? c.ok : c.muted}>
               {peer
                 ? `ID: ${shortNpub(id)} · 端到端加密`
@@ -381,6 +392,9 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
                 onClick={() => conversations.reset(id)}
               />
             )}
+            {(profile || peer?.boards) && (
+              <IconButton key="cards" icon={LayoutTemplate} label="卡片" onClick={chat.editCards} />
+            )}
             <IconButton
               key="settings"
               icon={Settings}
@@ -392,6 +406,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
         <Rule />
         {peer?.request && <Request add={(name) => void accept(name)} />}
         <MessageList key={'messages:' + (history?.session ?? '')} list={list} items={items} />
+        {!restoring && <Cards key="cards" boards={boards} slot="composer.top" />}
         {!restoring && !peer?.request && (
           <Composer
             key={draft.key}

@@ -3,6 +3,8 @@ export const KIND_SEAL = 13
 export const KIND_CHAT = 14
 export const KIND_GIFT_WRAP = 1059
 export const KIND_CLIENT_AUTH = 22242
+/** Replaceable application data. A relay keeps only the newest event of each author and `d` tag. */
+export const KIND_APP_DATA = 30078
 
 /** Tag name carrying Friday structured parts on a NIP-17 chat rumor. */
 export const FRIDAY_TAG = 'friday'
