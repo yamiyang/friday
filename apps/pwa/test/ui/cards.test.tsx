@@ -2,10 +2,18 @@ import type { Board } from '@friday/schema'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { BoardPair } from '../../src/direct'
+import {
+  cards as supplied,
+  idle,
+  publicState,
+  sessionState,
+  type Insight,
+} from '../../../../server/being-board'
 import { Cards } from '../../src/components/Cards'
 import { absent, click, close, count, fill, focus, gone, press, see, shown, wheel } from './canvas'
 import {
   app,
+  deferred,
   fakeDirect,
   leave,
   leavePersonalMode,
@@ -166,9 +174,9 @@ it('follows a Being live, hides a status it can no longer trust and edits its se
   await openRow('Friday')
   await see('思考中')
   await click('卡片')
-  await see(/being 下的状态、心情和简介会自动更新/)
+  await see(/在所有会话里展示的内容。being 下的内容由它的插件自动更新/)
   await click('仅此会话')
-  await see(/being 下的思考状态会自动更新/)
+  await see(/只在当前会话里展示的内容。being 下的内容由它的插件自动更新/)
   expect(await value('数据 JSON')).toEqual({})
   await click('状态')
   expect(await value('数据 JSON')).toEqual({ status: '' })
@@ -245,4 +253,200 @@ it('draws every kind of view', async () => {
   await gone('40%')
   close()
   await press('{Escape}')
+})
+
+const weights = { direct: 0, verify: 0, explore: 0 }
+const mind = {
+  pleasure: 62,
+  affect: { valence: 0.24, arousal: 0.35, control: 0.55, relief: 0.1, disappointment: 0 },
+  reasoningEffort: 'medium',
+  emotion: 'satisfaction',
+  lastTurn: 'delivered',
+  reliability: 0.94,
+  valence: 0.24,
+  mood: -0.1,
+  fatigue: 0.32,
+  pressure: 0,
+  // A real Being reports traces like this one, far narrower than a pixel on its track.
+  drives: { curiosity: 0.2, achievement: 0, conservation: 0.0000073, affiliation: 0.5 },
+  signals: {
+    reward: 0.18,
+    adaptation: 0.03,
+    progress: 1,
+    information: 0,
+    social: 0,
+    cost: 124,
+    surprise: 0.04,
+  },
+  preferences: weights,
+  tendencies: weights,
+  strategy: 'direct',
+  alternatives: [
+    { strategy: 'direct', score: 0.21 },
+    { strategy: 'verify', score: 0.04 },
+  ],
+}
+const insight = {
+  at: 1700000000000,
+  state: mind,
+  recent: [{ finished: 1700000000000, strategy: 'verify', outcome: 'delivered' }],
+  life: { phase: 'awake', sleepHour: 3, timeZone: 'UTC', contacts: 1, rests: 1 },
+  balance: { interactive: 600, maintenance: 0, pending: null },
+  critic: { dailyTokens: 800, remaining: 750 },
+  learned: [{ id: '1', label: '爱好', text: '夜跑', status: 'claim' }],
+  dreams: [
+    { id: 1, at: 1700000000000, kind: 'sleep' },
+    { id: 2, at: 1700010000000, kind: 'dream' },
+  ],
+  links: [{ a: '爱好', b: '运动' }],
+}
+
+const native = (changes: object = {}) => ({ ...insight, ...changes }) as unknown as Insight
+const update = (agent: string, session: string, seen?: Insight, cards = supplied) => [
+  {
+    agent,
+    supplied,
+    board: { data: { being: publicState({ name: 'Friday', persona: '' }, seen) }, cards },
+  },
+  {
+    agent,
+    session,
+    board: { data: { being: { ...idle, ...(seen && sessionState(seen)) } }, cards: [] },
+  },
+]
+async function being() {
+  const session = crypto.randomUUID()
+  personalMode()
+  const history = { default: { session, preview: 'q', updatedAt: 1 } }
+  http.mockResolvedValueOnce(Response.json({ ...state, history }))
+  app(direct)
+  await vi.waitFor(() => expect(stream.opened).toHaveBeenCalledOnce())
+  http.mockResolvedValueOnce(Response.json({ turns: [] }))
+  await openRow('Friday')
+  await absent('button', '主页')
+  for (const item of update('default', session)) stream.push(JSON.stringify(item) + '\n')
+  await shown('button', '主页')
+  return session
+}
+const last = () => JSON.parse(String(http.mock.calls.at(-1)![1]!.body))
+
+it('draws the state, memories and dreams from the data and cards of the Being plugin', async () => {
+  const session = await being()
+  http.mockResolvedValueOnce(Response.json({ boards: update('default', session, native()) }))
+  await click('主页')
+  for (const text of [
+    '满足',
+    '唤醒度',
+    '掌控感',
+    '55%',
+    '目标推理强度 · 中',
+    '做梦需求 32%',
+    '好奇',
+  ])
+    await see(text)
+  await shown('img', '愉悦度 62')
+  await shown('img', /已回复 核实证据$/)
+  expect(last()).toEqual({ agent: 'default', session })
+  await click('展开奖惩信号与策略评分')
+  wheel(20_000, 'layer')
+  await see('124')
+  await see('0.21')
+  await see('Critic 今日剩余 750 / 800 Token')
+  await click('记忆')
+  await see('长期记忆 · 1')
+  await see('夜跑')
+  await click('梦境')
+  await see(/· 后台做梦$/)
+  await see(/· 休息$/)
+  await see('爱好 ↔ 运动')
+  await see('预计休息时间 3:00 · UTC')
+  // A change from the host appears while the page is open.
+  const quiet = native({ dreams: [], links: [], learned: [], recent: [] })
+  for (const item of update('default', session, quiet)) stream.push(JSON.stringify(item) + '\n')
+  await see('暂无睡眠或做梦记录')
+  await click('记忆')
+  await see('暂无可见记忆')
+})
+
+it('retries a failed read and ignores one that ends after closing', async () => {
+  const session = await being()
+  http.mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  await click('主页')
+  await see('读取失败，请重试。')
+  await see('暂无内容')
+  const busy = native({ balance: { ...insight.balance, pending: 'busy' } })
+  http.mockResolvedValueOnce(Response.json({ boards: update('default', session, busy) }))
+  await click('重试')
+  await see('有一轮对话正在执行或等待结算。')
+  for (const settle of ['resolve', 'reject'] as const) {
+    const late = deferred<Response>()
+    http.mockReturnValueOnce(late.promise)
+    await click('刷新主页')
+    await expect.element(await shown('button', '刷新主页')).toBeDisabled()
+    await click('关闭')
+    if (settle === 'resolve') late.resolve(Response.json({ boards: [] }))
+    else late.reject(new Error())
+    await late.promise.catch(() => {})
+    await absent('dialog')
+    http.mockResolvedValueOnce(Response.json({ boards: [] }))
+    await click('主页')
+  }
+  // Removing the last card for this place while it is open leaves an empty page.
+  const [first] = update('default', session, undefined, [])
+  stream.push(JSON.stringify(first) + '\n')
+  await see('暂无内容')
+  await absent('button', '记忆')
+})
+
+it('lets the owner remove a supplied card and bring it back', async () => {
+  await being()
+  await click('卡片')
+  await see('记忆 · 主页')
+  await absent('button', '梦境')
+  await click('移除卡片 梦境')
+  await gone('梦境 · 主页')
+  await see('恢复自带卡片')
+  await click('梦境')
+  await see('梦境 · 主页')
+  await gone('恢复自带卡片')
+  await click('移除卡片 梦境')
+  http.mockResolvedValueOnce(Response.json({ ok: true }))
+  wheel(20_000, 'layer')
+  await click('保存卡片')
+  await absent('dialog')
+  expect(last().board.cards.map((card: { id: string }) => card.id)).toEqual(
+    supplied.map(({ id }) => id).filter((id) => id !== 'being.dreams'),
+  )
+})
+
+it('shows the page a contact designs, without anything about Beings', async () => {
+  app(direct)
+  const page: Board = {
+    data: { bio: '喜欢爬山', done: 3 },
+    cards: [
+      { slot: 'panel', ui: { type: 'text', text: '{{public.bio}}' } },
+      {
+        slot: 'panel',
+        ui: {
+          type: 'grid',
+          columns: 3,
+          children: [
+            { type: 'metric', label: '完成', text: '{{public.done}}' },
+            { type: 'mark', label: 'dot' },
+          ],
+        },
+      },
+    ],
+  }
+  publish(direct, [boards({ public: page })])
+  await openRow('Alice')
+  await click('主页')
+  await see('喜欢爬山')
+  await see('完成')
+  await shown('img', 'dot')
+  await absent('button', '刷新主页')
+  expect(http).not.toHaveBeenCalled()
+  await click('关闭')
+  publish(direct, [boards({})])
+  await absent('button', '主页')
 })

@@ -1,16 +1,26 @@
-import { fillData, MAX_CARDS, parseBoard, SLOTS, type Board, type Card } from '@friday/schema'
+import {
+  fillData,
+  MAX_BOARD_LENGTH,
+  MAX_CARDS,
+  MAX_LOCAL_BOARD_LENGTH,
+  parseBoard,
+  SLOTS,
+  type Board,
+  type Card,
+} from '@friday/schema'
 import { Trash2 } from 'lucide'
 import { Column, mot, Row, Textarea } from 'motmot'
 import { templates, type Scope } from '../lib/card-templates'
 import type { Chat } from '../model'
 import { themeOf } from '../theme'
-import { Cards } from './Cards'
+import { Cards, Page, pagesOf } from './Cards'
 import { Alert, Button, Disclosure, IconButton, TabBar, Txt } from './ui'
 
 const json = (value: unknown) => JSON.stringify(value, null, 2)
 const places: Record<Card['slot'], string> = {
   'name.right': '名字右侧',
   'composer.top': '输入框上方',
+  panel: '主页',
 }
 
 /** Edits the boards behind the open conversation: my own, or those of a local Being. */
@@ -58,7 +68,10 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
 
     function read(): Board | undefined {
       try {
-        return parseBoard({ data: JSON.parse(dataText), cards: JSON.parse(cardsText) })
+        return parseBoard(
+          { data: JSON.parse(dataText), cards: JSON.parse(cardsText) },
+          target.being ? MAX_LOCAL_BOARD_LENGTH : MAX_BOARD_LENGTH,
+        )
       } catch {
         return undefined
       }
@@ -74,8 +87,8 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
       if (target.being) delete filled.being
       return { ...next, data: filled }
     }
-    function add(name: string) {
-      write(complete({ ...board!, cards: [...board!.cards, templates[name]!(scope)] }))
+    function add(card: Card) {
+      write(complete({ ...board!, cards: [...board!.cards, card] }))
       notice.value = '已补好空白数据，填上内容就会显示。'
     }
     async function save() {
@@ -97,6 +110,10 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
         busy.value = false
       }
     }
+    const removed =
+      board && scope === 'public'
+        ? target.supplied.filter(({ id }) => !board.cards.some((card) => card.id === id))
+        : []
     const preview = board && {
       public: target.public,
       session: target.session ?? { data: {}, cards: [] },
@@ -107,8 +124,8 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
         <Txt muted fontSize={12}>
           {target.being
             ? scope === 'public'
-              ? '这个 Being 在所有会话里展示的内容。being 下的状态、心情和简介会自动更新。'
-              : '这个 Being 只在当前会话里展示的内容。being 下的思考状态会自动更新。'
+              ? '这个 Being 在所有会话里展示的内容。being 下的内容由它的插件自动更新。'
+              : '这个 Being 只在当前会话里展示的内容。being 下的内容由它的插件自动更新。'
             : scope === 'public'
               ? '所有人都能看到，消息中继也能读取。请勿填写敏感信息。'
               : '只有当前会话的对方能看到，内容端到端加密。'}
@@ -121,13 +138,25 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
                 key={name}
                 small
                 disabled={!board || board.cards.length >= MAX_CARDS}
-                onClick={() => add(name)}
+                onClick={() => add(templates[name]!(scope))}
               >
                 {name}
               </Button>
             ))}
           </Row>
         </Column>
+        {removed.length > 0 && (
+          <Column key="removed" gap={6}>
+            <Txt fontSize={13}>恢复自带卡片</Txt>
+            <Row gap={6}>
+              {removed.map((card) => (
+                <Button key={card.id} small onClick={() => add(card)}>
+                  {card.name!}
+                </Button>
+              ))}
+            </Row>
+          </Column>
+        )}
         {board?.cards.map((card, i) => (
           <Row key={'card:' + i} gap={8} alignItems="center">
             <Txt flex={1} fontSize={13}>
@@ -176,6 +205,11 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
             <Txt fontSize={13}>预览</Txt>
             <Cards boards={preview} slot="name.right" />
             <Cards boards={preview} slot="composer.top" />
+            {pagesOf(preview).map((name) => (
+              <Disclosure key={name} title={'主页 · ' + name}>
+                <Page boards={preview} name={name} />
+              </Disclosure>
+            ))}
           </Column>
         )}
         {notice.value && (

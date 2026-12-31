@@ -448,7 +448,7 @@ export function TabBar<T extends string>({
   onChange,
   disabled,
 }: {
-  options: readonly { value: T; label: string; icon?: IconNode }[]
+  options: readonly { value: T; label: string }[]
   value: T
   onChange: (value: T) => void
   disabled?: boolean
@@ -470,7 +470,6 @@ export function TabBar<T extends string>({
             backgroundColor={active ? c.surface : undefined}
           >
             <Row flex={1} gap={6} alignItems="center" justifyContent="center">
-              {tab.icon && <Icon icon={tab.icon} size={14} color={active ? c.fg : c.muted} />}
               <Txt fontSize={13} fontWeight={active ? 600 : 400} color={active ? c.fg : c.muted}>
                 {tab.label}
               </Txt>

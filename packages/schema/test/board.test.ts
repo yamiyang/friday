@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { fillData, MAX_BOARD_LENGTH, parseBoard, renderCard, type Card, type Template } from '../src/index'
+import {
+  fillData,
+  MAX_BOARD_LENGTH,
+  parseBoard,
+  renderCard,
+  type Card,
+  type Template,
+} from '../src/index'
 
-const card = (ui: Template, when?: string): Card => ({ slot: 'composer.top', ui, ...(when && { when }) })
+const card = (ui: Template, when?: string): Card => ({
+  slot: 'composer.top',
+  ui,
+  ...(when && { when }),
+})
 const show = (ui: Template, data = {}, session = {}, when?: string) =>
   renderCard(card(ui, when), { public: data, session })
-const text = (value: string, when?: string): Template => ({ type: 'text', text: value, ...(when && { when }) })
+const text = (value: string, when?: string): Template => ({
+  type: 'text',
+  text: value,
+  ...(when && { when }),
+})
 
 describe('boards', () => {
   it('accepts declared cards and refuses code, unknown fields and large input', () => {
@@ -17,7 +32,7 @@ describe('boards', () => {
       { data: {}, cards: [card({ type: 'button', label: 'x', action: 'x' } as never)] },
       { data: {}, cards: [card(text('x', 'alert(1)'))] },
       { data: {}, cards: [{ ...card(text('x')), script: 'x' }] },
-      { data: {}, cards: Array(9).fill(card(text('x'))) },
+      { data: {}, cards: Array(17).fill(card(text('x'))) },
       { data: { x: 'x'.repeat(MAX_BOARD_LENGTH) }, cards: [] },
     ])
       expect(parseBoard(bad)).toBeUndefined()
@@ -62,7 +77,11 @@ describe('boards', () => {
     const memo: Template = {
       type: 'column',
       children: [
-        { type: 'each', of: 'public.memo', ui: { ...text('· {{item.text}}', 'item.text'), tone: 'info' } },
+        {
+          type: 'each',
+          of: 'public.memo',
+          ui: { ...text('· {{item.text}}', 'item.text'), tone: 'info' },
+        },
         { type: 'row', children: [text('{{public.none}}')] },
         { type: 'badge', text: 'ok' },
         { type: 'markdown', text: '**{{public.title}}**' },
@@ -83,16 +102,77 @@ describe('boards', () => {
   })
 
   it('clamps progress and hides it without a number', () => {
-    const bar = (value: number | string, label?: string): Template => ({ type: 'progress', value, label })
+    const bar = (value: number | string, label?: string): Template => ({
+      type: 'progress',
+      value,
+      label,
+    })
     expect(show(bar('{{public.p}}', '{{public.p | percent}}'), { p: 0.5 })).toEqual({
       type: 'progress',
       value: 0.5,
       label: '50%',
     })
     expect(show(bar(7))).toEqual({ type: 'progress', value: 1 })
-    expect(show(bar('{{public.p}}', '{{public.none}}'), { p: -1 })).toEqual({ type: 'progress', value: 0 })
+    expect(show(bar('{{public.p}}', '{{public.none}}'), { p: -1 })).toEqual({
+      type: 'progress',
+      value: 0,
+    })
     expect(show(bar('{{public.p}}'))).toBeUndefined()
     expect(show(bar('{{public.p}}'), { p: 'many' })).toBeUndefined()
+  })
+
+  it('formats counts and times, and leaves other values alone', () => {
+    const data = { list: [1, 2], at: 1700000000000, word: 'x' }
+    expect(show(text('{{public.list | count}}'), data)).toMatchObject({ text: '2' })
+    expect(show(text('{{public.word | count}}'), data)).toBeUndefined()
+    expect(show(text('{{public.at | time}}'), data)).toMatchObject({
+      text: expect.stringMatching(/11月1[45]日/),
+    })
+    expect(show(text('{{public.word | time}}'), data)).toMatchObject({ text: 'x' })
+  })
+
+  it('fills the parts of a page and takes a tone from data only if it exists', () => {
+    const data = { n: 0.5, tone: 'danger', odd: 'pink', none: '' }
+    const page: Template = {
+      type: 'column',
+      children: [
+        { type: 'text', text: 'a', strong: true, tone: '{{public.tone}}' },
+        { type: 'mark', label: 'b', tone: '{{public.odd}}' },
+        { type: 'metric', label: 'c', text: '{{public.n | percent}}', value: '{{public.n}}' },
+        { type: 'metric', label: 'd', text: 'x' },
+        { type: 'metric', label: 'e', text: 'x', value: '{{public.none}}' },
+        { type: 'metric', label: 'f', text: '{{public.none}}' },
+        { type: 'gauge', label: 'g', text: '5', value: 0.5 },
+        { type: 'gauge', label: 'h', text: '5', value: '{{public.none}}' },
+        { type: 'grid', children: [text('i')] },
+        { type: 'grid', columns: 3, children: [text('')] },
+        {
+          type: 'fold',
+          title: '{{public.tone}}',
+          children: [{ type: 'box', children: [text('j')] }],
+        },
+      ],
+    }
+    expect(parseBoard({ data, cards: [card(page)] })).toBeDefined()
+    expect(show(page, data)).toEqual({
+      type: 'column',
+      children: [
+        { type: 'text', text: 'a', strong: true, tone: 'danger' },
+        { type: 'mark', label: 'b' },
+        { type: 'metric', label: 'c', text: '50%', value: 0.5 },
+        { type: 'metric', label: 'd', text: 'x' },
+        { type: 'metric', label: 'e', text: 'x' },
+        { type: 'gauge', label: 'g', text: '5', value: 0.5 },
+        { type: 'grid', columns: 2, children: [{ type: 'text', text: 'i' }] },
+        {
+          type: 'fold',
+          title: 'danger',
+          children: [{ type: 'box', children: [{ type: 'text', text: 'j' }] }],
+        },
+      ],
+    })
+    expect(fillData({}, [card(page)], 'public')).toEqual({ tone: '', odd: '', n: 0, none: 0 })
+    expect(fillData({}, [card(text('{{public.l | count}}'))], 'public')).toEqual({ l: [] })
   })
 
   it('stops hostile nesting instead of freezing the page', () => {
@@ -120,7 +200,10 @@ describe('blank data', () => {
           {
             type: 'each',
             of: 'public.songs',
-            ui: { type: 'row', children: [text('{{item.name}}'), text('{{public.unit}}', 'item.liked')] },
+            ui: {
+              type: 'row',
+              children: [text('{{item.name}}'), text('{{public.unit}}', 'item.liked')],
+            },
           },
         ],
       },
@@ -146,7 +229,9 @@ describe('blank data', () => {
     const next = fillData(data, cards, 'public')
     expect(next).toMatchObject(data)
     expect(data).toEqual({ title: 'mine', goal: 'text', memo: ['a'] })
-    const odd = [card(text('{{public.list.0}} {{public.0.x}} {{public}}', 'session.x'), 'session.y')]
+    const odd = [
+      card(text('{{public.list.0}} {{public.0.x}} {{public}}', 'session.x'), 'session.y'),
+    ]
     expect(fillData({}, odd, 'public')).toEqual({})
   })
 })

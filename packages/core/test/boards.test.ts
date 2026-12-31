@@ -31,6 +31,11 @@ it('trusts neither the relay nor the order of its events', () => {
   expect(client.get(friend.pubkey)).toEqual(emptyBoard())
   const current = event(2, 20)
   for (const item of [current, current, event(1, 10)]) deliver(item)
+  // Newer events that hold no board change nothing.
+  for (const content of ['{', '{"data":1}']) {
+    const { kind, tags } = current
+    deliver(finalizeEvent({ kind, tags, content, created_at: 30 }, friend.secretKey))
+  }
   expect(client.get(friend.pubkey).data).toEqual({ n: 2 })
   expect(changed).toHaveBeenCalledOnce()
 })

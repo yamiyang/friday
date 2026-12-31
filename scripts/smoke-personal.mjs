@@ -242,8 +242,8 @@ try {
     assert.deepEqual(calls[1].body.tools, calls[0].body.tools)
     assert(calls[1].body.messages[0].content.includes(extra.persona))
     assert.match(calls[2].body.messages.at(-1).content, /Saved as a private claim/)
-    const state = await stateAfter(page, 'being', () => button(page, 'Being 状态').click())
-    assert.equal(state.balance.interactive, 819200 - 6)
+    const { boards } = await stateAfter(page, 'boards', () => button(page, '主页').click())
+    assert.equal(boards[1].board.data.being.budget.interactive, 819200 - 6)
     await page.getByRole('img', { name: /^愉悦度 \d+$/ }).waitFor()
     await page.getByText('唤醒度', { exact: true }).waitFor()
     await page.getByText('掌控感', { exact: true }).waitFor()
@@ -344,7 +344,7 @@ try {
         assert.equal(calls.length, 15)
       }
     }
-    await button(page, 'Being 状态').click()
+    await button(page, '主页').click()
     await button(page, '梦境').click()
     await page.getByText(/· 后台做梦$/).waitFor()
     assert.equal(calls.length, 15)

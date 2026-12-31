@@ -45,6 +45,15 @@ afterEach(async () => {
   servers.clear()
   for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true })
 })
+/** What the plugin shows about a Being in one conversation. */
+async function being(
+  f: { post: (path: string, body: unknown) => Promise<Response> },
+  id = 'default',
+) {
+  const { boards } = await (await f.post(home + 'boards', { agent: id, session })).json()
+  expect(boards[1]).toMatchObject({ agent: id, session })
+  return boards[1].board.data.being
+}
 async function prepare() {
   const root = await mkdtemp(join(tmpdir(), 'friday-personal-'))
   roots.push(root)
@@ -840,10 +849,7 @@ test('history controls require an owned Agent, valid request fields, and an idle
   expect(
     (await f.post('/local/default/v1/run', { message: 'hello', session: randomUUID() })).status,
   ).toBe(409)
-  expect(
-    (await (await f.post(home + 'being', { agent: 'default', op: 'inspect' })).json()).balance
-      .pending,
-  ).toBeTruthy()
+  expect((await being(f)).budget.pending).toBe(true)
   await live.body!.cancel()
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
   await vi.waitFor(async () =>
@@ -952,14 +958,10 @@ test('new and default Beings expose the original owner memory tools and retain e
   const read = await b.send(friend.id, 'favorite-color')
   expect(read.messages.at(-1).content).toContain('green')
   expect(JSON.stringify(await b.send('default', 'what?'))).not.toContain('favorite-color')
-  const view = await (
-    await b.post(home + 'being', { agent: friend.id, op: 'inspect', session })
-  ).json()
+  const view = await being(b, friend.id)
   expect(view.life.contacts).toBe(4)
-  expect(view.balance.interactive).toBeLessThan(819200)
-  expect(view.learned).toEqual([
-    expect.objectContaining({ text: expect.stringContaining('green') }),
-  ])
+  expect(view.budget.interactive).toBeLessThan(819200)
+  expect(view.memory).toEqual([expect.objectContaining({ text: expect.stringContaining('green') })])
 })
 
 test('a CLI identity is the same owner, database, memory, wallet and sleep state in Chat', async () => {
@@ -986,7 +988,7 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
     const v = await (await a.post(home + 'state')).json()
     const id = v.agents.find((p: { name: string }) => p.name === 'Nova').id
     expect((await a.create({ ...second, name: 'Nova' })).status).toBe(400)
-    expect((await a.post(home + 'being', { agent: id, op: 'inspect' }, other)).status).toBe(403)
+    expect((await a.post(home + 'boards', { agent: id, session }, other)).status).toBe(403)
     expect((await a.info(id, other)).status).toBe(403)
     await a.save()
     const input = await a.send(id, 'hello')
@@ -994,16 +996,15 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
     expect(input.messages.at(-2).content).toContain('travel')
     expect(cli.balance().interactive).toBe(819199)
     cli.sleep()
-    const result = await (
-      await a.post(home + 'being', { op: 'inspect', agent: id, session })
-    ).json()
-    expect(result.life.phase).toBe('sleeping')
+    const result = await being(a, id)
+    expect(result.life.phase).toBe('睡眠中')
     expect(result.dreams).toHaveLength(1)
-    expect(result.balance).toEqual(cli.balance())
-    expect(result.state.emotion).toBe(cli.psyche('general').emotion)
-    expect(result.learned[0].text).toContain('train')
+    const { interactive, maintenance } = cli.balance()
+    expect(result.budget).toMatchObject({ interactive, maintenance, pending: false })
+    expect(result.score).toBe(Math.round(cli.psyche('general').pleasure))
+    expect(result.memory[0].text).toContain('train')
     expect(a.transport).toHaveBeenCalledTimes(1)
-    expect((await a.post(home + 'being', { op: 'dream', agent: id, session })).status).toBe(400)
+    expect((await a.post(home + 'boards', { op: 'dream', agent: id, session })).status).toBe(400)
     expect((await a.post(home + 'memory', { op: 'list', agent: id })).status).toBe(404)
   } finally {
     db.close()
@@ -1015,10 +1016,10 @@ test('rejects stale identity operations, oversized messages and unpaired access 
   await f.save()
   expect((await f.info(second.id)).status).toBe(404)
   expect((await f.run('default', 'x'.repeat(4097))).status).toBe(400)
-  expect((await f.post(home + 'being', { agent: second.id, op: 'inspect' })).status).toBe(404)
-  expect(
-    (await f.post(home + 'being', { agent: 'default', op: 'inspect', session: 'wrong' })).status,
-  ).toBe(400)
+  expect((await f.post(home + 'boards', { agent: second.id, session })).status).toBe(404)
+  expect((await f.post(home + 'boards', { agent: 'default', session: 'wrong' })).status).toBe(400)
+  expect((await f.post(home + 'boards', { agent: 'default' })).status).toBe(400)
+  expect((await f.post(home + 'being', { agent: 'default', op: 'inspect' })).status).toBe(404)
   expect((await f.run('default', 'hello', other)).status).toBe(403)
   expect(f.transport).not.toHaveBeenCalled()
 })
@@ -1094,8 +1095,8 @@ test('the native actor and asynchronous critic inherit the same provider options
   expect(review.tools).toBeUndefined()
   await f.stop()
   const g = await fixture(f.files)
-  const result = await (await g.post(home + 'being', { agent: 'default', op: 'inspect' })).json()
-  expect(result.critic).toMatchObject({ attempts: 1, accepted: 1, spent: 11 })
+  const { budget } = await being(g)
+  expect(budget.criticLimit - budget.critic).toBe(11)
 })
 
 test('old Chat notes and granted tools stay archived and new profiles persist only a reference', async () => {

@@ -314,7 +314,7 @@ function AgentEditor({
         </Txt>
       </Column>
       {saved ? (
-        <Note>资料与终端中的同名 Being 共用。可在「Being 状态」查看记忆。</Note>
+        <Note>资料与终端中的同名 Being 共用。可在会话的「主页」查看记忆。</Note>
       ) : (
         <Button tone="primary" testId="save-agent" disabled={busy} onClick={submit}>
           {busy ? '保存中…' : '保存并聊天'}

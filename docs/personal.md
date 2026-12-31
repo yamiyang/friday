@@ -77,7 +77,7 @@ The agent ends a turn after 999 minutes, including condensing and the time an ap
 
 ## Inspect a Being
 
-Open the pulse icon beside the conversation title. Refresh to read the current state without a model request.
+Open **主页** (the pulse icon) beside the conversation title. Refresh to read the current state without a model request. Each tab is a card of the Being plugin. Open **卡片** to remove, rewrite or restore it.
 
 - **State** shows affect dimensions, target reasoning effort, dream pressure, interaction outcomes, reward signals, strategies, balances and the Critic budget.
 - **Memory** shows up to twelve entries from the current owner directory. The visible directory can change with the query.

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, test, vi } from 'vitest'
-import { activity, idle, publicState } from '../server/being-board'
+import { activity, cards, idle, publicState, sessionState } from '../server/being-board'
+import { createBoards } from '../server/boards'
+import { openAgentStore } from '../server/agent-store'
+import { parseBoard, renderCard } from '../packages/schema/src/index'
 import { startChat } from '../server/host'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -94,10 +97,7 @@ test('a Being shows its state on its own and follows each turn live', async () =
   await f.post('/local/v1/model', f.model)
   const page = await f.follow()
   await vi.waitFor(() => expect(page.latest('default')).toBeDefined())
-  expect(page.latest('default')!.cards.map((card) => card.slot)).toEqual([
-    'name.right',
-    'composer.top',
-  ])
+  expect(page.latest('default')!.cards).toEqual(cards)
   expect(page.latest('default')!.data).toEqual({ message: '', being: { name: 'Friday', bio: '' } })
   const run = await f.post('/local/default/v1/run', { session, message: 'hi' })
   expect(await run.text()).toContain('"type":"done"')
@@ -120,8 +120,9 @@ test('a Being shows its state on its own and follows each turn live', async () =
     energy: expect.any(Number),
     phase: '清醒',
   })
-  // Only presentation state is published. Memories, budgets and drives stay inside.
-  expect(JSON.stringify(page.lines)).not.toMatch(/learned|balance|drives|interactive/)
+  // The details of a Being, such as its memories and budget, belong to the conversation.
+  await vi.waitFor(() => expect(page.latest('default', session)!.data.being.at).toBeTruthy())
+  expect(page.latest('default', session)!.data.being.budget.interactive).toBe(819193)
   // A page that opens later sees the finished turn, too.
   const second = await f.follow()
   await vi.waitFor(() => expect(second.latest('default', session)!.data.being.tokens).toBe(7))
@@ -219,7 +220,10 @@ test('maps native events and states to short labels', () => {
     expect(now).toMatchObject({ status, tool })
   }
   expect(activity(now, { type: 'text' })).toBe(now)
-  const insight = { state: { emotion: 'new', fatigue: 2 }, life: { phase: 'new' } }
+  const insight = {
+    state: { emotion: 'new', fatigue: 2 },
+    life: { phase: 'new' },
+  } as unknown as Parameters<typeof sessionState>[0]
   expect(publicState({ name: 'A', persona: ' ' + 'x'.repeat(200) }, insight)).toEqual({
     name: 'A',
     bio: 'x'.repeat(120),
@@ -227,4 +231,69 @@ test('maps native events and states to short labels', () => {
     phase: 'new',
     energy: 0,
   })
+})
+
+test('every supplied card is valid and shows a real Being without a gap', async () => {
+  expect(new Set(cards.map(({ id }) => id)).size).toBe(cards.length)
+  expect(parseBoard({ data: {}, cards })).toBeDefined()
+  const f = await start()
+  const answer = await f.post('/local/v1/boards', { agent: 'default', session })
+  const [open, own] = (await answer.json()).boards as Line[]
+  expect(open!.board.data.being).not.toHaveProperty('memory')
+  const boards = { public: open!.board.data, session: own!.board.data }
+  const pages = cards.filter((card) => card.slot === 'panel')
+  for (const card of pages) {
+    const view = JSON.stringify(renderCard(card, boards))
+    expect(view).toBeDefined()
+    expect(view).not.toMatch(/\{\{|undefined|NaN| · "|"text":" /)
+  }
+  expect(JSON.stringify(renderCard(pages[0]!, boards))).toContain('还没有互动')
+  // Another page, opened later, gets the details as well.
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.latest('default', session)).toEqual(own!.board))
+  await f.post('/local/v1/model', f.model)
+  const next = randomUUID()
+  await (await f.post('/local/default/v1/run', { session: next, message: 'hi' })).text()
+  await vi.waitFor(() => expect(page.latest('default', next)!.data.being.turns).toBe(1))
+})
+
+test('the owner removes, rewrites and restores supplied cards while the rest follow the plugin', async () => {
+  const f = await start()
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.latest('default')).toBeDefined())
+  const shown = () => page.latest('default')!.cards
+  const save = async (next: object[]) => {
+    const lines = page.lines.length
+    await f.save({ agent: 'default', board: { data: {}, cards: next } })
+    await vi.waitFor(() => expect(page.lines.length).toBeGreaterThan(lines))
+  }
+  const [badge, about, ...pages] = cards
+  const mine = { slot: 'panel', name: 'Mine', ui: { type: 'text', text: 'x' } }
+  const edited = { ...about, ui: { type: 'text', text: '{{public.being.bio}}' } }
+  await save([mine, edited, ...pages])
+  expect(shown()).toEqual([edited, ...pages, mine])
+  // A copy from before the cards had IDs counts as the supplied card.
+  const { id, name, ...old } = badge!
+  await save([old, about!, ...pages])
+  expect(shown()).toEqual(cards)
+  await save([])
+  expect(shown()).toEqual([])
+})
+
+test('a Being that cannot be read never costs the answer of a turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'friday-boards-'))
+  cleanups.push(() => rm(root, { recursive: true, force: true }))
+  const store = openAgentStore(root)
+  cleanups.push(() => store.close())
+  const boards = createBoards(store.db, () => {
+    throw new Error('unreadable')
+  })
+  const reply = { type: 'done', steps: 1, used: 2 }
+  const browser = store.browser(owner)
+  expect(await boards.turn(browser, 'default', session, async () => reply)).toBe(reply)
+  await expect(
+    boards.turn(browser, 'default', session, async () => {
+      throw new Error('failed')
+    }),
+  ).rejects.toThrow('failed')
 })

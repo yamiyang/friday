@@ -36,9 +36,8 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | --- | --- |
 | POST /local/v1/state | Redeem a launch ticket or read the roster, model metadata and recent transcript previews |
 | POST /local/v1/agents | Create a named Being using identity fields only |
-| POST /local/v1/being | Inspect an owned Being with the read-only inspect operation |
 | GET /local/v1/boards | Follow the boards of every owned Being as newline-delimited JSON |
-| POST /local/v1/boards | Save the public or session board of one Being |
+| POST /local/v1/boards | Save one board of a Being or, without a board, read the Being again |
 | POST /local/v1/history | List, read or delete a Chat transcript. Deleting also ends the conversation in Being |
 | POST /local/v1/model | Save a Chat provider override |
 | POST /local/v1/reset | Disconnect the provider |
@@ -50,13 +49,13 @@ The wire paths retain their original names. Chat stores browser settings, conver
 
 ## Boards
 
-A person or Being can describe itself with a board: free JSON data and up to eight cards. Everyone has one public board and a separate one for each conversation. Neither overrides the other. A card names its board in each path, such as `{{public.status}}` or `{{session.memo.0}}`.
+A person or Being can describe itself with a board: free JSON data and up to sixteen cards. Everyone has one public board and a separate one for each conversation. Neither overrides the other. A card names its board in each path, such as `{{public.status}}` or `{{session.memo.0}}`.
 
-Cards are templates, not code. They can show text, Markdown, badges, progress and lists, test a value with `when` and repeat a view with `each`. Chat checks each board from another person, limits the work of a template and decides the size of both slots, `name.right` and `composer.top`. Parts without content are hidden, so a card with blank data shows nothing.
+Cards are templates, not code. They combine generic parts such as text, badges, progress, metrics, gauges, grids and folds. They can test a value with `when`, repeat a view with `each` and format it with `percent`, `time` or `count`. Chat checks each board from another person, limits the work of a template and decides the size of each slot: `name.right`, `composer.top` and `panel`. The panel opens from the conversation header, with one tab for each card name. Parts without content are hidden, so a card with blank data shows nothing.
 
 People publish boards as replaceable events of kind 30078, and the relay keeps only the newest. The public board is plaintext that anyone on the relay can read. A session board is encrypted with NIP-44 for one contact and its tag does not name the pair. To follow boards, a client asks the relay for the keys of all its contacts at once, so the relay learns that list.
 
-The personal host stores the boards of local Beings encrypted in `agent.db` and sends changes to open pages. `server/being-board.ts` connects a Being: it writes the name, a short profile from its persona, mood, energy and life phase below `public.being`, and the turn status, tool, steps and output tokens below `session.being`. The owner cannot set these fields. Boards of local Beings do not leave this computer.
+The personal host stores the boards of local Beings encrypted in `agent.db` and sends changes to open pages. `server/being-board.ts` is the plugin for a Being and the only place that knows its state. It maps that state to JSON and supplies the cards for mood, memories and dreams. The browser draws them like any other card. Name, profile, mood, energy and life phase go below `public.being`. Turn status, affect, memories, dreams and budgets go below `session.being`, because they belong to one conversation. The owner cannot set these fields, but can remove, rewrite or restore each supplied card. Only the difference is stored, so a new version of the plugin reaches unchanged cards. Boards of local Beings do not leave this computer.
 
 ## Privacy and storage
 

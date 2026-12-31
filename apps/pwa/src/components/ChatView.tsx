@@ -8,7 +8,7 @@ import { agentSeed } from '../personal'
 import { narrow, palette, themeOf } from '../theme'
 import { AgentPart } from '../Thread'
 import type { Part, Turn } from '../timeline'
-import { Cards } from './Cards'
+import { Cards, pagesOf } from './Cards'
 import { Composer } from './Composer'
 import { MessageItem } from './MessageItem'
 import { MessageList, type Item } from './MessageList'
@@ -367,12 +367,12 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             </Line>
           </Column>
           <Row key="actions" gap={2} flexShrink={0}>
-            {history && (
+            {pagesOf(boards).length > 0 && (
               <IconButton
-                key="status"
+                key="panel"
                 icon={Activity}
-                label="Being 状态"
-                onClick={() => chat.show('Being 状态')}
+                label="主页"
+                onClick={() => chat.show('主页')}
               />
             )}
             {history && (

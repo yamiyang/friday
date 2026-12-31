@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
 import { atomic } from './atomic'
-import { publicState } from './being-board'
 import { createBoards } from './boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
 import { transcripts } from './transcripts'
@@ -157,19 +156,15 @@ export function createPersonal(
   const database = openAgentStore(dirname(launch.db))
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
-  const boards = createBoards(database.db, (store, id) => {
+  const boards = createBoards(database.db, (store, id, session, create) => {
     const known = lookup((store as BrowserStore).load(), id)!
-    const identity = library()
+    const native = library()
       .list()
       .find((being) => being.name === known.name)
+    const identity = { ...known, ...native }
     // Opening a Being creates it, so a page that only looks must not.
-    return publicState(
-      identity ?? known,
-      identity &&
-        library()
-          .open({ ...known, ...identity })
-          .inspect('inspection'),
-    )
+    if (!native && !create) return { identity }
+    return { identity, insight: library().open(identity).inspect(session) }
   })
   const cache = new Map<string, Entry>()
   const retiring = new Set<Promise<void>>()
@@ -222,22 +217,6 @@ export function createPersonal(
     if (entry?.person.viewing(session)) evict(key, entry)
     return reply(res, 200, { ok: true })
   }
-  function insight(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
-    let id
-    const { session } = body
-    try {
-      fields(body, ['op', 'agent', 'session'])
-      id = agentId(body.agent)
-      check(body.op === 'inspect' && (session === undefined || uuid(session)))
-    } catch {
-      return reply(res, 400, { error: 'BAD_REQUEST' })
-    }
-    const selected = lookup(profile, id)
-    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
-    const person = library().open(selected)
-    return reply(res, 200, person.inspect((session as string | undefined) ?? 'inspection'))
-  }
-
   // Agent owns the transfers. Chat only names a Being and one of its Bodies, then forwards
   // the owner's choice. Every answer lists all Bodies. Only the paired owner reaches this.
   function workspace(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
@@ -276,11 +255,15 @@ export function createPersonal(
       check(session === undefined || uuid(session))
       const id = agentId(agent)
       if (!lookup(profile, id)) return reply(res, 404, { error: 'NOT_FOUND' })
-      check(boards.save(store, id, session as string | undefined, input))
+      check(
+        'board' in body ? boards.save(store, id, session as string | undefined, input) : session,
+      )
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    return reply(res, 200, { ok: true })
+    if ('board' in body) return reply(res, 200, { ok: true })
+    // Without a board, read the Being again and answer with both boards of the conversation.
+    return reply(res, 200, { boards: boards.refresh(store, agentId(agent), session as string) })
   }
 
   function evict(key: string, entry: Entry) {
@@ -417,10 +400,9 @@ export function createPersonal(
     if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
     const run = proxy?.[2] === 'run'
     const approval = proxy?.[2] === 'approve'
-    const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|being|body|boards)$/.exec(
-        req.url!,
-      )?.[1]
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|body|boards)$/.exec(
+      req.url!,
+    )?.[1]
     if ((!action && !run && !approval) || req.method !== 'POST')
       return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
@@ -462,7 +444,6 @@ export function createPersonal(
     }
     const previous = store.load()
     if (action === 'history') return history(res, store, previous, body)
-    if (action === 'being') return insight(res, previous, body)
     if (action === 'body') return workspace(res, previous, body)
     if (action === 'boards') return board(res, store, previous, body)
     const available = agent

@@ -1,6 +1,6 @@
 import { Column, mot, Row, View } from 'motmot'
-import { BeingPanel } from './components/BeingPanel'
 import { CardEditor } from './components/CardEditor'
+import { CardPanel } from './components/CardPanel'
 import { ChatView } from './components/ChatView'
 import { Dialog } from './components/Dialog'
 import { HistoryDialog } from './components/HistoryDialog'
@@ -107,7 +107,7 @@ export const Dialogs = mot<{ shell: Shell }>(() => ({ shell }) => {
   if (!chat || !panel) return null
   const close = () => chat.show()
   if (panel === '历史对话') return <HistoryDialog key={panel} chat={chat} onClose={close} />
-  if (panel === 'Being 状态') return <BeingPanel key={panel} chat={chat} onClose={close} />
+  if (panel === '主页') return <CardPanel key={panel} chat={chat} onClose={close} />
   return (
     <Dialog key={panel} title={panel} onClose={close}>
       <Body chat={chat} close={close} />

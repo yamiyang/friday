@@ -16,7 +16,7 @@ export type Panel =
   | 'Being 设置'
   | '联系人信息'
   | '历史对话'
-  | 'Being 状态'
+  | '主页'
   | '卡片'
 export type SettingsTab = { initial: 'model' | 'agents' | 'new'; agentId?: string }
 
@@ -71,7 +71,8 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     if (profile) {
       const save = (board: Board, scope: Scope) =>
         beings.save(profile.id, board, scope === 'session' ? sessionOf(profile.id) : undefined)
-      return { being: true, ...boardsOf(profile.id)!, save }
+      const supplied = beings.supplied(profile.id)
+      return { being: true, ...boardsOf(profile.id)!, supplied, save }
     }
     const peer = peerOf()
     const save = (board: Board, scope: Scope) =>
@@ -80,15 +81,25 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
       being: false,
       public: snapshot.value.board ?? emptyBoard(),
       session: peer?.boards?.mine,
+      supplied: [],
       save,
     }
   }
+  /** A conversation gets its identity with the first message. A session board needs it now. */
+  function claimSession(id: string) {
+    if (!sessionOf(id)) conversations.reset(id)
+    return sessionOf(id)!
+  }
   function editCards() {
     mine.value = false
-    const id = selected.value
-    // A conversation gets its identity with the first message. A session board needs it now.
-    if (id && profileOf() && !sessionOf(id)) conversations.reset(id)
+    const profile = profileOf()
+    if (profile) claimSession(profile.id)
     show('卡片')
+  }
+  /** Read a local Being again. The boards of a contact arrive on their own. */
+  const refreshBoards = () => {
+    const id = profileOf()!.id
+    return beings.refresh(id, claimSession(id))
   }
 
   function myCards() {
@@ -209,6 +220,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     boardsOf,
     boardTarget,
     editCards,
+    refreshBoards,
     myCards,
     update,
     connect,
