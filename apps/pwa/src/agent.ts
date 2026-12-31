@@ -31,8 +31,6 @@ const failures = {
   INVALID_APPROVAL: 'Invalid approval.',
   INVALID_REQUEST: 'Invalid agent request.',
   TIMEOUT: 'Agent request timed out.',
-  STREAM_IDLE: 'The model stopped responding.',
-  STREAM_IDLE_TOOL: 'The model stopped responding after a tool request.',
   NETWORK: 'Could not reach the agent.',
 }
 class AgentError extends Error {
@@ -102,7 +100,7 @@ async function request<T>(
   read: (response: Response, active: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const url = endpoint(config) + '/v1/' + action
-  // The agent decides how long a turn may take.
+  // The agent decides how long a turn may take and how much it may say.
   const timeout = action === 'run' ? undefined : AbortSignal.timeout(12_000)
   const active = AbortSignal.any([signal, timeout].filter((s) => s !== undefined))
   try {
@@ -281,50 +279,22 @@ export async function runAgent(
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > (config.personal ? 4096 : 12000))
     throw new AgentError('INVALID_REQUEST')
-  const idle = new AbortController()
-  const stop = () => idle.abort()
-  let timer = setTimeout(stop, 60_000)
-  let tool = false
-  function progress(event: AgentEvent) {
-    // Model silence does not include time spent waiting for a user decision.
-    if ('id' in event) tool = true
-    if (event.type === 'tool' || event.type === 'approval') {
-      clearTimeout(timer)
-    } else if (event.type === 'result' || ('text' in event && event.text?.trim())) {
-      clearTimeout(timer)
-      timer = setTimeout(stop, 60_000)
+  await request(config, 'run', { session, message }, signal, async (response, active) => {
+    let pending = ''
+    const dispatch = (line: string) => {
+      active.throwIfAborted()
+      if (!line.trim()) return false
+      const event = eventFrom(line)
+      if (!event) return false
+      onEvent(event)
+      return event.type === 'error' || event.type === 'done'
     }
-    onEvent(event)
-  }
-  try {
-    await request(
-      config,
-      'run',
-      { session, message },
-      AbortSignal.any([signal, idle.signal]),
-      async (response, active) => {
-        let pending = ''
-        const dispatch = (line: string) => {
-          active.throwIfAborted()
-          if (!line.trim()) return false
-          const event = eventFrom(line)
-          if (!event) return false
-          progress(event)
-          return event.type === 'error' || event.type === 'done'
-        }
-        for await (const part of chunks(response, active, 2 * 1024 * 1024)) {
-          const lines = part.split('\n')
-          lines[0] = pending + lines[0]
-          pending = lines.pop()!
-          for (const line of lines) if (dispatch(line)) return
-        }
-        if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
-      },
-    )
-  } catch (error) {
-    if (idle.signal.aborted) throw new AgentError(tool ? 'STREAM_IDLE_TOOL' : 'STREAM_IDLE')
-    throw error
-  } finally {
-    clearTimeout(timer)
-  }
+    for await (const part of chunks(response, active, Infinity)) {
+      const lines = part.split('\n')
+      lines[0] = pending + lines[0]
+      pending = lines.pop()!
+      for (const line of lines) if (dispatch(line)) return
+    }
+    if (!dispatch(pending)) throw new AgentError('TRUNCATED_RESPONSE')
+  })
 }

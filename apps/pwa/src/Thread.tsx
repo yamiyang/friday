@@ -133,6 +133,7 @@ const errors = new Map(
     STOP: '已停止生成',
     INTERRUPTED: '回复中断，未收到完整回答。',
     INTERRUPTED_TOOL: '本轮对话已中断。',
+    // Only in older conversations. The agent now ends a silent request itself.
     STREAM_IDLE: '模型长时间未响应，已停止等待。',
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',

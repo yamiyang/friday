@@ -60,7 +60,7 @@ export function beginRecording(
   const turn = history.begin(session, redact(message))
 
   // A stream can split a secret or a reasoning marker at any byte. Coalesce adjacent
-  // text before writing it. The live stream remains incremental and independently bounded.
+  // text before writing it. The live stream remains incremental.
   let pending = ''
   function flush() {
     const text = visible(pending)

@@ -102,52 +102,31 @@ test.each(['chunk', 'flush', 'finish'])('a %s failure cannot appear as a success
   await f.run()
   expect(f.lines().at(-1)).toEqual({ type: 'error', code: 'HISTORY_UNAVAILABLE' })
 })
-test('oversized streams end without forwarding the overflowing event', async () => {
-  const f = fixture(
-    async (_, __, emit) => {
-      emit(tool)
-      return result
-    },
-    { maxBytes: 12 },
-  )
-  await f.run()
-  expect(f.lines()).toEqual([{ type: 'error', code: 'OUTPUT_LIMIT' }])
+test('a lost connection cancels the sender and sends nothing more', async () => {
+  const f = fixture(async (_, __, emit, signal) => {
+    await new Promise((resolve) => signal.addEventListener('abort', resolve))
+    emit({ type: 'text', text: 'late' })
+    return result
+  })
+  const pending = f.run()
+  expect(f.bridge.busySession(session)).toBe(true)
+  f.res.destroyed = true
+  f.res.emit('close')
+  await f.bridge.drained()
+  await pending
+  expect(f.finish).toHaveBeenCalledWith({ type: 'error', code: 'DISCONNECTED' }, undefined)
+  expect(f.res.end).not.toHaveBeenCalled()
+  expect(f.bridge.busySession(session)).toBe(false)
 })
-test.each(['STREAM_IDLE', 'STREAM_IDLE_TOOL', 'DISCONNECTED'])(
-  'cancels a stalled connection on %s',
-  async (code) => {
-    const f = fixture(
-      async (_, __, emit, signal) => {
-        if (code === 'STREAM_IDLE_TOOL') emit(tool)
-        await new Promise((resolve) => signal.addEventListener('abort', resolve))
-        emit({ type: 'text', text: 'late' })
-        return result
-      },
-      { idleMs: 40 },
-    )
-    const pending = f.run()
-    expect(f.bridge.busySession(session)).toBe(true)
-    if (code === 'DISCONNECTED') {
-      f.res.destroyed = true
-      f.res.emit('close')
-    }
-    await f.bridge.drained()
-    await pending
-    expect(f.finish).toHaveBeenCalledWith({ type: 'error', code }, undefined)
-    expect(f.res.end).toHaveBeenCalledTimes(code === 'DISCONNECTED' ? 0 : 1)
-    expect(f.bridge.busySession(session)).toBe(false)
-  },
-)
-test('a review and a busy turn last as long as the sender allows', async () => {
+test('silence, a review and a large output last as long as the sender allows', async () => {
   vi.useFakeTimers()
   onTestFinished(() => void vi.useRealTimers())
   const f = fixture(async (_, __, emit) => {
     emit({ ...tool, type: 'approval' })
     await new Promise((resolve) => setTimeout(resolve, 600 * 60_000))
-    for (let i = 0; i < 600; i++) {
-      emit({ type: 'thinking' })
-      await new Promise((resolve) => setTimeout(resolve, 30_000))
-    }
+    emit({ type: 'thinking' })
+    await new Promise((resolve) => setTimeout(resolve, 300 * 60_000))
+    for (let i = 0; i < 3; i++) emit({ type: 'reasoning', text: 'x'.repeat(2 ** 20) })
     return result
   })
   const pending = f.run()
