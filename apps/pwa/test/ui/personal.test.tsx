@@ -26,6 +26,7 @@ import {
   openRow,
   personalMode,
   row,
+  stubFetch,
   type FakeDirect,
 } from './fixture'
 
@@ -82,7 +83,7 @@ beforeEach(() => {
   localStorage.clear()
   direct = fakeDirect()
   personalMode()
-  vi.stubGlobal('fetch', http)
+  stubFetch(http)
   run.mockImplementation(async (_config, _session, text, emit) => {
     emit({ type: 'text', text: 'reply ' + text })
     emit({ type: 'done', used: 10, steps: 1 })

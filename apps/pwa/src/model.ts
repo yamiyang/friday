@@ -1,6 +1,9 @@
 import { signal } from 'motmot'
-import type { Direct, DirectState } from './direct'
+import { emptyBoard, type Board } from '@friday/schema'
+import { createBeingBoards } from './being-boards'
+import type { BoardPair, Direct, DirectState } from './direct'
 import { createConversations } from './conversations'
+import type { Scope } from './lib/card-templates'
 import type { Connection } from './Dialogs'
 import { announce } from './host'
 import { loadPersonal, localConnection, type PersonalState } from './personal'
@@ -14,6 +17,7 @@ export type Panel =
   | '联系人信息'
   | '历史对话'
   | 'Being 状态'
+  | '卡片'
 export type SettingsTab = { initial: 'model' | 'agents' | 'new'; agentId?: string }
 
 /** State shared by the main canvas and the dialog canvas. */
@@ -28,7 +32,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   )
   const invite = signal('')
   const toast = signal('')
+  /** Set while editing my own cards from my profile, not those of the open conversation. */
+  const mine = signal(false)
   const conversations = createConversations()
+  const beings = createBeingBoards()
   // A gateway connection has its own row and cannot replace a local Agent.
   const gatewayId = initial ? 'remote' : 'agent'
   let timer: ReturnType<typeof setTimeout>
@@ -48,6 +55,46 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const peerOf = () => snapshot.value.peers.find((p) => p.pubkey === selected.value)
   const profileOf = () => personal.value?.agents.find((a) => a.id === selected.value)
   const latest = (id: string) => personal.value?.history?.[id]?.session
+
+  const sessionOf = (id: string) => conversations.threads.value[id]?.session ?? latest(id)
+  /** What the other side of a conversation shows to me. */
+  function boardsOf(id: string): BoardPair | undefined {
+    if (personal.value?.agents.some((a) => a.id === id)) {
+      const session = sessionOf(id)
+      return { public: beings.get(id), session: session ? beings.get(id, session) : emptyBoard() }
+    }
+    return snapshot.value.peers.find((p) => p.pubkey === id)?.boards
+  }
+  /** What can be edited here: the boards of a local Being, or my own. */
+  function boardTarget() {
+    const profile = mine.value ? undefined : profileOf()
+    if (profile) {
+      const save = (board: Board, scope: Scope) =>
+        beings.save(profile.id, board, scope === 'session' ? sessionOf(profile.id) : undefined)
+      return { being: true, ...boardsOf(profile.id)!, save }
+    }
+    const peer = peerOf()
+    const save = (board: Board, scope: Scope) =>
+      direct.show(board, scope === 'session' ? peer!.pubkey : undefined)
+    return {
+      being: false,
+      public: snapshot.value.board ?? emptyBoard(),
+      session: peer?.boards?.mine,
+      save,
+    }
+  }
+  function editCards() {
+    mine.value = false
+    const id = selected.value
+    // A conversation gets its identity with the first message. A session board needs it now.
+    if (id && profileOf() && !sessionOf(id)) conversations.reset(id)
+    show('卡片')
+  }
+
+  function myCards() {
+    mine.value = true
+    show('卡片')
+  }
 
   function markRead() {
     const peer = peerOf()
@@ -114,6 +161,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     show('新建聊天')
   }
   function start() {
+    if (initial) beings.start()
     void direct
       .start((next) => {
         snapshot.value = next
@@ -132,6 +180,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
       window.removeEventListener('hashchange', hash)
       clearTimeout(timer)
       direct.stop()
+      beings.stop()
       conversations.dispose()
     }
   }
@@ -157,6 +206,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     link,
     preferences,
     settings,
+    boardsOf,
+    boardTarget,
+    editCards,
+    myCards,
     update,
     connect,
     ask,
