@@ -10,7 +10,7 @@ import {
   localConnection,
   type AgentProfile,
 } from '../src/personal'
-import { probe } from '../src/agent'
+import { probe } from '../src/conversation/agent'
 
 const friend: AgentProfile = {
   id: crypto.randomUUID(),

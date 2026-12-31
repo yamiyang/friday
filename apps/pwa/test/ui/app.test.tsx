@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cdp, page } from 'vitest/browser'
-import { approve, probe, runAgent, type AgentEvent } from '../../src/agent'
+import { approve, probe, runAgent, type AgentEvent } from '../../src/conversation/agent'
 import { shortNpub } from '../../src/lib/format'
 import {
   absent,
@@ -22,8 +22,8 @@ import {
 } from './canvas'
 import { app, deferred, fakeDirect, leave, openRow, publish, row, type FakeDirect } from './fixture'
 
-vi.mock('../../src/agent', async (original) => ({
-  ...(await original<typeof import('../../src/agent')>()),
+vi.mock('../../src/conversation/agent', async (original) => ({
+  ...(await original<typeof import('../../src/conversation/agent')>()),
   approve: vi.fn(),
   probe: vi.fn(),
   runAgent: vi.fn(),
@@ -67,7 +67,7 @@ afterEach(async () => {
   await page.viewport(1180, 1400)
 })
 
-it('streams reasoning, approvals, rich answers and usage without exposing the token', async () => {
+it('keeps approval and rich answers independent of execution details without exposing the token', async () => {
   app(direct)
   let emit!: (event: AgentEvent) => void
   const run = deferred<void>()
@@ -84,7 +84,7 @@ it('streams reasoning, approvals, rich answers and usage without exposing the to
   await send('read file')
   await see('read file')
   emit({ type: 'reasoning', text: 'Checking file' })
-  await see('Checking file')
+  await gone('Checking file')
   const tool = { name: 'fs.write', id: '1', args: { path: 'test.ts', content: 'hello' } }
   emit({ type: 'tool', ...tool })
   emit({ type: 'approval', ...tool })
@@ -100,13 +100,11 @@ it('streams reasoning, approvals, rich answers and usage without exposing the to
   await see('ready 🖼 ignore')
   await gone('wrote 5 bytes')
   await count('button', '复制', 2)
-  await click('展开fs.write，已完成')
-  await see('wrote 5 bytes')
-  await see('2 步 · 12 tokens')
-  await count('button', '复制', 3)
+  await absent('button', '展开fs.write，已完成')
+  await gone('2 步 · 12 tokens')
   await click('复制', 0)
   await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith('read file'))
-  await click('复制', 2)
+  await click('复制', 1)
   await vi.waitFor(() =>
     expect(clipboard).toHaveBeenLastCalledWith(expect.stringContaining('ready')),
   )

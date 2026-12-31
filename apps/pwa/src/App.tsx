@@ -1,9 +1,9 @@
 import { Column, mot, Paint, Row, View } from 'motmot'
-import { CardEditor } from './components/CardEditor'
-import { CardPanel } from './components/CardPanel'
-import { ChatView } from './components/ChatView'
+import { CardEditor } from './cards/host/CardEditor'
+import { CardPanel } from './cards/host/CardPanel'
+import { ChatView } from './conversation/ChatView'
 import { Dialog } from './components/Dialog'
-import { HistoryDialog } from './components/HistoryDialog'
+import { HistoryDialog } from './conversation/HistoryDialog'
 import { Sidebar } from './components/Sidebar'
 import { Button, CopyButton, Heading, Rule, Txt } from './components/ui'
 import { Add, Connect, Invite, Profile } from './Dialogs'
@@ -139,6 +139,7 @@ const Toast = mot<Props>(() => ({ chat }) => {
 
 export const Dialogs = mot<{ shell: Shell }>(() => ({ shell }) => {
   const chat = shell.chat.value
+  if (chat?.cardDialog.value) return chat.cardDialog.value
   const panel = chat?.panel.value
   if (!chat || !panel) return null
   const close = () => chat.show()

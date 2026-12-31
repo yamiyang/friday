@@ -2,14 +2,9 @@ import type { Board } from '@friday/schema'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { BoardPair } from '../../src/direct'
-import {
-  cards as supplied,
-  idle,
-  publicState,
-  sessionState,
-  type Insight,
-} from '../../../../server/being-board'
-import { Cards } from '../../src/components/Cards'
+import { cards as supplied } from '../../../../server/cards/catalog'
+import { idle, publicState, sessionState, type Insight } from '../../../../server/cards/being'
+import { Cards } from '../../src/cards/host/Cards'
 import { absent, click, close, count, fill, focus, gone, press, see, shown, wheel } from './canvas'
 import {
   app,
@@ -170,7 +165,7 @@ it('follows a Being live, hides a status it can no longer trust and edits its se
   const text = line(thinking('思考中'), session)
   stream.push(text.slice(0, 20))
   stream.push(text.slice(20) + line({ data: {}, cards: [{}] } as never))
-  http.mockResolvedValueOnce(Response.json({ turns: [] }))
+  http.mockResolvedValueOnce(Response.json({ messages: [] }))
   await openRow('Friday')
   await see('思考中')
   await click('卡片')
@@ -210,6 +205,13 @@ it('starts a session for a new conversation and saves the public board of a Bein
   expect(shell.chat.value!.conversations.threads.value.default!.session).toBeTruthy()
   await click('留言')
   await fill('数据 JSON', '{"message":"在吗"}')
+  await click('停用实时执行卡片')
+  await click('停用历史过程入口')
+  await click('启用实时执行卡片')
+  expect(await value('数据 JSON')).toEqual({
+    message: '在吗',
+    disabledCards: ['execution-history'],
+  })
   http.mockResolvedValueOnce(Response.json({ ok: true }))
   wheel(5000, 'layer')
   await click('保存卡片')
@@ -321,7 +323,7 @@ async function being() {
   http.mockResolvedValueOnce(Response.json({ ...state, history }))
   app(direct)
   await vi.waitFor(() => expect(stream.opened).toHaveBeenCalledOnce())
-  http.mockResolvedValueOnce(Response.json({ turns: [] }))
+  http.mockResolvedValueOnce(Response.json({ messages: [] }))
   await openRow('Friday')
   await absent('button', '主页')
   for (const item of update('default', session)) stream.push(JSON.stringify(item) + '\n')

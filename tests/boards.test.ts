@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, test, vi } from 'vitest'
-import { activity, cards, idle, publicState, sessionState } from '../server/being-board'
-import { createBoards } from '../server/boards'
+import { cards } from '../server/cards/catalog'
+import { activity, idle, publicState, sessionState } from '../server/cards/being'
+import { createBoards } from '../server/cards/boards'
 import { openAgentStore } from '../server/agent-store'
 import { parseBoard, renderCard } from '../packages/schema/src/index'
 import { startChat } from '../server/host'
@@ -285,9 +286,13 @@ test('a Being that cannot be read never costs the answer of a turn', async () =>
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const store = openAgentStore(root)
   cleanups.push(() => store.close())
-  const boards = createBoards(store.db, () => {
-    throw new Error('unreadable')
-  })
+  const boards = createBoards(
+    store.db,
+    () => {
+      throw new Error('unreadable')
+    },
+    [],
+  )
   const reply = { type: 'done', steps: 1, used: 2 }
   const browser = store.browser(owner)
   expect(await boards.turn(browser, 'default', session, async () => reply)).toBe(reply)

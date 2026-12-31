@@ -11,9 +11,9 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { boardSchema } from './boards'
+import { boardSchema } from './cards/boards'
 import { contactSchema } from './contacts'
-import { transcriptSchema } from './transcripts'
+import { transcriptSchema } from './conversation/transcripts'
 
 export type AgentProfile = {
   id: string

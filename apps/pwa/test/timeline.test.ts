@@ -1,74 +1,40 @@
-import { describe, expect, it } from 'vitest'
-import { beginTurn, progress } from '../src/timeline'
+import { expect, it } from 'vitest'
+import { beginTurn, progress } from '../src/conversation/timeline'
 
-describe('Agent timeline', () => {
-  it('groups adjacent chunks in order, matches results by call id and preserves usage', () => {
-    let turn = beginTurn('hi')
-    turn = progress(turn, { type: 'thinking' })
-    for (const text of ['look', ' up']) turn = progress(turn, { type: 'reasoning', text })
-    const a = { id: 'a', name: 'write', args: { path: 'x' } }
-    const b = { id: 'b', name: 'read', args: { path: 'y' } }
-    turn = progress(turn, { type: 'tool', ...a })
-    turn = progress(turn, { type: 'tool', ...b })
-    turn = progress(turn, { type: 'approval', ...a })
-    expect(turn.parts[1]).toMatchObject({ status: 'approval' })
-    turn = progress(turn, { type: 'result', ...b, result: 'READ', failed: true })
-    turn = progress(turn, { type: 'result', ...a, result: 'OK' })
-    turn = progress(turn, { type: 'thinking' })
-    for (const text of ['go', 'od']) turn = progress(turn, { type: 'text', text })
-    turn = progress(turn, { type: 'done', used: 42, steps: 2 })
-    expect(turn).toMatchObject({
-      message: 'hi',
-      usage: { used: 42, steps: 2 },
-      parts: [
-        { type: 'reasoning', text: 'look up' },
-        { type: 'tool', ...a, status: 'done', result: 'OK' },
-        { type: 'tool', ...b, status: 'done', result: 'READ', failed: true },
-        { type: 'text', text: 'good' },
-      ],
-    })
+it('adopts stable message ids and replaces drafts with the definitive answer without recording execution events', () => {
+  const ids = { turnId: 't', userId: 'u', messageId: 'm', createdAt: 24 }
+  let turn = progress(beginTurn('s', 'a', 'question'), { type: 'start', ...ids })
+  expect(turn.user).toMatchObject({ id: 'u', turnId: 't', content: 'question', senderId: 'self' })
+  for (const type of ['reasoning', 'system'] as const)
+    expect(progress(turn, { type, text: 'not an answer' })).toBe(turn)
+  turn = progress(turn, { type: 'text', text: 'draft' })
+  expect(turn.answer.content).toBe('draft')
+  turn = progress(turn, { type: 'reset' })
+  expect(turn.answer.content).toBe('')
+  turn = progress(turn, { type: 'approval', args: {}, name: 'write', id: 'x' })
+  expect(turn.approval?.id).toBe('x')
+  turn = progress(turn, { type: 'tool', args: {}, name: 'write', id: 'x' })
+  expect(turn.approval).toBeUndefined()
+  turn = progress(turn, { type: 'text', text: 'partial' })
+  const done = progress(turn, { type: 'done', output: 'final' })
+  expect(done.answer).toEqual({
+    id: 'm',
+    sessionId: 's',
+    turnId: 't',
+    senderId: 'a',
+    content: 'final',
+    status: 'completed',
+    createdAt: 24,
   })
-  it('shows standalone approval, result, and a terminal failure', () => {
-    let turn = progress(beginTurn('hi'), { type: 'approval', id: '1', name: 'create', args: {} })
-    turn = progress(turn, { type: 'result', id: '2', name: 'list', result: 'x' })
-    turn = progress(turn, { type: 'error', code: 'DENIED' })
-    expect(turn).toMatchObject({
-      error: 'DENIED',
-      parts: [{ status: 'approval' }, { status: 'done', args: {} }],
-    })
+  expect(progress(turn, { type: 'done', used: 2, steps: 1 }).answer.content).toBe('partial')
+  expect(progress(turn, { type: 'error', code: 'STOP' }).answer).toMatchObject({
+    status: 'stopped',
+    errorText: expect.stringContaining('操作可能已执行'),
   })
-})
-
-it('keeps the waiting indicator until actual content arrives and preserves leading whitespace', () => {
-  let turn = beginTurn('hello')
-  turn = progress(turn, { type: 'text', text: ' ' })
-  expect(turn.thinking).toBe(true)
-  turn = progress(turn, { type: 'text', text: 'hello' })
-  expect(turn.thinking).toBe(false)
-  turn = progress(turn, { type: 'text', text: ' ' })
-  expect(turn.thinking).toBe(false)
-  expect(turn.parts).toEqual([{ type: 'text', text: ' hello ' }])
-})
-
-it('keeps system messages apart from the answer and still waits after one', () => {
-  let turn = beginTurn('hello')
-  for (const text of ['Condensing', '…']) turn = progress(turn, { type: 'system', text })
-  expect(turn.thinking).toBe(true)
-  turn = progress(turn, { type: 'text', text: 'Hi' })
-  expect(turn.thinking).toBe(false)
-  expect(turn.parts).toEqual([
-    { type: 'system', text: 'Condensing…' },
-    { type: 'text', text: 'Hi' },
-  ])
-})
-
-it('keeps the title of a call through its result, and the explanation of a failure', () => {
-  const call = { id: 'a', name: 'look', args: {} }
-  let turn = progress(beginTurn('hi'), { type: 'tool', ...call, title: 'Look' })
-  turn = progress(turn, { type: 'approval', ...call, note: 'Careful' })
-  expect(turn.parts[0]).toMatchObject({ title: 'Look', note: 'Careful' })
-  turn = progress(turn, { type: 'result', id: 'a', name: 'look', result: 'ok' })
-  expect(turn.parts[0]).toMatchObject({ title: 'Look', status: 'done' })
-  turn = progress(turn, { type: 'error', code: 'X', text: 'Try later.', retry: true })
-  expect(turn).toMatchObject({ error: 'X', errorText: 'Try later.', retry: true })
+  expect(
+    progress(turn, { type: 'error', code: 'UNAVAILABLE', text: 'wait', resume: 'continue' }).answer,
+  ).toMatchObject({ status: 'failed', resume: 'continue', errorText: 'wait' })
+  expect(
+    progress(beginTurn('s', 'a', 'q'), { type: 'error', code: 'BAD', retry: true }).answer.retry,
+  ).toBe(true)
 })

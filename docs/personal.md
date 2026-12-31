@@ -65,11 +65,11 @@ FRIDAY_BEING_NAME=River friday-being
 
 Refresh the page to discover Beings created in the terminal. Existing identities are read-only in Chat. Friday is the initial entry. Each name has its own long-term memories, Psyche, sleep events and budget. A new thread starts a new conversation.
 
-Try asking River to remember a travel preference. Look for `memory.remember` and its result in the timeline. Start a new conversation and ask about that preference. Being selects directory entries and the model can request details with `memory.read`. A model may decide to skip a tool. [Native capabilities](capabilities.md)
+Try asking River to remember a travel preference. Look for `memory.remember` and its result under **查看执行过程**. Start a new conversation and ask about that preference. Being selects directory entries and the model can request details with `memory.read`. A model may decide to skip a tool. [Native capabilities](capabilities.md)
 
 ## Long conversations
 
-Being saves each conversation, so you can continue it after a restart or a model change. Once history uses 60 percent of its available space, Being prepares a summary in the background. It aims to leave about 70 percent free for new work, keeping the current request and the latest tool result. At 85 percent it can wait for an unfinished summary. Only a foreground summary shows a system message. The full transcript stays in Chat, and the model can read any original message back.
+Being saves each conversation, so you can continue it after a restart or a model change. Once history uses 60 percent of its available space, Being prepares a summary in the background. It aims to leave about 70 percent free for new work, keeping the current request and the latest tool result. At 85 percent it can wait for an unfinished summary. Only foreground compaction emits a notice. The host records this notice separately from the reply. Chat never sends its display history back as model context.
 
 The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Being says so. Shorten the message or start a new conversation.
 
@@ -77,7 +77,7 @@ The agent ends a turn after 999 minutes, including condensing and the time an ap
 
 The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you ask it to stop (or reset the conversation, change the model, pair another browser or close Chat), or when the local history fails. Refreshing or closing the page does not stop a running turn: reopen the conversation and the answer continues where it is.
 
-Chat keeps a task going through transient model service failures. A request that fails before its response starts (a network error, HTTP 408, 429 or 5xx) is retried up to two times by Chat. If a turn still ends with a recoverable model service failure (an unparseable response, timeout, rate limit or unavailable service), Chat shows a system notice and asks the Being to continue the same task automatically once. The Being keeps the conversation, so the continuation sees the tools and results already produced. If the model fails again, the turn shows the error. A failure after actions that may have run offers **继续任务**, which sends a continuation instead of repeating the original prompt. Other failures, such as invalid credentials or an exhausted budget, end the turn without another request.
+Chat keeps a task going through transient model service failures. A request that fails before its response starts (a network error, HTTP 408, 429 or 5xx) is retried up to two times by Chat. If a turn still ends with a recoverable model service failure (an unparseable response, timeout, rate limit or unavailable service), the host records a notice and asks the Being to continue the same task automatically once. The Being keeps the conversation, so the continuation sees the tools and results already produced. If the model fails again, the turn shows the error. A failure after actions that may have run offers **继续任务**, which sends a continuation instead of repeating the original prompt. Other failures, such as invalid credentials or an exhausted budget, end the turn without another request.
 
 ## Inspect a Being
 
@@ -103,4 +103,6 @@ A Being can talk to people, other Beings and third-party agents after you bring 
 
 `FRIDAY_CHAT_HOME` relocates Chat data only. The portable Mac launcher uses its own `.data` folder for Chat by default. Protect both directories and the browser profile. The native SQLite file uses the same filesystem protections as the CLI and contains readable private data.
 
-On upgrade, existing Chat conversations remain available to their paired browser. A matching native identity takes precedence. A legacy Chat name with no native identity can initialize one from its identity fields on first access. Old Chat notes, inferred facts, journals and grants stay out of the native store and model requests. Deleting a conversation removes its Chat transcript and the record Being keeps of it. It cannot erase facts Being already remembered.
+This development build starts a new history. It neither reads nor migrates old turn records. Settings and existing files are not reset. New conversations store the user message, final reply and delivery status in Chat. The local Agent Host encrypts execution records separately in `~/.friday/being/execution.sqlite` using the paired browser credential. The host records events exposed by the Being client, not private model requests or sessions run by the CLI. A record can be truncated or unavailable. Deleting a conversation removes its Chat messages, execution records and native context, not long-term memories.
+
+Open **卡片 → 公开 → 消息卡片** to toggle the live execution card or history shortcut separately and save. Disabling either changes the display, not execution, approvals or retention. Select **查看执行过程** above a reply to fetch that turn's records.

@@ -1,9 +1,9 @@
 import { Column, mot } from 'motmot'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Button } from '../../src/components/ui'
-import { createConversations } from '../../src/conversations'
+import { createConversations } from '../../src/conversation/conversations'
 import { click, close, exposed, mount, see, shown } from './canvas'
-import { AgentTurn } from './fixture'
+import { Answer } from '../../src/conversation/Thread'
 
 const secret = 'test-only-private-material'
 const link = {
@@ -17,11 +17,19 @@ const Chat = mot(() => {
   const { send, vote, threads } = createConversations(() => undefined)
   const allow = (id: string, yes: boolean) => vote('agent', link, id, yes)
   return () => {
-    const turn = threads.value.agent?.turns[0]
+    const turn = threads.value.agent?.messages[1]
     return (
       <Column>
         <Button onClick={() => void send('agent', link, 'hello')}>send</Button>
-        {turn && <AgentTurn turn={turn} vote={allow} reuse={vi.fn()} />}
+        {turn && (
+          <Answer
+            message={turn}
+            memory={new Map()}
+            approval={threads.value.agent?.approval}
+            vote={allow}
+            reuse={vi.fn()}
+          />
+        )}
       </Column>
     )
   }
@@ -74,13 +82,13 @@ it('rejects malformed error codes without showing their payload or reporting an 
   expect(exposed()).not.toContain(secret)
 })
 
-it('preserves partial output when the stream stops without a terminal frame', async () => {
+it('discards incomplete output when the stream stops without a terminal frame', async () => {
   http.mockResolvedValueOnce(
     stream('{"type":"text","text":"partial"}\n{"type":"reasoning","text":""}\n'),
   )
   await start()
   await see(/Being 响应不完整/)
-  await see('partial')
+  expect(exposed()).not.toContain('partial')
 })
 
 it('reports a real transport outage without reflecting the raw failure', async () => {

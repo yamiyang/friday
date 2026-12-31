@@ -1,6 +1,34 @@
 import { build } from 'esbuild'
+import { dirname, join } from 'node:path'
 import { readFileSync, globSync } from 'node:fs'
 import { expect, test } from 'vitest'
+
+test('conversations never import concrete cards; each plugin imports only shared contracts or its own files', () => {
+  const files = globSync([
+    'apps/pwa/src/conversation/**/*.{ts,tsx}',
+    'server/conversation/**/*.ts',
+    'apps/pwa/src/cards/plugins/**/*.{ts,tsx}',
+    'server/cards/plugins/**/*.ts',
+  ])
+  const plugins = files.filter((path) => path.includes('/plugins/'))
+  expect(plugins.length).toBeGreaterThan(0)
+  for (const file of plugins) expect(file).toMatch(/\/plugins\/[^/]+\//)
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8')
+    expect(source, file).not.toMatch(
+      /from ['"][^'"]*(?:cards\/(?:catalog|plugins)|\/conversation\/|\/agent-host\/|friday-being)/,
+    )
+    if (file.includes('/plugins/'))
+      for (const match of source.matchAll(/from ['"]([^'"]+)['"]/g)) {
+        const path = match[1]!
+        const resolved = join(dirname(file), path)
+        if (resolved.includes('/plugins/'))
+          expect(resolved.split('/plugins/')[1]!.split('/')[0], file).toBe(
+            file.split('/plugins/')[1]!.split('/')[0],
+          )
+      }
+  }
+})
 
 test('the shared relay bundle has no path to the local runtime, even with legacy environment flags', async () => {
   const bundle = await build({

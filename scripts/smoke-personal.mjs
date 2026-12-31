@@ -176,7 +176,30 @@ async function send(page, prompt, expected) {
   assert.equal(calls.length, expected)
   assert.equal(await page.getByText(/中断|失败。|操作可能已执行/).count(), 0)
 }
-const failed = (page) => page.getByRole('button', { name: /，调用失败$/ })
+async function checkFailedTool(page) {
+  // Only visible rows are mounted. Select the action immediately above this reply.
+  const answer = message(page, 'Local answer 12')
+  await answer.waitFor()
+  const { y } = await answer.boundingBox()
+  const actions = button(page, '查看执行过程')
+  const index = await actions.evaluateAll(
+    (buttons, top) =>
+      buttons
+        .map((el, i) => ({ i, gap: top - el.getBoundingClientRect().bottom }))
+        .filter(({ gap }) => gap >= 0)
+        .sort((a, b) => a.gap - b.gap)[0]?.i,
+    y,
+  )
+  assert.notEqual(index, undefined)
+  await actions.nth(index).click()
+  await page.getByRole('button', { name: /^展开工具结果 · .*，失败$/ }).click()
+  await page
+    .locator('#layer')
+    .getByText(/UNAVAILABLE/)
+    .first()
+    .waitFor()
+  await button(page, '关闭').click()
+}
 const ticket = (output) => output.match(/http:\/\/localhost:\d+\/#\/link\?ticket=[a-f0-9-]+/)[0]
 async function launch(executable, environment, test, port) {
   if (!port) {
@@ -330,7 +353,7 @@ try {
     const failure = calls[11].body.messages.at(-1)
     assert.equal(failure.tool_call_id, 'call1')
     assert.equal(JSON.parse(failure.content).error.code, 'UNAVAILABLE')
-    await failed(page).waitFor()
+    await checkFailedTool(page)
     for (const allow of [true, false]) {
       await submit(page, '消息', 'Print a test message')
       await message(page, terminalNote).waitFor()
@@ -371,7 +394,7 @@ try {
     // Only messages on screen are mirrored, so scroll back a little to the earlier failure.
     await page.mouse.move(700, 350)
     await page.mouse.wheel(0, -200)
-    await failed(page).waitFor()
+    await checkFailedTool(page)
     await message(page, 'Local answer 12').waitFor()
   })
   if (process.env.CHECK_BEING_CLI) {

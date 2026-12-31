@@ -6,8 +6,8 @@ import { createBridge, type Sender } from '../src/index'
 const session = randomUUID(),
   token = randomUUID(),
   apiKey = randomUUID()
-const done = { type: 'done' as const, used: 4, steps: 1 }
-const result = { ...done, output: 'ok' }
+const done = { type: 'done' as const, output: 'ok' }
+const result = done
 const tool = { type: 'tool' as const, name: 'arbitrary', args: { value: apiKey }, id: randomUUID() }
 function connection() {
   const chunks: string[] = []
@@ -43,15 +43,15 @@ test('only relays the original user message and runtime events, with an inert re
     return result
   })
   await f.run()
-  expect(f.lines()).toContainEqual(tool)
+  expect(f.lines().map((e) => e.type)).toEqual(['start', 'text', 'done'])
   expect(f.lines().at(-1)).toEqual(done)
-  expect(f.begin).toHaveBeenCalledWith(session, 'hello [redacted]')
-  expect(f.event.mock.calls.map(([e]) => e)).toEqual([
-    { ...tool, args: { value: '[redacted]' } },
-    { type: 'result', id: tool.id, name: tool.name, result: '[redacted]' },
-    { type: 'system', text: 'condensing [redacted]' },
-    { type: 'text', text: 'ok' },
-  ])
+  expect(f.begin).toHaveBeenCalledWith(
+    session,
+    'hello [redacted]',
+    expect.objectContaining({ turnId: expect.any(String) }),
+  )
+  expect(JSON.stringify(f.lines())).not.toContain('secret')
+  expect(f.event).not.toHaveBeenCalled()
   expect(f.finish).toHaveBeenCalledWith(done, 'ok')
 })
 test('protects short credential tokens and filters incomplete or nested reasoning from the transcript', async () => {
@@ -65,19 +65,22 @@ test('protects short credential tokens and filters incomplete or nested reasonin
     { apiKey: 'key' },
   )
   await f.run()
-  expect(f.finish).toHaveBeenCalledWith(done, 'before [redacted] keyring')
+  expect(f.finish).toHaveBeenCalledWith(
+    { type: 'done', output: 'before [redacted] keyring' },
+    'before [redacted] keyring',
+  )
 })
 test('passes failure codes through and never forwards exception bodies', async () => {
   const error = { type: 'error' as const, code: 'PROVIDER_AUTH', text: 'Check the key.' }
   const a = fixture(async () => error)
   await a.run()
-  expect(a.lines()).toEqual([error])
+  expect(a.lines().slice(1)).toEqual([error])
   expect(a.finish).toHaveBeenCalledWith(error, undefined)
   const b = fixture(async () => {
     throw Error('secret')
   })
   await b.run()
-  expect(b.lines()).toEqual([{ type: 'error', code: 'RUN_FAILED' }])
+  expect(b.lines().slice(1)).toEqual([{ type: 'error', code: 'RUN_FAILED' }])
   const c = fixture(async () => ({ ...result, output: '<think>only' }))
   await c.run()
   expect(c.lines().at(-1).code).toBe('EMPTY_RESPONSE')
@@ -93,13 +96,9 @@ test('failed history start never dispatches the message', async () => {
   expect(send).not.toHaveBeenCalled()
   expect(f.bridge.busySession(session)).toBe(false)
 })
-test.each(['chunk', 'flush', 'finish'])('a %s failure cannot appear as a success', async (key) => {
-  const f = fixture(async (_, __, emit) => {
-    emit(key === 'chunk' ? tool : { type: 'text', text: 'ok' })
-    return result
-  })
-  const method = key === 'finish' ? f.finish : f.event
-  method.mockImplementationOnce(() => {
+test('a failed final write cannot appear as a success', async () => {
+  const f = fixture(async () => result)
+  f.finish.mockImplementationOnce(() => {
     throw Error()
   })
   await f.run()
@@ -124,10 +123,37 @@ test('a lost connection detaches only its reader and the sender finishes', async
   await f.bridge.drained()
   await pending
   expect(f.finish).toHaveBeenCalledWith(done, 'ok')
-  expect(f.lines()).toEqual([])
+  expect(f.lines().slice(1)).toEqual([])
   expect(f.res.end).not.toHaveBeenCalled()
   expect(f.bridge.busySession(session)).toBe(false)
 })
+test('reattaches just the current pending decision, not another copy after a vote', async () => {
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const f = fixture(async (_, __, emit) => {
+    emit({ type: 'text', text: apiKey.slice(0, 5) })
+    emit({ type: 'text', text: apiKey.slice(5) })
+    emit(tool)
+    emit({ ...tool, type: 'approval' })
+    await wait
+    return result
+  })
+  const pending = f.run()
+  const second = connection()
+  f.bridge.attach(session, second.res as unknown as ServerResponse)
+  expect(second.lines().map((e) => e.type)).toEqual(['start', 'approval'])
+  f.bridge.decided(session)
+  f.bridge.decided(randomUUID())
+  const third = connection()
+  f.bridge.attach(session, third.res as unknown as ServerResponse)
+  expect(third.lines().map((e) => e.type)).toEqual(['start'])
+  release()
+  await pending
+  expect(second.lines().at(-1)).toEqual(done)
+})
+
 test('another connection follows a running turn from its beginning and ends with it', async () => {
   let release!: () => void
   const waiting = new Promise<void>((resolve) => {
@@ -141,22 +167,17 @@ test('another connection follows a running turn from its beginning and ends with
     return result
   })
   const pending = f.run()
-  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(2))
   const next = connection()
   expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
-  expect(f.bridge.active(session)).toEqual({
-    message: 'hello ' + token,
+  expect(f.bridge.active(session)).toMatchObject({
+    messageId: expect.any(String),
     createdAt: expect.any(Number),
   })
   release()
   await f.bridge.drained()
   await pending
-  expect(next.lines()).toEqual([
-    { type: 'text', text: 'first' },
-    tool,
-    { type: 'result', id: tool.id, name: tool.name, result: 'ok' },
-    done,
-  ])
+  expect(next.lines().map((e) => e.type)).toEqual(['start', 'text', 'reset', 'done'])
   expect(f.lines()).toEqual(next.lines())
   expect(f.bridge.attach(session, connection().res as unknown as ServerResponse)).toBe(false)
   expect(f.bridge.active(session)).toBeUndefined()
@@ -169,7 +190,7 @@ test('an explicit stop aborts the sender and records the stop', async () => {
     })
   })
   const pending = f.run()
-  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(2))
   expect(f.bridge.stop(session)).toBe(true)
   await pending
   expect(f.bridge.stop(session)).toBe(false)
@@ -185,7 +206,7 @@ test('eviction aborts every running turn as disconnected', async () => {
     })
   })
   const pending = f.run()
-  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  expect(f.lines()).toHaveLength(1)
   expect(f.bridge.busy()).toBe(true)
   f.bridge.abortAll()
   await pending
@@ -204,14 +225,14 @@ test('a follower that disconnects stops receiving events while the turn continue
   })
   const next = connection()
   const pending = f.run()
-  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(2))
   expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
   next.res.emit('close')
   release()
   await pending
-  expect(next.lines()).toEqual([{ type: 'text', text: 'first' }])
+  expect(next.lines().slice(1)).toEqual([{ type: 'text', text: 'first' }])
   expect(next.res.end).not.toHaveBeenCalled()
-  expect(f.lines().map((e: { type: string }) => e.type)).toEqual(['text', 'text', 'done'])
+  expect(f.lines().map((e: { type: string }) => e.type)).toEqual(['start', 'text', 'text', 'done'])
 })
 
 test('a destroyed listener receives no terminal event', async () => {
@@ -226,7 +247,7 @@ test('a destroyed listener receives no terminal event', async () => {
   })
   const next = connection()
   const pending = f.run()
-  await vi.waitFor(() => expect(f.lines()).toHaveLength(1))
+  await vi.waitFor(() => expect(f.lines()).toHaveLength(2))
   expect(f.bridge.attach(session, next.res as unknown as ServerResponse)).toBe(true)
   next.res.destroyed = true
   release()

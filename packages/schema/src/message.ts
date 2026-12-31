@@ -2,6 +2,27 @@ import { z } from 'zod'
 import { FRIDAY_PROTOCOL_VERSION } from './kinds'
 import { parseUi, UiNodeSchema } from './ui'
 
+export type TurnIds = {
+  turnId: string
+  userId: string
+  messageId: string
+  createdAt: number
+}
+
+export type ChatMessage = {
+  id: string
+  turnId: string
+  sessionId: string
+  senderId: string
+  content: string
+  status: 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
+  createdAt: number
+  error?: string
+  errorText?: string
+  retry?: true
+  resume?: string
+}
+
 export const MAX_TEXT_LENGTH = 64_000
 export const MAX_SYSTEM_LENGTH = 8_000
 /** Additive ephemeral system-role configuration, never a replacement for host safety rules. */

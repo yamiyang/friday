@@ -9,7 +9,7 @@ import {
   verifyConsent,
 } from '../packages/core/src/index'
 import { contactChannel, type ChannelState } from './contact-channel'
-import type { Codec } from './transcripts'
+import type { Codec } from './codec'
 import { loopback, webSend } from './web-access'
 
 export const contactSchema = `

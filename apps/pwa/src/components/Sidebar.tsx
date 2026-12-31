@@ -4,7 +4,7 @@ import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
 import { palette, SANS, themeOf } from '../theme'
-import { Cards } from './Cards'
+import { Cards } from '../cards/host/Cards'
 import { Avatar, IconButton, Line, lineWidth, Rule, Tap, Txt } from './ui'
 
 function lastLine(text: string, mine: boolean): string {
@@ -19,7 +19,9 @@ function rows(chat: Chat, now: Date) {
       const thread = threads.value[id]
       const head = chat.personal.value?.history?.[id]
       const pending = !thread || (thread.read && thread.session === head?.session)
-      const lastPrompt = thread?.turns.at(-1)?.message ?? (pending ? head?.preview : undefined)
+      const lastPrompt =
+        thread?.messages.findLast((m) => m.content)?.content ??
+        (pending ? head?.preview : undefined)
       return {
         type: 'agent',
         id,
@@ -30,7 +32,7 @@ function rows(chat: Chat, now: Date) {
         preview: thread?.busy
           ? '正在处理…'
           : lastPrompt
-            ? lastLine(lastPrompt, true)
+            ? lastLine(lastPrompt, false)
             : connected
               ? '已连接'
               : '未连接',

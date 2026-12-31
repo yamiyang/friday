@@ -26,7 +26,7 @@ flowchart LR
 
 The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
-Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat runs each turn on the host, independent of the connection that asked for it, records display events, forwards an explicit stop and drains outstanding work on shutdown. A lost connection only detaches its reader; a new connection can follow the running turn, and a transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
+Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat runs each turn on the host, independent of the connection that asked for it, records only user messages and definitive outcomes, forwards an explicit stop and drains outstanding work on shutdown. A lost connection only detaches its reader; a new connection can follow the running turn, and a transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
 
@@ -45,12 +45,13 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |
 | /local/{id}/v1/info and /local/{id}/v1/run | Read public capabilities or stream a native turn up to 4,096 UTF-16 code units |
-| /local/{id}/v1/attach | Follow a turn that is already running, replaying its events from the start |
+| /local/{id}/v1/attach | Follow a running reply from its current draft and pending control |
+| POST /local/v1/trace | Fetch a page of execution details for a paired user's turn |
 | /local/{id}/v1/stop | Ask the host to stop a running session |
 | POST /local/v1/contacts | Bring a Being online or offline, change its contacts and settle interrupted work |
 | POST /local/{id}/v1/approve | Forward a decision for one live session and action |
 
-The wire paths retain their original names. Chat stores browser settings, conversation references and transcripts separately from the native database. New references retain an ID and name. Existing legacy records are preserved for upgrades. Personal requests skip Chat summary generation, additional prompts, automatic extraction, tool grants and dream scheduling. [Data and upgrades](personal.md#data-and-upgrades)
+Chat stores browser settings, conversation references and messages separately from the native database. `chat_sessions` and `chat_messages` are a new history format. Older turn records are not migrated, read or deleted. [Data and upgrades](personal.md#data-and-upgrades)
 
 ## Boards
 
@@ -60,7 +61,7 @@ Cards are templates, not code. They combine generic parts such as text, badges, 
 
 People publish boards as replaceable events of kind 30078, and the relay keeps only the newest. The public board is plaintext that anyone on the relay can read. A session board is encrypted with NIP-44 for one contact and its tag does not name the pair. To follow boards, a client asks the relay for the keys of all its contacts at once, so the relay learns that list.
 
-The personal host stores the boards of local Beings encrypted in `agent.db` and sends changes to open pages. `server/being-board.ts` is the plugin for a Being and the only place that knows its state. It maps that state to JSON and supplies the cards for mood, memories and dreams. The browser draws them like any other card. Name, profile, mood, energy and life phase go below `public.being`. Turn status, affect, memories, dreams and budgets go below `session.being`, because they belong to one conversation. The owner cannot set these fields, but can remove, rewrite or restore each supplied card. Only the difference is stored, so a new version of the plugin reaches unchanged cards. Boards of local Beings do not leave this computer.
+The personal host stores the boards of local Beings encrypted in `agent.db` and sends changes to open pages. `server/cards/being.ts` maps Being state to JSON. `server/cards/catalog.ts` supplies separate cards for mood, memories and dreams. The browser draws them like any other card. Name, profile, mood, energy and life phase go below `public.being`. Turn status, affect, memories, dreams and budgets go below `session.being`, because they belong to one conversation. The owner cannot set these fields, but can remove, rewrite or restore each supplied card. Only the difference is stored, so a new version of the plugin reaches unchanged cards. Boards of local Beings do not leave this computer.
 
 ## Privacy and storage
 
@@ -84,25 +85,15 @@ The browser sends a bearer token to the chosen service. Each conversation has a 
 | --- | --- |
 | GET /v1/info | Read the service name, model and advertised tools |
 | POST /v1/run | Send `session` and `message` and receive newline-delimited JSON events |
-| POST /v1/attach | Send `session` and follow a running turn from its start, or receive 404 when it is idle |
+| POST /v1/attach | Send `session` and follow a running turn from its current draft, or receive 404 when it is idle |
 | POST /v1/stop | Send `session` and ask the service to stop that turn |
 | POST /v1/approve | Forward a user's decision to the service that requested it |
 
-The personal route rejects extra run fields. Attach and stop requests contain only `session`; a history read of a running session returns its finished turns and reports the active turn separately. A turn runs on the personal host while any connection follows it: closing the page detaches that reader without stopping the turn, and reopening the conversation follows it again from its first event. Only an explicit stop, eviction, a reset or a failed transcript write stops a turn. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. The agent limits the length, silence and output of a turn. Chat has no timer or size limit for the stream. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+Personal history returns `messages` and optional `active` identifiers. A `start` frame binds two independent messages to a shared `turnId`. `text` appends to the draft, `reset` clears it and `done.output` replaces it with the definitive answer. `error` carries the terminal status and optional recovery action. An `approval` is a live control, not a plugin. Losing the page only detaches its reader. Reattaching returns the same IDs, current draft and pending approval, never the tool log. Remote gateways can still send their own event protocol; it is not a history format.
 
-Each event has a `type`, and the UI picks its layout from the type alone.
+`apps/pwa/src/conversation` supplies message context to the host. `cards/host` renders templates and isolates message extensions; `cards/catalog.ts` registers trusted components from `cards/plugins/<id>/`. Each component declares its slot (`message.before`, `message.active` or `message.after`). Public board JSON can disable installed IDs but cannot supply code. Private contacts cannot install local message actions. `controls/` owns decisions even with no plugins. The server catalog supplies declarative board templates from `server/cards/plugins/<id>/`.
 
-| Type | Fields | Shown as |
-| --- | --- | --- |
-| `thinking` | None | Waiting indicator |
-| `reasoning` | `text` | Collapsible reasoning |
-| `text` | `text` | The agent's answer |
-| `system` | `text` | A muted line with an info icon, apart from the answer |
-| `tool` | `id`, `name`, `args`, optional `title` | Tool card |
-| `approval` | Same as `tool`, optional `note` | Tool card with the note and a decision |
-| `result` | `id`, `name`, `result`, optional `failed` | Output inside the tool card |
-| `done` | `used`, `steps` | Usage |
-| `error` | `code`, optional `text` and `retry` | The agent's explanation, with a retry button when `retry` is true |
+The Agent Host stores observable events separately from the transcript and native context. `POST /local/v1/trace` requires a paired owner and `{agent,session,turnId,after}`; automated continuations increment the run number under the original turn. Only the history card queries trace pages, on demand. The live projection keeps up to five recent tools and a 2,000-character tail, coalesces deltas for 200 ms and clears on termination.
 
 The agent supplies the wording in `text`, `title` and `note`, and Chat shows it unchanged. Chat words only its own failures, such as a lost connection, a timeout or a transcript that cannot be saved. A new tool or agent error therefore needs no change in Chat.
 

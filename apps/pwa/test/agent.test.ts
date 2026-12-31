@@ -7,7 +7,7 @@ import {
   stopAgent,
   type AgentConfig,
   type AgentEvent,
-} from '../src/agent'
+} from '../src/conversation/agent'
 
 const config: AgentConfig = { url: 'https://agent.example/bridge/', token: 'x'.repeat(32) }
 const session = '91c86744-9082-4f7e-a4ed-01cbda2b8deb'
@@ -433,6 +433,30 @@ test('a turn has no timer or size limit of its own', async () => {
   expect(receive).toHaveBeenLastCalledWith(done)
   expect(limit).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('validates message identifiers and supports authoritative drafts, resets and recovery', async () => {
+  const start = {
+    type: 'start',
+    turnId: session,
+    userId: crypto.randomUUID(),
+    messageId: crypto.randomUUID(),
+    createdAt: 1,
+  }
+  for (const last of [
+    { type: 'done', output: 'final' },
+    { type: 'error', code: 'FAIL', resume: 'continue' },
+  ]) {
+    const frames = [start, { type: 'reset' }, last]
+    respond(stream(frames.map((e) => JSON.stringify(e)).join('\n')))
+    const received: AgentEvent[] = []
+    await run((e) => received.push(e))
+    expect(received).toEqual(frames)
+  }
+  for (const prop of ['turnId', 'userId', 'messageId', 'createdAt']) {
+    respond(stream(JSON.stringify({ ...start, [prop]: null })))
+    await expect(run(vi.fn())).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+  }
 })
 
 test('attach follows a running turn over the same event stream', async () => {

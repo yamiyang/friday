@@ -1,6 +1,17 @@
 import { expect, test, vi } from 'vitest'
 import { RESUME_TASK_MESSAGE } from '../packages/schema/src/index'
-import { resumeTurn } from '../server/resume-turn'
+import { recovery, resumeTurn } from '../server/agent-host/resume-turn'
+
+test('a continuation cannot authorise replay of earlier side effects', () => {
+  const response = { ...failure('PROVIDER_RESPONSE'), retry: true as const }
+  expect(recovery(response, true)).toEqual({
+    ...failure(response.code),
+    resume: RESUME_TASK_MESSAGE,
+  })
+  expect(recovery(response, false)).toEqual(response)
+  expect(recovery(failure(response.code), false)).toHaveProperty('resume')
+  expect(recovery(failure('DENIED'), true)).not.toHaveProperty('resume')
+})
 
 const done = { type: 'done' as const, steps: 1, used: 2, output: 'ok' }
 const failure = (code: string) => ({ type: 'error' as const, code, text: 'failed ' + code })

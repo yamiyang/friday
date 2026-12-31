@@ -19,7 +19,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
 import type { PersonalOptions } from '../server/personal'
-import { transcripts } from '../server/transcripts'
+
 import { RESUME_TASK_MESSAGE } from '../packages/schema/src/index'
 
 const owner = randomUUID()
@@ -422,12 +422,11 @@ test('a closed run connection keeps the turn running and a new connection follow
   })
   const live = await f.run('default', 'still running')
   await live.body!.cancel()
-  // The history lists finished turns only and reports the running turn separately.
   const page = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
-  expect(page).toEqual({
-    turns: [],
-    active: { message: 'still running', createdAt: expect.any(Number) },
-  })
+  expect(page.messages).toMatchObject([
+    { content: 'still running', id: page.active.userId },
+    { id: page.active.messageId, turnId: page.active.turnId, status: 'running', content: '' },
+  ])
   expect(signal.aborted).toBe(false)
   const attached = await f.post('/local/default/v1/attach', { session })
   expect(attached.status).toBe(200)
@@ -441,17 +440,10 @@ test('a closed run connection keeps the turn running and a new connection follow
     const saved = await (
       await f.post(historyPath, { agent: 'default', op: 'read', session })
     ).json()
-    expect(saved).toEqual({
-      turns: [
-        {
-          message: 'still running',
-          createdAt: expect.any(Number),
-          thinking: false,
-          parts: [{ type: 'text', text: 'finished after refresh' }],
-          usage: { steps: 1, used: 1 },
-        },
-      ],
-    })
+    expect(saved.messages).toMatchObject([
+      page.messages[0],
+      { id: page.active.messageId, status: 'completed', content: 'finished after refresh' },
+    ])
   })
   expect(signal.aborted).toBe(false)
   expect((await f.post('/local/default/v1/attach', { session })).status).toBe(404)
@@ -541,14 +533,14 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect(String(init!.body)).not.toContain(agent.apiKey)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({
     ...linkedState,
-    ...heads('first', friend.id),
+    ...heads('hello', friend.id),
     agents: [friday, friend],
   })
   expect((await f.send(friend.id)).messages[1].content).toBe('first')
   await f.stop()
   const unlinked = await fixture(f.files)
   expect(await (await unlinked.post(home + 'state')).json()).toEqual({
-    ...heads('test', friend.id),
+    ...heads('hello', friend.id),
     model: null,
     agents: [friday, friend],
   })
@@ -564,7 +556,7 @@ test('manual override, reset and reconnect keep a separate key and replace obsol
   const custom = { ...inherited, apiKey: randomUUID() }
   expect(await (await f.save(custom)).json()).toEqual({
     ...linkedState,
-    ...heads('inherited'),
+    ...heads('hello'),
     agent: 'available',
   })
   expect((await f.send('default', 'custom')).messages[1].content).toBe('inherited')
@@ -574,32 +566,38 @@ test('manual override, reset and reconnect keep a separate key and replace obsol
   expect((await f.save(inherited)).status).toBe(200)
   expect((await f.send()).messages[3].content).toBe('custom')
   expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
+  expect(await (await f.post(home + 'inherit')).json()).toEqual({
+    ...linkedState,
+    ...heads('hello'),
+  })
   expect((await f.send()).messages[1].content).toBe('inherited')
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + agent.apiKey,
   )
   expect(await (await f.post(home + 'reset')).json()).toEqual({
     ...empty,
-    ...heads(),
+    ...heads('hello'),
     agent: 'available',
   })
   expect((await f.info()).status).toBe(409)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
+  expect(await (await f.post(home + 'inherit')).json()).toEqual({
+    ...linkedState,
+    ...heads('hello'),
+  })
   expect((await f.send()).messages[1].content).toBe('inherited')
   await f.post(home + 'reset')
   await f.stop()
   const restarted = await fixture(f.files, 64, agent)
   expect(await (await restarted.post(home + 'state')).json()).toEqual({
     ...empty,
-    ...heads(),
+    ...heads('hello'),
     agent: 'available',
   })
   expect((await restarted.save(inherited)).status).toBe(400)
   expect((await restarted.run()).status).toBe(409)
   expect(await (await restarted.post(home + 'inherit')).json()).toEqual({
     ...linkedState,
-    ...heads(),
+    ...heads('hello'),
   })
   expect((await restarted.info()).status).toBe(200)
 })
@@ -747,26 +745,25 @@ test('history and the native conversation survive a restart, end together, and i
   await f.stop()
   const g = await fixture(f.files)
   const state = await (await g.post(home + 'state')).json()
-  expect(state.history.default).toMatchObject({ session, preview: 'remember this' })
-  expect(state.history[friend.id].preview).toBe('a different topic')
+  expect(state.history.default).toMatchObject({ session, preview: 'hello' })
+  expect(state.history[friend.id].preview).toBe('hello')
   const items = await (await g.post(historyPath, list)).json()
   expect(items.items).toHaveLength(1)
   expect(items.items[0]).toMatchObject({
     session,
     title: 'remember this',
-    preview: 'remember this',
+    preview: 'hello',
   })
   expect((await g.post(historyPath, read, other)).status).toBe(403)
   expect((await g.post(historyPath, forget, other)).status).toBe(403)
   expect((await g.post(historyPath, { ...read, agent: second.id })).status).toBe(404)
   expect((await (await g.post(historyPath, { ...list, before: 1 })).json()).items).toEqual([])
-  expect((await (await g.post(historyPath, { ...read, before: 1 })).json()).turns).toEqual([])
+  expect((await (await g.post(historyPath, { ...read, before: 1 })).json()).messages).toEqual([])
   const saved = await (await g.post(historyPath, read)).json()
-  expect(saved.turns[0]).toMatchObject({
-    message: 'remember this',
-    thinking: false,
-    parts: [{ type: 'text', text: 'hello' }],
-  })
+  expect(saved.messages).toMatchObject([
+    { content: 'remember this' },
+    { content: 'hello', status: 'completed' },
+  ])
   expect(g.transport).not.toHaveBeenCalled()
   expect((await g.send('default', 'next')).messages[1].content).toBe('remember this')
   const nextSession = randomUUID()
@@ -848,42 +845,36 @@ test('a long conversation is condensed in the background without a blocking noti
   const lastMain = [...f.transport.mock.calls].reverse().find(([, init]) => main(init))!
   expect(String(lastMain[1]!.body)).toContain('Handover note')
   const saved = await (await f.post(historyPath, read)).json()
-  expect(saved.turns).toHaveLength(5)
-  expect(
-    saved.turns.some((turn: { parts: { type: string }[] }) =>
-      turn.parts.some((part) => part.type === 'system'),
-    ),
-  ).toBe(false)
+  expect(saved.messages).toHaveLength(10)
+  expect(JSON.stringify(saved)).not.toContain(notice)
   expect(JSON.stringify(saved)).not.toContain('Handover note')
   // The summary is model context, never a message shown to the reader.
   expect(String(lastMain[1]!.body)).not.toContain(notice)
 })
-test('explains the bare error codes of older transcripts without changing them', async () => {
+test('trace queries are scoped, paged and removed with a session', async () => {
   const f = await fixture()
   await f.save()
-  const database = openAgentStore(join(f.files.root, 'data'))
-  try {
-    const store = database.browser(owner)
-    const log = transcripts(database.db, store.owner, 'default', store.codec)
-    log.begin(session, 'hello').finish({ type: 'error', code: 'PROVIDER_AUTH' })
-    const acted = log.begin(session, '你好')
-    acted.event({ type: 'tool', id: 'a', name: 'fs.write', args: {} })
-    acted.event({ type: 'result', id: 'a', name: 'fs.write', result: 'ok' })
-    acted.finish({ type: 'error', code: 'PROVIDER_AUTH' })
-    log.begin(session, 'hello').finish({ type: 'error', code: 'TIMEOUT' })
-    const { turns } = await (await f.post(historyPath, read)).json()
-    expect(turns[0]).toMatchObject({
-      errorText: expect.stringContaining('rejected the credentials'),
-      retry: true,
-    })
-    expect(turns[1].errorText).toContain('操作可能已执行')
-    expect(turns[1]).not.toHaveProperty('retry')
-    // The connection failed here, so the browser has the words for it.
-    expect(turns[2]).not.toHaveProperty('errorText')
-    expect(log.read(session)!.turns[0]).not.toHaveProperty('errorText')
-  } finally {
-    database.close()
-  }
+  await f.send()
+  const { messages } = await (await f.post(historyPath, read)).json()
+  const request = { agent: 'default', session, turnId: messages[1].turnId, after: 0 }
+  const trace = home + 'trace'
+  const response = await f.post(trace, request)
+  expect(response.status).toBe(200)
+  expect((await response.json()).items.at(-1)).toMatchObject({ title: '执行完成' })
+  for (const bad of [
+    { unknown: true },
+    { agent: 42 },
+    { session: 1 },
+    { turnId: 'x' },
+    { after: 0.2 },
+    { after: -1 },
+  ])
+    expect((await f.post(trace, { ...request, ...bad })).status).toBe(400)
+  for (const bad of [{ agent: second.id }, { session: randomUUID() }, { turnId: randomUUID() }])
+    expect((await f.post(trace, { ...request, ...bad })).status).toBe(404)
+  expect((await f.post(trace, request, other)).status).toBe(403)
+  await f.post(historyPath, forget)
+  expect((await f.post(trace, request)).status).toBe(404)
 })
 test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
   const f = await fixture()
@@ -923,7 +914,7 @@ test('history controls require an owned Agent, valid request fields, and an idle
   await live.body!.cancel()
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
   await vi.waitFor(async () =>
-    expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('STOP'),
+    expect((await (await f.post(historyPath, read)).json()).messages[1].error).toBe('STOP'),
   )
   // The next message can continue from the interrupted one.
   const { messages } = await f.send()
@@ -986,7 +977,8 @@ test('a failed exchange affects Being across sessions without carrying the faile
     message: 'How are you?',
   })
   const events = await result.text()
-  expect(events).toContain('Uneasy.')
+  expect(events).not.toContain('Uneasy.')
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Uneasy.')
   expect(
     f.transport.mock.calls.map(([, i]) => JSON.parse(String(i!.body)).reasoning_effort),
   ).toEqual(['medium', 'high', 'high'])
@@ -1004,21 +996,27 @@ test('continues a task automatically when the model response cannot be parsed', 
     .split('\n')
     .map((line) => JSON.parse(line))
   expect(events.at(-1)).toMatchObject({ type: 'done' })
-  expect(events).toContainEqual({ type: 'system', text: '模型服务暂时异常，正在自动继续任务…' })
+  expect(text).not.toContain('正在自动继续任务')
   expect(f.transport).toHaveBeenCalledTimes(2)
   const first = JSON.parse(String(f.transport.mock.calls[0]![1]!.body))
   const second = JSON.parse(String(f.transport.mock.calls[1]![1]!.body))
   expect(first.messages.at(-1).content).toBe('long task')
   expect(second.messages.at(-1).content).toBe(RESUME_TASK_MESSAGE)
   const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
-  expect(saved.turns).toHaveLength(1)
-  expect(saved.turns[0]).toMatchObject({
-    parts: [
-      { type: 'system', text: '模型服务暂时异常，正在自动继续任务…' },
-      { type: 'text', text: 'hello' },
-    ],
-  })
-  expect(saved.turns[0].error).toBeUndefined()
+  expect(saved.messages).toMatchObject([
+    { content: 'long task' },
+    { content: 'hello', status: 'completed' },
+  ])
+  const trace = await (
+    await f.post(home + 'trace', {
+      agent: 'default',
+      session,
+      turnId: saved.messages[1].turnId,
+      after: 0,
+    })
+  ).json()
+  expect(trace.items.at(-1).run).toBe(2)
+  expect(JSON.stringify(trace)).toContain('正在自动继续任务')
 })
 
 test('reports a recoverable failure after one automatic continuation and keeps a manual retry', async () => {
@@ -1032,12 +1030,12 @@ test('reports a recoverable failure after one automatic continuation and keeps a
     .split('\n')
     .map((line) => JSON.parse(line))
   expect(events.at(-1)).toMatchObject({ type: 'error', code: 'PROVIDER_RESPONSE' })
-  expect(events.filter((event: { type: string }) => event.type === 'system')).toHaveLength(1)
+  expect(events.filter((event: { type: string }) => event.type === 'system')).toHaveLength(0)
   expect(f.transport).toHaveBeenCalledTimes(2)
   const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
-  expect(saved.turns).toHaveLength(1)
-  expect(saved.turns[0]).toMatchObject({ error: 'PROVIDER_RESPONSE', retry: true })
-  expect(saved.turns[0].errorText).toContain('无法解析')
+  expect(saved.messages).toHaveLength(2)
+  expect(saved.messages[1]).toMatchObject({ error: 'PROVIDER_RESPONSE', retry: true })
+  expect(saved.messages[1].errorText).toContain('无法解析')
 })
 
 test('does not continue a task after a provider request that cannot clear', async () => {
@@ -1333,7 +1331,8 @@ test('only a paired live conversation can answer an exact review once', async ()
     .map((row) => JSON.parse(row))
   const { id, note } = events.find((e) => e.type === 'approval')
   expect(note).toContain('outside the workspace')
-  expect(events).toContainEqual({ type: 'tool', id, name: 'sandbox.exec', args })
+  expect(events).toContainEqual({ type: 'approval', id, name: 'sandbox.exec', args, note })
+  expect(data).not.toContain('"type":"tool"')
   const yes = { session, id, allow: true }
   expect((await f.post(path, yes, other)).status).toBe(403)
   expect((await f.post('/local/' + friend.id + '/v1/approve', yes)).status).toBe(409)

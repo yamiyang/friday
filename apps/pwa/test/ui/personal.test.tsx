@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { attachAgent, probe, runAgent, stopAgent, type AgentEvent } from '../../src/agent'
+import {
+  attachAgent,
+  probe,
+  runAgent,
+  stopAgent,
+  type AgentEvent,
+} from '../../src/conversation/agent'
 import type { PersonalState } from '../../src/personal'
 import {
   absent,
@@ -30,8 +36,8 @@ import {
   type FakeDirect,
 } from './fixture'
 
-vi.mock('../../src/agent', async (original) => ({
-  ...(await original<typeof import('../../src/agent')>()),
+vi.mock('../../src/conversation/agent', async (original) => ({
+  ...(await original<typeof import('../../src/conversation/agent')>()),
   approve: vi.fn(),
   attachAgent: vi.fn(),
   probe: vi.fn(),
@@ -303,13 +309,38 @@ const saved = {
   preview: 'saved question',
   updatedAt: 1700000000,
 }
-const savedTurn = {
-  message: 'saved question',
-  createdAt: saved.updatedAt,
-  thinking: false,
-  parts: [{ type: 'text', text: 'saved answer' }],
+const running = {
+  userId: crypto.randomUUID(),
+  messageId: crypto.randomUUID(),
+  turnId: crypto.randomUUID(),
+  createdAt: 1700000100,
 }
-const running = { message: 'still running', createdAt: 1700000100 }
+const savedBase = {
+  createdAt: saved.updatedAt,
+  sessionId: saved.session,
+  turnId: crypto.randomUUID(),
+  status: 'completed',
+}
+const messages = [
+  { ...savedBase, id: crypto.randomUUID(), senderId: 'self', content: 'saved question' },
+  { ...savedBase, id: crypto.randomUUID(), senderId: 'default', content: 'saved answer' },
+  {
+    ...savedBase,
+    turnId: running.turnId,
+    id: running.userId,
+    senderId: 'self',
+    content: 'still running',
+  },
+  {
+    ...savedBase,
+    turnId: running.turnId,
+    id: running.messageId,
+    senderId: 'default',
+    status: 'running',
+    content: '',
+  },
+]
+
 const located = { ...configured, history: { default: saved } }
 const stateWith = (data: object) => data as PersonalState
 
@@ -323,7 +354,7 @@ it('follows a running turn from its saved history after a reload', async () => {
     })
   })
   const shell = await boot(stateWith(located))
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await openRow('Friday')
   await see('saved answer')
   await see('still running')
@@ -355,7 +386,7 @@ it('stops a followed turn on the host and ignores late events after leaving it',
   )
   stopRequest.mockRejectedValueOnce(new Error('offline'))
   const shell = await boot(stateWith(located))
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await openRow('Friday')
   await see('still running')
   await click('停止生成')
@@ -374,14 +405,11 @@ it('stops a followed turn on the host and ignores late events after leaving it',
 it('re-reads history when the turn ended before it could attach and reports an attach failure', async () => {
   attach.mockResolvedValueOnce(false)
   const shell = await boot(stateWith(located))
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   reply({
-    turns: [
-      {
-        ...savedTurn,
-        message: running.message,
-        parts: [{ type: 'text', text: 'finished while away' }],
-      },
+    messages: [
+      ...messages.slice(0, -1),
+      { ...messages[3], status: 'completed', content: 'finished while away' },
     ],
   })
   await openRow('Friday')
@@ -392,7 +420,7 @@ it('re-reads history when the turn ended before it could attach and reports an a
   reply({ items: [{ ...saved, title: 'saved question' }] })
   await click('历史对话')
   await shown('dialog', '历史对话')
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await click('saved question')
   await see('saved answer')
   await see('still running')
@@ -409,7 +437,7 @@ it('drops a followed turn and its late events when a new conversation resets it'
     })
   })
   const shell = await boot(stateWith(located))
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await openRow('Friday')
   await see('still running')
   await click('新对话')
@@ -433,7 +461,7 @@ it('discards a followed turn that resolves after its conversation was reset', as
       }),
   )
   const shell = await boot(stateWith(located))
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await openRow('Friday')
   await see('still running')
   await click('新对话')
@@ -447,7 +475,7 @@ it('discards a followed turn that resolves after its conversation was reset', as
 it('shows saved turns without following a running turn when no local model is configured', async () => {
   const shell = await boot(stateWith({ ...configured, model: null, history: { default: saved } }))
   await click('关闭')
-  reply({ turns: [savedTurn], active: running })
+  reply({ messages, active: running })
   await openRow('Friday')
   await see('saved answer')
   await gone('still running')

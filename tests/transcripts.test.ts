@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { toUSVString } from 'node:util'
 import { afterEach, expect, test } from 'vitest'
-import { transcriptSchema, transcripts } from '../server/transcripts'
+import { transcriptSchema, transcripts } from '../server/conversation/transcripts'
 
 const key = randomBytes(32)
 function codec() {
@@ -71,19 +71,12 @@ function fixture() {
   }
 }
 const done = { type: 'done', steps: 2, used: 18 }
-const usage = { used: 18, steps: 2 }
-const text = (value: string) => ({ type: 'text', text: value })
-const tool = {
-  type: 'tool',
-  id: randomUUID(),
-  name: 'fs.read',
-  args: { path: 'personal_file_name' },
-}
+
 const session = randomUUID()
 type History = ReturnType<typeof transcripts>
 function complete(store: History, message: string, output: string, id = session) {
   const turn = store.begin(id, message)
-  turn.event(text(output))
+
   turn.finish(done, output)
   expect(turn).not.toHaveProperty('previous')
 }
@@ -99,32 +92,15 @@ test('persists ordered plaintext views inside an encrypted SQLite file without r
   const response = 'private reply 🪲'
   const turn = store.begin(session, request)
   expect(turn).not.toHaveProperty('previous')
-  turn.event({ type: 'thinking' })
-  turn.event({ type: 'reasoning', text: 'hidden internal trace' })
-  turn.event(text('First '))
-  turn.event(text('check.'))
-  turn.event(tool)
-  turn.event({ ...tool, type: 'approval' })
-  turn.event({ type: 'result', name: tool.name, id: tool.id, result: 'private result' })
-  turn.event(text(response))
   turn.finish(done, response)
   const again = f.restart()
-  const preview = { session, preview: request, updatedAt: expect.any(Number) }
+  const preview = { session, preview: response, updatedAt: expect.any(Number) }
   expect(again.latest()).toEqual(preview)
   expect(again.list()).toEqual({ items: [{ ...preview, title: request }] })
   expect(again.read(session)).toEqual({
-    turns: [
-      {
-        message: request,
-        createdAt: expect.any(Number),
-        thinking: false,
-        usage,
-        parts: [
-          text('First check.'),
-          { ...tool, status: 'done', result: 'private result' },
-          text(response),
-        ],
-      },
+    messages: [
+      expect.objectContaining({ content: request, senderId: 'self' }),
+      expect.objectContaining({ content: response, senderId: 'default' }),
     ],
   })
   expect(again.latest()!.updatedAt).toBeLessThanOrEqual(Math.floor(Date.now() / 1000))
@@ -139,7 +115,7 @@ test('persists ordered plaintext views inside an encrypted SQLite file without r
   ])
     expect(raw.includes(marker)).toBe(false)
   complete(again, 'next', 'again')
-  expect(again.list().items[0]).toEqual({ ...preview, title: request, preview: 'next' })
+  expect(again.list().items[0]).toEqual({ ...preview, title: request, preview: 'again' })
 })
 
 test('partially completed work survives a crash without leaving active approvals or reaching the next prompt', () => {
@@ -147,55 +123,28 @@ test('partially completed work survives a crash without leaving active approvals
     a = f.store()
   complete(a, 'before', 'complete')
   const pending = a.begin(session, 'unfinished')
-  pending.event(text('preface'))
-  pending.event(tool)
-  pending.event({ ...tool, type: 'approval' })
+  expect(pending).not.toHaveProperty('event')
   const b = f.restart()
-  expect(b.read(session)!.turns[1]).toEqual({
-    createdAt: expect.any(Number),
-    message: 'unfinished',
-    thinking: false,
-    parts: [text('preface')],
-    error: 'INTERRUPTED_TOOL',
-  })
+  expect(b.read(session)!.messages[3]).toMatchObject({ content: '', error: 'INTERRUPTED' })
   const denied = b.begin(session, 'denied write')
   expect(denied).not.toHaveProperty('previous')
-  denied.event(tool)
-  denied.event({ ...tool, type: 'approval' })
+
   denied.finish({ type: 'error', code: 'DENIED' })
   const failed = b.begin(session, 'failed reply')
-  failed.event(text('partial'))
+
   failed.finish({ type: 'error', code: 'PROVIDER_NETWORK' })
   const abort = b.begin(session, 'dropped')
   abort.finish({ type: 'error', code: 'DISCONNECTED' })
-  expect(b.read(session)!.turns.map((t) => t.error)).toEqual([
-    undefined,
-    'INTERRUPTED_TOOL',
-    'DENIED',
-    'PROVIDER_NETWORK',
-    'INTERRUPTED',
-  ])
-  expect(b.read(session)!.turns[3]?.parts).toEqual([text('partial')])
+  expect(
+    b
+      .read(session)!
+      .messages.filter((m) => m.senderId !== 'self')
+      .map((m) => m.error),
+  ).toEqual([undefined, 'INTERRUPTED', 'DENIED', 'PROVIDER_NETWORK', 'INTERRUPTED'])
+  expect(b.read(session)!.messages.at(-1)!.content).toBe('')
   complete(f.restart(), 'after', 'good')
 })
-test('preserves multiple tool results after interruption but skips incomplete tools and keeps messages inert', () => {
-  const f = fixture(),
-    a = f.store()
-  const turn = a.begin(session, 'review')
-  const other = { ...tool, id: randomUUID(), name: 'sandbox.exec', args: { command: 'pwd' } }
-  turn.event(tool)
-  turn.event({ type: 'result', name: tool.name, id: tool.id, result: '', failed: true })
-  turn.event(text('intermediate'))
-  turn.event(other)
-  turn.event({ type: 'result', name: other.name, id: other.id, result: '/fixture' })
-  const b = f.restart()
-  expect(b.read(session)!.turns[0]?.parts).toEqual([
-    { ...tool, status: 'done', result: '', failed: true },
-    text('intermediate'),
-    { ...other, status: 'done', result: '/fixture' },
-  ])
-  expect(b.begin(session, 'next')).not.toHaveProperty('previous')
-})
+
 test('isolates owners, agents, conversations and browser references and deletes through foreign keys', () => {
   const f = fixture(),
     a = f.store(),
@@ -204,24 +153,23 @@ test('isolates owners, agents, conversations and browser references and deletes 
   const other = randomUUID()
   for (const [i, db] of [a, b, c].entries()) {
     complete(db, 'user' + i, 'reply' + i)
-    expect(db.read(session)!.turns).toHaveLength(1)
+    expect(db.read(session)!.messages).toHaveLength(2)
   }
   complete(a, 'topic', 'other reply', other)
   const next = f.store('browser', 'default')
-  expect(next.read(session)!.turns[0]?.message).toBe('user0')
+  expect(next.read(session)!.messages[0]?.content).toBe('user0')
   complete(next, 'new provider', 'new reply')
   complete(a, 'back', 'fresh reply')
   expect(a.remove(session)).toBe(true)
   expect(a.read(session)).toBeUndefined()
   expect(a.latest()!.session).toEqual(other)
-  expect(b.read(session)!.turns[0]?.message).toBe('user1')
-  expect(c.read(session)!.turns[0]?.message).toBe('user2')
+  expect(b.read(session)!.messages[0]?.content).toBe('user1')
+  expect(c.read(session)!.messages[0]?.content).toBe('user2')
   const last = b.begin(session, 'another tool')
-  last.event(tool)
-  last.event({ type: 'result', id: tool.id, name: tool.name, result: 'ok' })
+
   last.finish(done, 'ok')
   f.db.exec('DELETE FROM agents')
-  for (const table of ['conversations', 'messages', 'tool_calls'])
+  for (const table of ['chat_sessions', 'chat_messages'])
     expect(f.db.prepare('SELECT count(*) AS n FROM ' + table).get()!.n).toBe(0)
 })
 test('retains full responses and clips previews without splitting Unicode', () => {
@@ -235,7 +183,7 @@ test('retains full responses and clips previews without splitting Unicode', () =
   expect(clip.length).toBeLessThan(250)
   expect(clip.endsWith('…')).toBe(true)
   expect(toUSVString(clip)).toBe(clip)
-  expect(b.read(session)!.turns[0]).toMatchObject({ message, parts: [text(huge)] })
+  expect(b.read(session)!.messages.map((m) => m.content)).toEqual([message, huge])
 })
 test('paginates conversations and chronological turns with monotonic cursors even within one second', () => {
   const f = fixture(),
@@ -250,26 +198,34 @@ test('paginates conversations and chronological turns with monotonic cursors eve
   expect([...page.items, ...older.items].map((t) => t.session)).toEqual([...sessions].reverse())
   for (let i = 0; i < 25; i++) complete(a, 'chat ' + i, 'yes', session)
   const turns = a.read(session)!
-  expect(turns.turns).toHaveLength(20)
+  expect(turns.messages).toHaveLength(40)
   const early = a.read(session, turns.before)!
   expect(early.before).toBeUndefined()
-  expect([...early.turns, ...turns.turns].map((t) => t.message)).toEqual(
-    Array.from({ length: 25 }, (_, i) => 'chat ' + i),
-  )
-  expect(a.read(session, 1)).toEqual({ turns: [] })
+  expect(
+    [...early.messages, ...turns.messages]
+      .filter((m) => m.senderId === 'self')
+      .map((m) => m.content),
+  ).toEqual(Array.from({ length: 25 }, (_, i) => 'chat ' + i))
+  expect(a.read(session, 1)).toEqual({ messages: [] })
 })
-test('bounds page bytes even when tool results dominate and keeps each turn intact', () => {
+test('bounds page bytes even for large responses and keeps each turn intact', () => {
   const f = fixture(),
     a = f.store()
   for (let i = 0; i < 4; i++) {
     const turn = a.begin(session, 'turn ' + i)
-    turn.event(tool)
-    turn.event({ type: 'result', id: tool.id, name: tool.name, result: 'x'.repeat(810000) })
-    turn.finish(done, 'OK')
+    turn.finish(done, 'x'.repeat(810000))
   }
   const newest = a.read(session)!
-  expect(newest.turns.map((t) => t.message)).toEqual(['turn 2', 'turn 3'])
-  expect(a.read(session, newest.before)!.turns.map((t) => t.message)).toEqual(['turn 0', 'turn 1'])
+  expect(newest.messages.filter((m) => m.senderId === 'self').map((m) => m.content)).toEqual([
+    'turn 2',
+    'turn 3',
+  ])
+  expect(
+    a
+      .read(session, newest.before)!
+      .messages.filter((m) => m.senderId === 'self')
+      .map((m) => m.content),
+  ).toEqual(['turn 0', 'turn 1'])
 })
 test('stale writers cannot overwrite a newer turn or put back a deleted conversation', () => {
   const f = fixture(),
@@ -283,38 +239,29 @@ test('stale writers cannot overwrite a newer turn or put back a deleted conversa
   expect(a.read(session)).toBeUndefined()
   complete(a, 'new', 'answer')
   expect(() => live.finish(done, 'old')).toThrow()
-  expect(a.read(session)!.turns).toHaveLength(1)
+  expect(a.read(session)!.messages).toHaveLength(2)
 })
-test('rejects unknown, mismatched, and duplicate tool results without changing history', () => {
-  const a = fixture().store()
-  const writer = a.begin(session, 'tool check')
-  const result = { type: 'result', id: tool.id, name: tool.name, result: 'ok' }
-  expect(() => writer.event(result)).toThrow('INVALID_RESULT')
-  writer.event(tool)
-  expect(() => writer.event({ ...result, name: 'other' })).toThrow('INVALID_RESULT')
-  writer.event(result)
-  expect(() => writer.event(result)).toThrow('INVALID_RESULT')
-  writer.finish(done, 'answer')
-  expect(a.read(session)!.turns[0]!.parts).toEqual([
-    { ...tool, result: 'ok', status: 'done' },
-    text('answer'),
-  ])
-})
+
 test('a completed turn rejects late chunks and terminal events without changing its content', () => {
   const a = fixture().store()
   const writer = a.begin(session, 'question')
-  writer.event(text('clean'))
+
   writer.finish(done, 'clean')
-  expect(() => writer.event(text('x'.repeat(17000)))).toThrow('STALE_TURN')
+
   expect(() => writer.finish(done, 'late')).toThrow('STALE_TURN')
-  expect(a.read(session)!.turns[0]!.parts).toEqual([text('clean')])
+  expect(a.read(session)!.messages[1]!.content).toBe('clean')
   complete(a, 'next', 'reply')
 })
 test('empty or missing final answers cannot be replayed', () => {
   const a = fixture().store()
   a.begin(session, 'empty').finish(done, '   ')
   a.begin(session, 'missing').finish(done)
-  expect(a.read(session)!.turns.map((t) => t.error)).toEqual(['INTERRUPTED', 'INTERRUPTED'])
+  expect(
+    a
+      .read(session)!
+      .messages.filter((m) => m.senderId !== 'self')
+      .map((m) => m.error),
+  ).toEqual(['INTERRUPTED', 'INTERRUPTED'])
   complete(a, 'again', 'reply')
 })
 test('binds encrypted rows to their scope and rolls back failed writes atomically', () => {
@@ -324,38 +271,26 @@ test('binds encrypted rows to their scope and rolls back failed writes atomicall
   const other = randomUUID()
   complete(a, 'other', 'reply', other)
   f.db.exec(
-    "CREATE TRIGGER reject_finish BEFORE UPDATE ON messages WHEN new.seq=3 AND length(old.body)>0 BEGIN SELECT RAISE(ABORT,'write failed'); END",
+    "CREATE TRIGGER reject_finish BEFORE UPDATE ON chat_messages WHEN new.seq=6 AND length(old.body)>0 BEGIN SELECT RAISE(ABORT,'write failed'); END",
   )
   const interrupted = a.begin(session, 'failed commit')
   expect(() => interrupted.finish(done, 'discard')).toThrow()
   expect(() => interrupted.finish(done, 'discard')).toThrow('STALE_TURN')
-  expect(a.read(session)!.turns.at(-1)!.error).toBe('INTERRUPTED')
-  expect(a.read(session)!.turns[0]!.message).toEqual('unchanged')
+  expect(a.read(session)!.messages.at(-1)!.error).toBe('INTERRUPTED')
+  expect(a.read(session)!.messages[0]!.content).toEqual('unchanged')
   f.db.exec(
-    'DROP TRIGGER reject_finish; UPDATE messages SET body=(SELECT body FROM messages ORDER BY seq DESC LIMIT 1)',
+    'DROP TRIGGER reject_finish; UPDATE chat_messages SET body=(SELECT body FROM chat_messages ORDER BY seq DESC LIMIT 1)',
   )
   expect(() => a.read(other)).toThrow()
 })
 
-test('saves system messages, titles and the explanation of a failure as separate fields', () => {
-  const f = fixture()
-  const session = randomUUID()
-  const turn = f.store().begin(session, 'hi')
-  const id = randomUUID()
-  turn.event({ type: 'system', text: 'Condensing' })
-  turn.event({ type: 'system', text: '…' })
-  turn.event(text('Answer'))
-  turn.event({ type: 'tool', id, name: 'look', title: 'Look', args: {} })
-  turn.event({ type: 'result', id, name: 'look', result: 'ok' })
-  turn.finish({ type: 'error', code: 'NEW_CODE', text: 'Try later.', retry: true })
-  expect(f.restart().read(session)!.turns[0]).toMatchObject({
-    parts: [
-      { type: 'system', text: 'Condensing…' },
-      text('Answer'),
-      { type: 'tool', id, name: 'look', title: 'Look', result: 'ok' },
-    ],
-    error: 'NEW_CODE',
-    errorText: 'Try later.',
-    retry: true,
-  })
+test('keeps only the terminal recovery action and error text', () => {
+  const a = fixture().store()
+  a.begin(session, 'q').finish({ type: 'error', code: 'NEW_CODE', text: 'Try later.', retry: true })
+  a.begin(session, 'more').finish({ type: 'error', code: 'NETWORK', resume: 'continue' })
+  a.begin(session, 'stop').finish({ type: 'error', code: 'STOP' })
+  const { messages } = a.read(session)!
+  expect(messages[1]).toMatchObject({ error: 'NEW_CODE', errorText: 'Try later.', retry: true })
+  expect(messages[3]).toMatchObject({ resume: 'continue' })
+  expect(messages[5]).toMatchObject({ status: 'stopped' })
 })

@@ -2,10 +2,10 @@ import { Column } from 'motmot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Markdown } from '../../src/components/Markdown'
-import { MessageItem, type MessageItemProps } from '../../src/components/MessageItem'
+import { MessageItem, type MessageItemProps } from '../../src/conversation/MessageItem'
 import { clock } from '../../src/lib/format'
 import type { OptionsReplyHandler } from '../../src/lib/options'
-import { AgentPart } from '../../src/Thread'
+import { Disclosure, CopyButton } from '../../src/components/ui'
 import {
   absent,
   all,
@@ -103,25 +103,25 @@ describe('sharpness', () => {
       })
     }
     await page.viewport(width, 900)
-    const tool = { type: 'tool' as const, id: 'a', name: 'sandbox.exec', args: { command: 'date' } }
-    const parts = [0, 1].map(() => ({ ...tool, status: 'done' as const, result: 'exit=0' }))
-    const turn = { createdAt: 1, message: '', thinking: false, parts, usage: { used: 1, steps: 1 } }
-    const memories = [new Map(), new Map()]
+    const parts = [0, 1, 2]
     const item = { message: { id: '1', createdAt: 1800000000, text: '正文' }, onCopy: vi.fn() }
     mount(
       <Column>
         <MessageItem {...item} mine />
         {parts.map((_, i) => (
-          <MessageItem {...item} mine={false} first={!i} last={!!i}>
-            <AgentPart turn={turn} index={i} memory={memories[i]!} vote={vi.fn()} reuse={vi.fn()} />
+          <MessageItem {...item} mine={false} first={!i} last={i === parts.length - 1}>
+            <Disclosure title="sandbox.exec" status="已完成">
+              <CopyButton value="exit=0" />
+            </Disclosure>
           </MessageItem>
         ))}
       </Column>,
     )
     await click('展开sandbox.exec，已完成')
     await click('展开sandbox.exec，已完成')
-    await count('button', '收起sandbox.exec，已完成', 2)
-    await count('button', '复制', 4)
+    await click('展开sandbox.exec，已完成')
+    await count('button', '收起sandbox.exec，已完成', 3)
+    await count('button', '复制', 5)
     expect(CanvasRenderingContext2D.prototype.drawImage).toHaveBeenCalled()
     expect(blurred).toEqual([])
     // The left edge of the bubble runs through both rows without a notch.

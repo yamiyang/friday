@@ -1,6 +1,6 @@
 import QRCode from 'qrcode'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
-import { probe } from '../../src/agent'
+import { probe } from '../../src/conversation/agent'
 import { Dialog } from '../../src/components/Dialog'
 import { CopyButton } from '../../src/components/ui'
 import { Add, Connect, Invite, Profile, type Connection } from '../../src/Dialogs'
@@ -26,8 +26,8 @@ import {
 } from './canvas'
 import { deferred, fakeDirect, live } from './fixture'
 
-vi.mock('../../src/agent', async (original) => ({
-  ...(await original<typeof import('../../src/agent')>()),
+vi.mock('../../src/conversation/agent', async (original) => ({
+  ...(await original<typeof import('../../src/conversation/agent')>()),
   probe: vi.fn(),
 }))
 vi.mock('../../src/direct', async (original) => ({
@@ -98,21 +98,24 @@ it('keeps a failed connection editable and connects after a successful retry', a
   await gone(/连接失败/)
 })
 
-it.each(['success', 'failure'])('aborts verification on close and ignores a late %s', async (end) => {
-  const onChange = vi.fn()
-  const check = deferred<typeof info>()
-  vi.mocked(probe).mockReturnValueOnce(check.promise)
-  mount(<Connect onChange={onChange} />)
-  await fillAfter('服务地址', config.token)
-  await press('{Enter}')
-  await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce())
-  close()
-  expect(vi.mocked(probe).mock.calls[0]![1]!.aborted).toBe(true)
-  if (end === 'success') check.resolve(info)
-  else check.reject(new Error())
-  await check.promise.catch(() => {})
-  expect(onChange).not.toHaveBeenCalled()
-})
+it.each(['success', 'failure'])(
+  'aborts verification on close and ignores a late %s',
+  async (end) => {
+    const onChange = vi.fn()
+    const check = deferred<typeof info>()
+    vi.mocked(probe).mockReturnValueOnce(check.promise)
+    mount(<Connect onChange={onChange} />)
+    await fillAfter('服务地址', config.token)
+    await press('{Enter}')
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce())
+    close()
+    expect(vi.mocked(probe).mock.calls[0]![1]!.aborted).toBe(true)
+    if (end === 'success') check.resolve(info)
+    else check.reject(new Error())
+    await check.promise.catch(() => {})
+    expect(onChange).not.toHaveBeenCalled()
+  },
+)
 
 it('lists the available tools without exposing the token', async () => {
   const onChange = vi.fn()

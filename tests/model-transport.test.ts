@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { resilientTransport } from '../server/model-transport'
+import { resilientTransport } from '../server/agent-host/model-transport'
 
 test('passes a successful response through without retrying', async () => {
   const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response('ok'))

@@ -1,7 +1,7 @@
 import { Column, Control, mot, Row, View } from 'motmot'
 import { Image } from 'motmot-ui'
 import QRCode from 'qrcode'
-import { probe, type AgentConfig, type AgentInfo } from './agent'
+import { probe, type AgentConfig, type AgentInfo } from './conversation/agent'
 import { Alert, Avatar, Button, Choice, CopyButton, Disclosure, Field, Txt } from './components/ui'
 import { restoreIdentity, type Direct } from './direct'
 
@@ -80,7 +80,9 @@ export const Connect = mot<{ link?: Connection; onChange: (v?: Connection) => vo
           <Hint>
             仅本页有效。请勿填入模型 API Key。Being 服务和模型提供方可读取发给它们的内容。
           </Hint>
-          {failed.value && <Alert key="alert" text="连接失败，请检查网关地址、令牌和允许的来源。" />}
+          {failed.value && (
+            <Alert key="alert" text="连接失败，请检查网关地址、令牌和允许的来源。" />
+          )}
           <Button key="submit" tone="primary" disabled={!ready} onClick={() => void submit()}>
             {busy.value ? '验证中…' : '验证并连接'}
           </Button>
@@ -163,7 +165,9 @@ export const Add = mot<{ direct: Direct; invite: string; open: (id: string) => v
             }}
             onSubmit={() => void submit()}
           />
-          {failed.value && <Alert key="alert" text="无法添加，请检查是否为有效的他人公钥或邀请链接。" />}
+          {failed.value && (
+            <Alert key="alert" text="无法添加，请检查是否为有效的他人公钥或邀请链接。" />
+          )}
           <Button
             key="submit"
             tone="primary"

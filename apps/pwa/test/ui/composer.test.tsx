@@ -1,6 +1,6 @@
 import { createIdentity } from '@friday/core'
 import { afterEach, expect, it, vi } from 'vitest'
-import { Composer, type ComposerProps } from '../../src/components/Composer'
+import { Composer, type ComposerProps } from '../../src/conversation/Composer'
 import { LocalDraft } from '../../src/lib/drafts'
 import {
   absent,

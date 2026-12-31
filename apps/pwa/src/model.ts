@@ -1,9 +1,10 @@
 import { signal } from 'motmot'
+import { messageCards, messagePlugins } from './cards/catalog'
 import { emptyBoard, type Board } from '@friday/schema'
-import { createBeingBoards } from './being-boards'
+import { createBeingBoards } from './cards/host/being-boards'
 import type { BoardPair, Direct, DirectState } from './direct'
-import { createConversations } from './conversations'
-import type { Scope } from './lib/card-templates'
+import { createConversations } from './conversation/conversations'
+import type { Scope } from './cards/templates'
 import type { Connection } from './Dialogs'
 import { announce } from './host'
 import { loadPersonal, localConnection, type PersonalState } from './personal'
@@ -40,6 +41,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     const profile = state?.agents.find((agent) => agent.id === id)
     return state && profile ? localConnection(state, profile) : remote.value
   })
+  const cardDialog = signal<import('motmot').Node | undefined>(undefined)
   const beings = createBeingBoards()
   // A gateway connection has its own row and cannot replace a local Agent.
   const gatewayId = initial ? 'remote' : 'agent'
@@ -209,6 +211,33 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     snapshot,
     selected,
     panel,
+    cardDialog,
+    messagePlugins,
+    messageCards(
+      agent: string,
+      message: import('@friday/schema').ChatMessage,
+      position: 'before' | 'after',
+    ) {
+      const boards = boardsOf(agent)!
+      const { id: messageId, turnId, sessionId, senderId, createdAt, status } = message
+      return messageCards(
+        {
+          agent,
+          messageId,
+          turnId,
+          sessionId,
+          senderId,
+          createdAt,
+          status,
+          data: boards.session.data,
+          show: (node) => {
+            cardDialog.value = node
+          },
+        },
+        position,
+        boards.public.data.disabledCards,
+      )
+    },
     invite,
     toast,
     conversations,

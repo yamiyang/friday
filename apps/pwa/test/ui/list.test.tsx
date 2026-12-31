@@ -2,7 +2,7 @@ import { Column, mot, signal, type Handle } from 'motmot'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Disclosure, Txt } from '../../src/components/ui'
-import { MessageList, type Item } from '../../src/components/MessageList'
+import { MessageList, type Item } from '../../src/conversation/MessageList'
 import { mountCanvases, selecting } from '../../src/host'
 import {
   canvasOf,

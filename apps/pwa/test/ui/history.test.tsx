@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { approve, runAgent, type AgentEvent } from '../../src/agent'
+import { approve, runAgent, type AgentEvent } from '../../src/conversation/agent'
 import {
   absent,
   all,
@@ -30,8 +30,8 @@ import {
   type FakeDirect,
 } from './fixture'
 
-vi.mock('../../src/agent', async (original) => ({
-  ...(await original<typeof import('../../src/agent')>()),
+vi.mock('../../src/conversation/agent', async (original) => ({
+  ...(await original<typeof import('../../src/conversation/agent')>()),
   approve: vi.fn(),
   runAgent: vi.fn(),
 }))
@@ -50,22 +50,19 @@ const earlier = {
   preview: 'Another topic',
   updatedAt: 1600000000,
 }
-const text = (value: string) => [{ type: 'text', text: value }]
-const turn = {
-  message: latest.preview,
-  createdAt: latest.updatedAt,
-  thinking: false,
-  parts: text('saved answer'),
-  usage: { steps: 2, used: 120 },
+function pair(
+  content: string,
+  output: string,
+  createdAt = latest.updatedAt,
+  sessionId = latest.session,
+) {
+  const base = { sessionId, createdAt, turnId: crypto.randomUUID(), status: 'completed' }
+  return [
+    { ...base, id: crypto.randomUUID(), senderId: 'self', content },
+    { ...base, id: crypto.randomUUID(), senderId: 'default', content: output },
+  ]
 }
-const tool = {
-  type: 'tool',
-  name: 'fs.read',
-  id: crypto.randomUUID(),
-  args: { path: 'a' },
-  status: 'done',
-  result: 'saved result',
-}
+const saved = pair(latest.preview, 'saved answer')
 const state = {
   model: { baseURL: 'https://example.invalid', model: 'fake' },
   agents: [primary, second],
@@ -91,7 +88,7 @@ async function boot(data: unknown = state) {
   app(direct)
   await shown('button', /^Friday，/)
 }
-async function restored(data: object = { turns: [turn] }) {
+async function restored(data: object = { messages: saved }) {
   await boot()
   reply(data)
   await openRow('Friday')
@@ -124,11 +121,46 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('queries only the selected trace on demand and recovers when a page is unavailable', async () => {
+  await restored()
+  expect(http).toHaveBeenCalledTimes(2)
+  reply({}, 404)
+  await click('查看执行过程')
+  await see('执行记录暂不可用或已过期。')
+  expect(payload()).toEqual({
+    agent: 'default',
+    session: latest.session,
+    turnId: saved[1]!.turnId,
+    after: 0,
+  })
+  expect(http.mock.calls.at(-1)![0]).toBe('/local/v1/trace')
+  const item = { seq: 1, run: 1, at: latest.updatedAt, title: '思考过程', detail: '检查文件' }
+  reply({
+    items: [item, { ...item, seq: 2, title: '工具结果', failed: true }],
+    next: 2,
+    incomplete: true,
+  })
+  await click('重试')
+  await see('部分记录未保存或已截断。')
+  await click('展开思考过程')
+  await see('检查文件')
+  reply({}, 503)
+  await click('下一页')
+  await see('执行记录暂不可用或已过期。')
+  reply({ items: [{ ...item, seq: 2, title: '完成', detail: undefined }] })
+  await click('重试')
+  await see('完成')
+  expect(payload().after).toBe(2)
+  await click('关闭')
+  await absent('dialog')
+  await see('saved answer')
+})
+
 it('restores a saved conversation once and keeps its session for new and older turns', async () => {
   await boot()
-  await shown('button', 'Friday，Being，我：last question')
+  await shown('button', 'Friday，Being，last question')
   expect(http).toHaveBeenCalledOnce()
-  reply({ turns: [turn], before: 27 })
+  reply({ messages: saved, before: 27 })
   await openRow('Friday')
   await see('saved answer')
   expect(payload()).toEqual({ agent: 'default', op: 'read', session: latest.session })
@@ -149,9 +181,9 @@ it('restores a saved conversation once and keeps its session for new and older t
   await send('next')
   await see('new answer next')
   expect(vi.mocked(runAgent).mock.calls[0]![1]).toBe(latest.session)
-  reply({ turns: [{ ...turn, message: 'previous question', parts: [tool] }] })
+  reply({ messages: pair('previous question', 'saved result') })
   await click('加载更早的消息')
-  await click('展开fs.read，已完成')
+  await count('button', '查看执行过程', 3)
   await see('saved result')
   expect(payload()).toEqual({ agent: 'default', op: 'read', session: latest.session, before: 27 })
   const top = (value: string) =>
@@ -179,7 +211,7 @@ it('keeps a draft per session and pages through saved conversations', async () =
   await click('更早的对话')
   await listed(2)
   expect(payload()).toEqual({ agent: 'default', op: 'list', before: 35 })
-  reply({ turns: [{ ...turn, message: 'another', parts: text('old answer') }] })
+  reply({ messages: pair('another', 'old answer', earlier.updatedAt, earlier.session) })
   await click(earlier.title)
   await see('old answer')
   await absent('dialog')
@@ -189,7 +221,7 @@ it('keeps a draft per session and pages through saved conversations', async () =
   expect(vi.mocked(runAgent).mock.calls[1]![1]).toBe(earlier.session)
   await fill('消息', 'draft B')
   await browse()
-  reply({ turns: [turn] })
+  reply({ messages: saved })
   await click(latest.title)
   await see('saved answer')
   await gone('old answer')
@@ -203,32 +235,27 @@ it('keeps a draft per session and pages through saved conversations', async () =
 
 it('rejects saved approvals, retries failed reads and never offers to rerun a tool', async () => {
   await boot()
-  reply({ turns: [{ ...turn, parts: [{ ...tool, status: 'approval' }] }] })
+  reply({ messages: [{ ...saved[1], status: 'approval' }] })
   await openRow('Friday')
   await see('无法读取历史消息。')
   await absent('textbox', '消息')
   await absent('button', '允许一次')
-  const interrupted = {
-    message: 'unfinished',
-    createdAt: 1700000001,
-    thinking: false,
-    parts: [tool],
-    error: 'INTERRUPTED',
-  }
-  reply({ turns: [interrupted], before: 18 })
+  const interrupted = pair('unfinished', '')
+  reply({
+    messages: [interrupted[0], { ...interrupted[1], status: 'failed', error: 'INTERRUPTED' }],
+    before: 18,
+  })
   await click('重试')
-  await see(/本轮对话已中断/)
+  await see(/回复中断/)
   await gone('saved result')
-  await click('展开fs.read，已完成')
-  await see('saved result')
   await absent('button', '允许一次')
   await absent('button', '重试')
   reply({ error: 'secret' }, 500)
   await click('加载更早的消息')
   await see('无法读取历史消息。')
-  await see('saved result')
+  await see('unfinished')
   expect(exposed()).not.toContain('secret')
-  reply({ turns: [turn] })
+  reply({ messages: saved })
   await click('重试')
   await see('saved answer')
   expect(payload()).toEqual({ agent: 'default', op: 'read', session: latest.session, before: 18 })
@@ -245,7 +272,7 @@ it('does not let a slow read replace a newer conversation', async () => {
   await click('新对话')
   expect(signal.aborted).toBe(true)
   await send('independent')
-  finish({ turns: [turn] })
+  finish({ messages: saved })
   await see('new answer independent')
   await gone('saved answer')
   await gone('无法读取历史消息。')
@@ -389,14 +416,11 @@ it('recovers from an unreadable conversation by deleting it', async () => {
 })
 
 it('keeps the reading position when older messages arrive', async () => {
-  const page1 = Array.from({ length: 30 }, (_, i) => ({
-    ...turn,
-    createdAt: turn.createdAt + i,
-    message: 'question ' + i,
-    parts: text('answer ' + i),
-  }))
+  const page1 = Array.from({ length: 30 }, (_, i) =>
+    pair('question ' + i, 'answer ' + i, latest.updatedAt + i),
+  ).flat()
   await boot()
-  reply({ turns: page1, before: 9 })
+  reply({ messages: page1, before: 9 })
   await openRow('Friday')
   await see('answer 29')
   wheel(-20_000)
@@ -404,12 +428,10 @@ it('keeps the reading position when older messages arrive', async () => {
   const top = () =>
     page.getByText('answer 2', { exact: true }).element().getBoundingClientRect().top
   const before = top()
-  const older = page1.slice(0, 5).map((item, i) => ({
-    ...item,
-    createdAt: turn.createdAt - 100 + i,
-    parts: text('older ' + i),
-  }))
-  reply({ turns: older })
+  const older = Array.from({ length: 5 }, (_, i) =>
+    pair('q ' + i, 'older ' + i, latest.updatedAt - 100 + i),
+  ).flat()
+  reply({ messages: older })
   await click('加载更早的消息')
   await absent('button', '加载更早的消息')
   await expect.poll(() => Math.abs(top() - before)).toBeLessThanOrEqual(1)
@@ -418,18 +440,16 @@ it('keeps the reading position when older messages arrive', async () => {
 })
 
 it('leaves the reader in place while an answer grows below', async () => {
-  const turns = Array.from({ length: 60 }, (_, i) => ({
-    ...turn,
-    createdAt: turn.createdAt + i,
-    parts: text('answer ' + i),
-  }))
+  const messages = Array.from({ length: 60 }, (_, i) =>
+    pair('q ' + i, 'answer ' + i, latest.updatedAt + i),
+  ).flat()
   let emit!: (event: AgentEvent) => void
   vi.mocked(runAgent).mockImplementation((_config, _session, _text, push) => {
     emit = push
     return new Promise(() => {})
   })
   await boot()
-  reply({ turns })
+  reply({ messages })
   await openRow('Friday')
   await see('answer 59')
   await send('go')
@@ -440,12 +460,12 @@ it('leaves the reader in place while an answer grows below', async () => {
     page.getByText('answer 2', { exact: true }).element().getBoundingClientRect().top
   const before = top()
   emit({ type: 'text', text: 'first' })
-  emit({ type: 'tool', id: 'a', name: 'fs.read', args: {} })
+  emit({ type: 'reasoning', text: 'not part of the message' })
   await gone('等待模型响应…')
   expect(top()).toBe(before)
   wheel(20_000)
   await see('first')
-  await shown('button', '展开fs.read，执行中')
+  await gone('not part of the message')
 })
 
 it('never opens the new-chat draft while it restores, and keeps reads per Being', async () => {
@@ -458,12 +478,13 @@ it('never opens the new-chat draft while it restores, and keeps reads per Being'
   await openRow('Friday')
   await see('正在读取历史消息…')
   expect(drafts).not.toHaveBeenCalledWith('agent')
-  await shown('button', 'Friday，Being，我：last question')
+  await shown('button', 'Friday，Being，last question')
   await openRow('Saturday')
   await fill('消息', 'unrelated')
-  finish({ turns: [turn] })
+  finish({ messages: saved })
   await holds('消息', 'unrelated')
   await gone('saved answer')
+  await shown('button', 'Friday，Being，saved answer')
   await openRow('Friday')
   await see('saved answer')
   await holds('消息', '')
@@ -506,14 +527,14 @@ it('keeps the cursor when the last item of a page is deleted', async () => {
 })
 
 it('blocks sending but not writing while older messages load', async () => {
-  await restored({ turns: [turn], before: 12 })
+  await restored({ messages: saved, before: 12 })
   const finish = hold()
   await click('加载更早的消息')
   await fill('消息', 'pending prompt')
   await press('{Enter}')
   await expect.element(await one('button', '发送')).toBeDisabled()
   await expect.element(await one('button', '历史对话')).toBeDisabled()
-  finish({ turns: [] })
+  finish({ messages: [] })
   await expect.element(await one('button', '发送')).toBeEnabled()
   await holds('消息', 'pending prompt')
   expect(runAgent).not.toHaveBeenCalled()
