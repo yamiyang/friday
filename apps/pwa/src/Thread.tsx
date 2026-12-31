@@ -34,6 +34,31 @@ function Output({ text }: { text: string }) {
   )
 }
 
+/** A component of its own, so a closed card never builds or lays out its output. */
+const ToolDetail = mot<{ tool: Tool }>(() => ({ tool }) => (
+  <Column gap={6} padding={6} paddingTop={0}>
+    {Object.keys(tool.args).length > 0 && (
+      <>
+        <Txt muted fontSize={12}>
+          调用参数
+        </Txt>
+        <Output text={JSON.stringify(tool.args, null, 2)} />
+      </>
+    )}
+    {tool.status === 'done' && (
+      <>
+        <Row alignItems="center" justifyContent="space-between">
+          <Txt muted fontSize={12}>
+            执行结果
+          </Txt>
+          <CopyButton value={tool.result!} />
+        </Row>
+        <Output text={tool.result || '（无输出）'} />
+      </>
+    )}
+  </Column>
+))
+
 const undecided = () => ({ choice: signal<boolean | undefined>(undefined), failed: signal('') })
 
 const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }>(() => {
@@ -68,34 +93,14 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }
     return (
       <Card color={waiting ? c.warn : c.line} padding={6}>
         <Disclosure
-          open={waiting || done}
+          open={waiting}
           title={tool.title ?? tool.name}
           icon={waiting ? ShieldAlert : Terminal}
           status={status}
           statusColor={tool.failed ? c.err : done ? c.ok : c.muted}
           memory={memory}
         >
-          <Column gap={6} padding={6} paddingTop={0}>
-            {Object.keys(tool.args).length > 0 && (
-              <>
-                <Txt muted fontSize={12}>
-                  调用参数
-                </Txt>
-                <Output text={JSON.stringify(tool.args, null, 2)} />
-              </>
-            )}
-            {done && (
-              <>
-                <Row alignItems="center" justifyContent="space-between">
-                  <Txt muted fontSize={12}>
-                    执行结果
-                  </Txt>
-                  <CopyButton value={tool.result!} />
-                </Row>
-                <Output text={tool.result || '（无输出）'} />
-              </>
-            )}
-          </Column>
+          <ToolDetail tool={tool} />
         </Disclosure>
         {waiting && choice.value === undefined && (
           <Column gap={8} padding={6} paddingTop={0}>
