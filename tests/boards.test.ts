@@ -204,6 +204,19 @@ test('a newly paired browser ends the stream of the previous one', async () => {
   await vi.waitFor(() => expect(page.ended()).toBe(true))
 })
 
+test('the supplied name badge stays steady through a turn and returns to the idle mood', () => {
+  const badge = cards.find((card) => card.id === 'being.badge')!
+  const view = (status: string) =>
+    renderCard(badge, {
+      public: { being: { mood: '平静' } },
+      session: { being: { status } },
+    })
+  for (const status of ['思考中', '使用工具', '等待授权', '回复中']) {
+    expect(view(status)).toMatchObject({ children: [{ text: '执行中' }] })
+  }
+  expect(view('')).toMatchObject({ children: [{ text: '平静' }] })
+})
+
 test('maps native events and states to short labels', () => {
   const steps = [
     [{ type: 'reasoning' }, '思考中', ''],

@@ -1,10 +1,10 @@
-import { Column, Row } from 'motmot'
+import { mot, Row, ScrollView } from 'motmot'
 import { z } from 'zod'
 import type { MessagePlugin } from '../../host/message'
 import { Card, Txt } from '../../../components/ui'
+import { createFeed } from './feed'
 
 const projection = z.object({
-  status: z.string(),
   execution: z.object({
     turnId: z.string(),
     messageId: z.string(),
@@ -14,6 +14,92 @@ const projection = z.object({
     recent: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })).max(5),
   }),
 })
+type Snapshot = z.infer<typeof projection>['execution']
+
+const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
+  const scroller = ref()
+  const feed = createFeed()
+  const rows = signal(feed.rows.slice())
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let pending: Snapshot | undefined
+  let previous: Snapshot | undefined
+  let frame = 0
+  let following = true
+  let moving = false
+  let trimming = false
+  let lastFrame = 0
+
+  function animate(now: number) {
+    frame = 0
+    if (pending) feed.update(pending, now)
+    const changed = feed.advance(reduced ? Infinity : now) || !!pending
+    pending = undefined
+    // Evicting a row moves the scroll anchor; it is not a manual scroll.
+    trimming = rows.value.length > 0 && rows.value[0] !== feed.rows[0]
+    if (changed) rows.value = feed.rows.slice()
+    const { scrollTop, scrollHeight, clientHeight } = scroller.current!.scrollMetrics()!
+    const gap = scrollHeight - clientHeight - scrollTop
+    if (following && gap > 0) {
+      const dt = Math.max(1, Math.min(now - lastFrame, 48))
+      moving = true
+      scroller.current!.scrollTo(
+        scrollTop + (reduced || gap < 1 ? gap : gap * (1 - Math.exp(-dt / 65))),
+      )
+      moving = false
+    }
+    lastFrame = now
+    // Measure once after the last text commit, then sleep until another snapshot arrives.
+    if (changed || (following && gap >= 1)) frame = requestAnimationFrame(animate)
+  }
+  onCleanup(() => cancelAnimationFrame(frame))
+  return ({ live }) => {
+    if (live !== previous) {
+      previous = pending = live
+      if (!frame) {
+        lastFrame = performance.now()
+        frame = requestAnimationFrame(animate)
+      }
+    }
+    return (
+      <Card padding={10} height={182} flexShrink={0}>
+        <Row justifyContent="space-between" flexShrink={0}>
+          <Txt fontWeight={600}>执行中</Txt>
+          <Txt muted fontSize={12}>
+            工具调用 {live.calls} 次
+          </Txt>
+        </Row>
+        <ScrollView
+          ref={scroller}
+          flex={1}
+          gap={6}
+          semantics={{ name: '实时执行过程' }}
+          maintainVisibleContentPosition
+          onScroll={({ scrollTop, scrollHeight, clientHeight }) => {
+            if (!moving && !trimming) following = scrollHeight - clientHeight - scrollTop < 4
+          }}
+        >
+          {rows.value.map((row) =>
+            'call' in row ? (
+              <Row key={row.key} gap={10}>
+                <Txt flex={1} fontSize={12}>
+                  {row.call.name}
+                </Txt>
+                <Txt muted fontSize={12}>
+                  {row.call.status}
+                </Txt>
+              </Row>
+            ) : (
+              <Txt key={row.key} muted selectable fontSize={13}>
+                {row.text}
+              </Txt>
+            ),
+          )}
+        </ScrollView>
+      </Card>
+    )
+  }
+})
+
 export default {
   id: 'execution-live',
   name: '实时执行卡片',
@@ -22,35 +108,8 @@ export default {
     if (senderId !== agent) return null
     const state = projection.safeParse(data.being)
     if (!state.success) return null
-    const { execution: live, status } = state.data
+    const { execution: live } = state.data
     if (live.turnId !== turnId || live.messageId !== messageId) return null
-    return (
-      <Card key="execution-live" padding={10}>
-        <Column gap={6}>
-          <Row justifyContent="space-between">
-            <Txt fontWeight={600}>{status}</Txt>
-            <Txt muted fontSize={12}>
-              工具调用 {live.calls} 次
-            </Txt>
-          </Row>
-          {live.recent.map((call) => (
-            <Row key={call.id} gap={10}>
-              <Txt flex={1} fontSize={12}>
-                {call.name}
-              </Txt>
-              <Txt muted fontSize={12}>
-                {call.status}
-              </Txt>
-            </Row>
-          ))}
-          {live.detail && (
-            <Txt muted selectable fontSize={13}>
-              {live.truncated ? '…' : ''}
-              {live.detail}
-            </Txt>
-          )}
-        </Column>
-      </Card>
-    )
+    return <Execution key={'execution-live:' + messageId} live={live} />
   },
 } satisfies MessagePlugin

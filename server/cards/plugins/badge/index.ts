@@ -7,7 +7,7 @@ export default {
   ui: {
     type: 'row',
     children: [
-      { type: 'badge', text: '{{session.being.status}}', tone: 'info' },
+      { type: 'badge', text: '执行中', tone: 'info', when: 'session.being.status' },
       { type: 'badge', text: '{{public.being.mood}}', when: '!session.being.status' },
     ],
   },
