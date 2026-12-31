@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { button, fill, fillAfter, message, read, row, submit } from './canvas.mjs'
+import { button, fill, fillAfter, message, mirror, read, row, submit } from './canvas.mjs'
 
 const entry = fileURLToPath(new URL('../dist/chat.mjs', import.meta.url))
 await access(entry)
@@ -74,6 +74,7 @@ async function waitForChat(child, origin) {
 
 async function openDevice(browser, origin, url, viewport) {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport })
+  await mirror(context)
   await context.route('**/*', (route) => {
     const request = route.request()
     const wire = [decodeURI(request.url()), request.postData() ?? ''].join(' ')

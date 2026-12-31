@@ -11,6 +11,7 @@ import {
   type EditorProps,
   type Semantics,
   type Style,
+  signal,
 } from 'motmot'
 import type { Brush } from 'motmot/core'
 import {
@@ -26,6 +27,7 @@ import { ChevronRight, type IconNode } from 'lucide'
 import { announce } from '../host'
 import { avatarUrl } from '../lib/avatar'
 import { iconPath } from '../lib/icons'
+import { recall, type Memory } from '../lib/memory'
 import { MONO, palette, SANS, themeOf, type Tone } from '../theme'
 
 type Label = string | number | false | undefined | readonly Label[]
@@ -288,9 +290,13 @@ export const Disclosure = mot<{
   icon?: IconNode
   status?: string
   statusColor?: string
-}>(({ signal }) => {
-  const manual = signal<{ base: boolean; open: boolean } | undefined>(undefined)
-  return ({ open: base = false, title, detail, icon, status, statusColor, children }) => {
+  memory?: Memory
+}>(() => {
+  const own: Memory = new Map()
+  return ({ open: base = false, title, detail, icon, status, statusColor, memory, children }) => {
+    const manual = recall(memory ?? own, 'open', () =>
+      signal<{ base: boolean; open: boolean } | undefined>(undefined),
+    )
     const open = manual.value?.base === base ? manual.value.open : base
     return (
       <Column gap={6}>

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AgentTurn } from '../../src/Thread'
 import type { Tool, Turn } from '../../src/timeline'
 import { absent, announced, click, close, gone, see, shown } from './canvas'
-import { live } from './fixture'
+import { AgentTurn, live } from './fixture'
 
 const turn: Turn = { createdAt: 1234, message: 'help', parts: [], thinking: false }
 const tool: Tool = {
@@ -134,18 +133,14 @@ it.each([
   expect(reuse).toHaveBeenCalledWith('help')
 })
 
-it.each([
-  'INTERRUPTED',
-  'INTERRUPTED_TOOL',
-  'STREAM_IDLE_TOOL',
-  'STREAM_IDLE',
-  'TIMEOUT',
-  'STOP',
-])('warns about possible side effects on %s and offers no rerun', async (error) => {
-  view({ error, parts: error.endsWith('_TOOL') ? [] : [tool] })
-  await see(/操作可能已执行/)
-  await absent('button', '重试')
-})
+it.each(['INTERRUPTED', 'INTERRUPTED_TOOL', 'STREAM_IDLE_TOOL', 'STREAM_IDLE', 'TIMEOUT', 'STOP'])(
+  'warns about possible side effects on %s and offers no rerun',
+  async (error) => {
+    view({ error, parts: error.endsWith('_TOOL') ? [] : [tool] })
+    await see(/操作可能已执行/)
+    await absent('button', '重试')
+  },
+)
 
 it('labels self-observation and keeps its approval explicit', async () => {
   const look = { ...tool, name: 'introspect', args: {} }
@@ -179,4 +174,11 @@ it('separates a failed call from a failed conversation', async () => {
   await shown('button', /，调用失败$/)
   await see('No change')
   await absent('button', /，已完成$/)
+})
+
+it('scrolls very long output in its own box', async () => {
+  const result = Array.from({ length: 2400 }, (_, i) => 'line ' + i).join('\n')
+  view({ parts: [{ ...tool, status: 'done', result }], usage: { used: 1, steps: 1 } })
+  await see(/^line 0\s+line 1\s/)
+  await gone(/line 2399$/)
 })

@@ -1,5 +1,9 @@
-// Drive the Motmot interface in Playwright. Its accessibility mirror lists the controls on
-// screen, and one native editor opens over the focused field.
+// Drive the Motmot interface in Playwright. The app ships without Motmot's semantic mirror, so
+// each context asks for it. The mirror lists the controls on screen, and one native editor
+// opens over the focused field.
+export const mirror = (context) =>
+  context.addInitScript(() => Object.assign(window, { fridaySemantics: true }))
+
 const exact = (name) => ({ name, exact: true })
 const editor = (page) => page.locator('textarea:focus')
 

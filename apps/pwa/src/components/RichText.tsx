@@ -24,8 +24,18 @@ const fontOf = (run: Run, size: number, weight: number) =>
   `${run.italic ? 'italic ' : ''}${run.bold ? 700 : weight} ${size}px ${run.code ? MONO : SANS}`
 
 let ruler: CanvasRenderingContext2D | undefined
+const layouts = new WeakMap<readonly Run[], { id: string; box: ReturnType<typeof layoutText> }>()
+/** Motmot measures on every commit and again to paint. Keep the latest layout of each text. */
+function flow(props: RichProps, width: number) {
+  const id = `${width} ${props.size} ${props.weight}`
+  const old = layouts.get(props.runs)
+  if (old?.id === id) return old.box
+  const box = shape(props, width)
+  layouts.set(props.runs, { id, box })
+  return box
+}
 /** Lay out the joined text once, measuring every substring with the widest style in use. */
-function flow({ runs, size, weight }: RichProps, width: number) {
+function shape({ runs, size, weight }: RichProps, width: number) {
   const c = (ruler ??= document.createElement('canvas').getContext('2d')!)
   const fonts = [...new Set(runs.map((run) => fontOf(run, size, weight)))]
   return layoutText(runs.map((run) => run.text).join(''), {

@@ -1,20 +1,44 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, mot, Row, ScrollView, signal } from 'motmot'
 import { Spinner } from 'motmot-ui'
 import { Control } from 'motmot'
 import { CircleAlert, ShieldAlert, Sparkles, Terminal } from 'lucide'
 import { agentErrorCode } from './agent'
 import { Markdown } from './components/Markdown'
 import { Alert, Button, Card, CopyButton, Disclosure, Icon, Txt } from './components/ui'
+import { recall, type Memory } from './lib/memory'
 import type { OptionsReplyHandler } from './lib/options'
 import { palette, themeOf } from './theme'
 import type { Tool, Turn } from './timeline'
 
 type Vote = (id: string, allow: boolean) => Promise<void>
 
-const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) => {
-  const choice = signal<boolean | undefined>(undefined)
-  const failed = signal('')
-  return ({ tool, active, vote }) => {
+/** Long output scrolls in its own box. One bubble around all of it would exceed the largest canvas. */
+const LONG = 200
+const CHUNK = 100
+function Output({ text }: { text: string }) {
+  const lines = text.split('\n')
+  if (lines.length <= LONG)
+    return (
+      <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
+        {text}
+      </Txt>
+    )
+  return (
+    <ScrollView height={480} semantics={{ name: '完整输出' }}>
+      {Array.from({ length: Math.ceil(lines.length / CHUNK) }, (_, i) => (
+        <Txt key={i} mono selectable fontSize={12} semantics={{ role: 'code' }}>
+          {lines.slice(i * CHUNK, (i + 1) * CHUNK).join('\n')}
+        </Txt>
+      ))}
+    </ScrollView>
+  )
+}
+
+const undecided = () => ({ choice: signal<boolean | undefined>(undefined), failed: signal('') })
+
+const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }>(() => {
+  return ({ tool, active, vote, memory }) => {
+    const { choice, failed } = recall(memory, 'vote', undecided)
     const c = palette.value
     const waiting = tool.status === 'approval' && active
     const done = tool.status === 'done'
@@ -50,6 +74,7 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) =
           icon={waiting ? ShieldAlert : feeling ? Sparkles : Terminal}
           status={status}
           statusColor={tool.failed ? c.err : done ? c.ok : c.muted}
+          memory={memory}
         >
           <Column gap={6} padding={6} paddingTop={0}>
             {!feeling && (
@@ -57,9 +82,7 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) =
                 <Txt muted fontSize={12}>
                   调用参数
                 </Txt>
-                <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
-                  {JSON.stringify(tool.args, null, 2)}
-                </Txt>
+                <Output text={JSON.stringify(tool.args, null, 2)} />
               </>
             )}
             {done && (
@@ -70,9 +93,7 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) =
                   </Txt>
                   <CopyButton value={tool.result!} />
                 </Row>
-                <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
-                  {tool.result || '（无输出）'}
-                </Txt>
+                <Output text={tool.result || '（无输出）'} />
               </>
             )}
           </Column>
@@ -178,7 +199,17 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
   }
 })
 
-function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () => void }) {
+function Failure({
+  key,
+  turn,
+  error,
+  retry,
+}: {
+  key?: string
+  turn: Turn
+  error: string
+  retry: () => void
+}) {
   // Older personal transcripts recorded a missing memory ref as RUN_FAILED.
   const tools = turn.parts.filter((part) => part.type === 'tool')
   const lookupStopped =
@@ -196,7 +227,7 @@ function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () 
   const color = code === 'INTERRUPTED' ? c.muted : c.err
   const text = errors.get(code) ?? '连接中断，请检查 Being'
   return (
-    <Column gap={6} alignItems="start">
+    <Column key={key} gap={6} alignItems="start">
       <Row gap={8}>
         <Icon icon={CircleAlert} color={color} />
         <Txt fontSize={13} color={color} flexShrink={1}>
@@ -213,47 +244,62 @@ function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () 
   )
 }
 
-export function AgentTurn({
+/** One part of an answer. The last one also carries the state of the turn. */
+export function AgentPart({
   turn,
+  index,
+  memory,
   vote,
   reuse,
   stop,
   reply,
 }: {
   turn: Turn
+  index: number
+  memory: Memory
   vote: Vote
   reuse: (s: string) => void
   stop?: () => void
   reply?: OptionsReplyHandler
 }) {
   const active = !turn.error && !turn.usage
+  const part = turn.parts[index]
+  const last = index >= turn.parts.length - 1
   return (
     <Column gap={8}>
-      {turn.parts.map((p, i) => {
-        if (p.type === 'tool')
-          return <ToolCard key={'tool:' + p.id} tool={p} active={active} vote={vote} />
-        if (p.type === 'reasoning')
-          return (
-            <Disclosure
-              key={'part:' + i}
-              title="思考过程"
-              icon={Sparkles}
-              open={active && i === turn.parts.length - 1}
-            >
-              <Txt muted selectable fontSize={13}>
-                {p.text}
-              </Txt>
-            </Disclosure>
-          )
-        return <Markdown key={'part:' + i} text={p.text} onOptionsReply={turn.usage && reply} />
-      })}
-      {turn.thinking && <Waiting key="waiting" stop={stop} />}
-      {turn.usage && (
+      {part?.type === 'tool' && (
+        <ToolCard key="tool" tool={part} active={active} vote={vote} memory={memory} />
+      )}
+      {part?.type === 'reasoning' && (
+        <Disclosure
+          key="reasoning"
+          title="思考过程"
+          icon={Sparkles}
+          open={active && last}
+          memory={memory}
+        >
+          <Txt muted selectable fontSize={13}>
+            {part.text}
+          </Txt>
+        </Disclosure>
+      )}
+      {part?.type === 'text' && (
+        <Markdown
+          key="text"
+          text={part.text}
+          onOptionsReply={turn.usage && reply}
+          memory={memory}
+        />
+      )}
+      {last && turn.thinking && <Waiting key="waiting" stop={stop} />}
+      {last && turn.usage && (
         <Txt key="usage" muted fontSize={11}>
           {turn.usage.steps} 步 · {turn.usage.used} tokens
         </Txt>
       )}
-      {turn.error && <Failure turn={turn} error={turn.error} retry={() => reuse(turn.message)} />}
+      {last && turn.error && (
+        <Failure key="failure" turn={turn} error={turn.error} retry={() => reuse(turn.message)} />
+      )}
     </Column>
   )
 }
