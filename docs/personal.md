@@ -26,6 +26,18 @@ FRIDAY_BEING_BODY=none friday-chat
 
 The first command keeps file tools and disables the terminal. The second disables workspace tools while preserving Being’s memory and introspection. Pair only a browser you trust to use these capabilities.
 
+### Choose an access mode
+
+Open settings and select **本机权限** to see the workspace and change how Beings may use it.
+
+| Mode | Behavior |
+| --- | --- |
+| 共享 | Default. Sensitive actions need approval |
+| 完全授权 | File changes and terminal commands run without approval |
+| 租借 | Every action needs approval until the lease ends, from one hour to 30 days |
+
+The choice is saved in `~/.friday/local-body.json` for all local Beings and the `friday` and `friday-being` commands. `friday body mode` reads and changes the same setting. It applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, Beings keep talking without workspace tools until you choose again. The two startup variables still take precedence.
+
 ## Reuse Friday Agent
 
 The launcher reads the OpenAI-compatible provider in `~/.friday/config.json`, including the model, endpoint, stream mode, token parameter and timeout. Supply the variable named by `apiKeyEnv`. With no profile, use `FRIDAY_MODEL`, `FRIDAY_BASE_URL` and `FRIDAY_API_KEY`. On macOS, a matching Being Keychain reference takes precedence over the legacy Chat reference when the variable is absent.

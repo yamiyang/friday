@@ -15,6 +15,8 @@ Despite the tool name, the default local terminal runs with your account permiss
 
 The approval card displays the action and its arguments. The paired browser can allow it once or decline. Only the live session and matching action can consume that decision. Lost connections and turn timeouts cancel pending requests. History cannot replay a command.
 
+The table describes the default shared mode. The paired owner can choose [full trust or a lease](personal.md#choose-an-access-mode) in settings.
+
 Set `FRIDAY_LOCAL_EXEC=0` before launch to disable the terminal or `FRIDAY_BEING_BODY=none` to disable both filesystem and terminal tools. These settings belong to Being. Browser messages cannot override them. Chat supplies no extra prompts, memory extraction or execution policy. The public relay has no personal workspace. An explicitly connected [remote gateway](deployment.md) advertises its own capabilities.
 
 A failed tool call may be followed by another call or a normal answer in the same turn. Chat displays the failure flag supplied by Being and retains it in history. Only the runtime decides whether to continue. Reopening a conversation never retries a failed call.

@@ -179,3 +179,79 @@
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
+
+.body-modes {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.body-modes legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.body-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.body-mode:hover {
+  background: var(--hover);
+}
+.body-mode.active {
+  border-color: var(--primary);
+}
+.personal-form .body-mode input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.body-mode span {
+  min-width: 0;
+}
+.body-mode strong,
+.body-mode small {
+  display: block;
+  line-height: 1.6;
+}
+.body-mode small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.personal-form .body-warning {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--err);
+}
+.body-warning svg {
+  flex-shrink: 0;
+  transform: translateY(2px);
+}
+.personal-form .body-saved {
+  color: var(--ok);
+}
+.personal-form .field > select {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+}
+.body-root {
+  word-break: break-all;
+}

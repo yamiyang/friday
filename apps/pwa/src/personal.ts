@@ -23,6 +23,20 @@ const state = z.object({
 })
 export type PersonalState = z.infer<typeof state>
 export type AgentProfile = z.infer<typeof profile>
+const body = z.object({
+  available: z.boolean(),
+  terminal: z.boolean(),
+  root: z.string(),
+  policy: z
+    .discriminatedUnion('relationship', [
+      z.object({ relationship: z.literal('private') }),
+      z.object({ relationship: z.literal('shared') }),
+      z.object({ relationship: z.literal('borrowed'), expiresAt: z.int().nonnegative() }),
+    ])
+    .nullable(),
+})
+export type BodySettings = z.infer<typeof body>
+export type BodyMode = NonNullable<BodySettings['policy']>['relationship']
 
 // Preserve the avatar used by the first local Agent and the standalone gateway.
 export const agentSeed = (id: string) => (id === 'default' || id === 'agent' ? 'friday-agent' : id)
@@ -55,10 +69,20 @@ export function postPersonal(action: string, body: object, signal: AbortSignal, 
   })
 }
 
-async function local(action: string, body: object, ticket?: string): Promise<PersonalState> {
-  const response = await postPersonal(action, body, AbortSignal.timeout(12000), ticket)
+async function request(action: string, input: object, ticket?: string): Promise<unknown> {
+  const response = await postPersonal(action, input, AbortSignal.timeout(12000), ticket)
   if (!response.ok) throw new Error('Local settings unavailable')
-  return state.parse(await response.json())
+  return response.json()
+}
+async function local(action: string, input: object, ticket?: string): Promise<PersonalState> {
+  return state.parse(await request(action, input, ticket))
+}
+// The CLI can change this mode too, so read it again each time the panel opens.
+export async function loadBody(): Promise<BodySettings> {
+  return body.parse(await request('body', {}))
+}
+export async function saveBody(relationship: BodyMode, hours?: number): Promise<BodySettings> {
+  return body.parse(await request('body', { relationship, ...(hours && { hours }) }))
 }
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined

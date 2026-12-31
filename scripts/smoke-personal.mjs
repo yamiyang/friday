@@ -243,7 +243,7 @@ try {
     const state = await stateAfter(page, 'being', () =>
       page.getByRole('button', { name: 'Being 状态' }).click(),
     )
-    assert.equal(state.balance.interactive, 65536 - 6)
+    assert.equal(state.balance.interactive, 819200 - 6)
     await page.getByText('愉悦度', { exact: true }).waitFor()
     await page.getByText('唤醒度', { exact: true }).waitFor()
     await page.getByText('掌控感', { exact: true }).waitFor()

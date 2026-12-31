@@ -1114,3 +1114,63 @@ test('only a paired live conversation can answer an exact review once', async ()
     'approved',
   )
 })
+
+test('the paired owner changes the LocalBody mode for the next message and it survives a restart', async () => {
+  const f = await fixture()
+  await f.save()
+  const path = home + 'body'
+  const read = async () => (await f.post(path)).json()
+  const initial = await read()
+  expect(initial).toMatchObject({
+    available: true,
+    terminal: true,
+    root: expect.any(String),
+    policy: { relationship: 'shared' },
+  })
+  expect((await f.post(path, { relationship: 'private' }, other)).status).toBe(403)
+  for (const body of [
+    { relationship: 'admin' },
+    { relationship: 'borrowed' },
+    { relationship: 'borrowed', hours: 9999 },
+    { relationship: 'private', hours: 1 },
+    { relationship: 'private', principal: 'user' },
+    { hours: 1 },
+  ])
+    expect((await f.post(path, body)).status).toBe(400)
+  expect(await read()).toEqual(initial)
+
+  const args = { command: 'printf trusted' }
+  const events = async () => {
+    f.transport.mockResolvedValueOnce(toolResponse('sandbox_exec', args))
+    return (await f.run()).text()
+  }
+  expect(await (await f.post(path, { relationship: 'private' })).json()).toEqual({
+    ...initial,
+    policy: { relationship: 'private' },
+  })
+  const trusted = await events()
+  expect(trusted).not.toContain('"type":"approval"')
+  expect(trusted).toContain('"type":"done"')
+  const file = join(f.files.root, '.friday', 'local-body.json')
+  expect((await stat(file)).mode & 0o777).toBe(0o600)
+
+  await writeFile(file, JSON.stringify({ version: 1, relationship: 'borrowed', expiresAt: 1 }))
+  expect((await (await f.info()).json()).tools).toEqual([
+    'memory.read',
+    'memory.remember',
+    'introspect',
+  ])
+  await writeFile(file, 'broken')
+  expect(await read()).toEqual({ ...initial, policy: null })
+  expect(await (await f.run()).text()).toContain('BODY_UNAVAILABLE')
+  const lent = await (await f.post(path, { relationship: 'borrowed', hours: 8 })).json()
+  expect(lent.policy.expiresAt).toBeGreaterThan(Date.now())
+  await f.stop()
+  const next = await fixture(f.files)
+  expect(await (await next.post(path)).json()).toEqual(lent)
+})
+test('a mode that cannot be saved reports a service failure', async () => {
+  const f = await fixture()
+  await mkdir(join(f.files.root, '.friday', 'local-body.json'), { recursive: true })
+  expect((await f.post(home + 'body', { relationship: 'private' })).status).toBe(503)
+})

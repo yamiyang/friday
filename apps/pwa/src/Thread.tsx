@@ -130,6 +130,7 @@ const errors = new Map(
     STEP_LIMIT_REACHED: '本轮达到步数上限，回答在完成前停止。',
     BUDGET_EXHAUSTED: '本轮输出 token 预算已用完，回答在完成前停止。',
     RUN_FAILED: '本轮执行失败。',
+    BODY_UNAVAILABLE: '无法打开本机工作区，请检查设置中的「本机权限」和服务启动目录。',
     MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
     INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',
     INVALID_REQUEST: '消息为空或过长，本机 Being 每次最多接收 4096 个字符。',

@@ -44,6 +44,7 @@ const bridgeErrors = new Set([
   'STREAM_IDLE',
   'STREAM_IDLE_TOOL',
   'RUN_FAILED',
+  'BODY_UNAVAILABLE',
   'BEING_BUDGET',
   'STEP_LIMIT_REACHED',
   'BUDGET_EXHAUSTED',

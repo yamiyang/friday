@@ -203,6 +203,23 @@ export function createPersonal(
     return reply(res, 200, person.inspect((session as string | undefined) ?? 'inspection'))
   }
 
+  // An empty request reads the mode. Only the paired owner reaches this, never a Being.
+  function workspace(res: ServerResponse, body: Record<string, unknown>) {
+    try {
+      fields(body, ['relationship', 'hours'])
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    if (!Object.keys(body).length) return reply(res, 200, library().body())
+    try {
+      return reply(res, 200, library().lend(body.relationship, body.hours))
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_LOCAL_POLICY')
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      throw error
+    }
+  }
+
   function evict(key: string, entry: Entry) {
     cache.delete(key)
     for (const res of entry.live) res.destroy()
@@ -316,7 +333,7 @@ export function createPersonal(
     if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
     const run = proxy?.[2] === 'run'
     const approval = proxy?.[2] === 'approve'
-    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|being)$/.exec(
+    const action = /^\/local\/v1\/(state|model|agents|reset|inherit|history|being|body)$/.exec(
       req.url!,
     )?.[1]
     if ((!action && !run && !approval) || req.method !== 'POST')
@@ -361,6 +378,7 @@ export function createPersonal(
     const previous = store.load()
     if (action === 'history') return history(res, store, previous, body)
     if (action === 'being') return insight(res, previous, body)
+    if (action === 'body') return workspace(res, body)
     const available = agent
     const roster = previous.agents.map((ref) => ({ ...ref }))
     for (const identity of library().list()) {

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, Link2, LockKeyhole, Plus } from 'lucide-react'
 import { Avatar } from './components/Avatar'
+import { BodyPanel } from './BodySettings'
 import {
   agentSeed,
   inheritModel,
@@ -19,7 +20,12 @@ type Props = {
   onChange: (state: PersonalState, changedId?: string) => void
   onRemote: () => void
 }
-type Screen = 'model' | 'agents' | AgentProfile
+type Screen = 'model' | 'agents' | 'body' | AgentProfile
+const tabs = [
+  { id: 'model', label: '模型配置' },
+  { id: 'agents', label: 'Being 管理' },
+  { id: 'body', label: '本机权限' },
+] as const
 
 const createAgent = (): AgentProfile => ({
   id: crypto.randomUUID(),
@@ -155,7 +161,7 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
-  const current = screen === 'model' ? 'model' : 'agents'
+  const current = typeof screen === 'object' ? 'agents' : screen
   const [manual, setManual] = useState(false)
   const linked = state.agent === 'linked' && model
   const needsKey = !!linked || url.trim() !== model?.baseURL
@@ -220,13 +226,15 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
         onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
-          const next =
-            event.currentTarget.querySelector<HTMLButtonElement>('[aria-selected="false"]')!
+          const buttons = event.currentTarget.querySelectorAll('button')
+          const index = tabs.findIndex((tab) => tab.id === current)
+          const step = event.key === 'ArrowRight' ? 1 : tabs.length - 1
+          const next = buttons[(index + step) % tabs.length]!
           next.focus()
           next.click()
         }}
       >
-        {(['model', 'agents'] as const).map((tab) => (
+        {tabs.map(({ id: tab, label }) => (
           <button
             key={tab}
             type="button"
@@ -238,7 +246,7 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
             tabIndex={current === tab ? 0 : -1}
             onClick={() => open(tab)}
           >
-            {tab === 'model' ? '模型配置' : 'Being 管理'}
+            {label}
           </button>
         ))}
       </div>
@@ -352,6 +360,8 @@ export function PersonalSettings({ state, initial, agentId, onChange, onRemote }
               onRemove={model ? () => void save(resetModel) : undefined}
             />
           </form>
+        ) : screen === 'body' ? (
+          <BodyPanel />
         ) : screen === 'agents' ? (
           <AgentList agents={agents} open={open} />
         ) : (
