@@ -1,10 +1,12 @@
 import { createIdentity } from '@friday/core'
-import { mot, signal, type Child, type Node } from 'motmot'
+import { Column, mot, signal, type Child, type Node } from 'motmot'
 import { vi } from 'vitest'
 import { Dialogs, Main } from '../../src/App'
 import type { Direct, DirectState } from '../../src/direct'
 import { LocalDraft } from '../../src/lib/drafts'
+import type { Memory } from '../../src/lib/memory'
 import { createShell, type Shell } from '../../src/model'
+import { AgentPart } from '../../src/Thread'
 import { click, close, mount } from './canvas'
 
 export function deferred<T>() {
@@ -70,4 +72,18 @@ export function live<T>(initial: T, view: (props: T) => Child) {
       props.value = { ...props.value, ...next }
     },
   }
+}
+
+const memories = new WeakMap<object, Memory[]>()
+/** Every part of a turn, without the list that mounts them on demand. */
+export function AgentTurn(props: Omit<Parameters<typeof AgentPart>[0], 'index' | 'memory'>) {
+  const rows = memories.get(props.vote) ?? []
+  memories.set(props.vote, rows)
+  return (
+    <Column gap={8}>
+      {Array.from({ length: Math.max(1, props.turn.parts.length) }, (_, i) => (
+        <AgentPart {...props} index={i} memory={(rows[i] ??= new Map())} />
+      ))}
+    </Column>
+  )
 }

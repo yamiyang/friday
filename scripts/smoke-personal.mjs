@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { button, fill, fillAfter, message, row, submit } from './canvas.mjs'
+import { button, fill, fillAfter, message, mirror, row, submit } from './canvas.mjs'
 
 const tarball = fileURLToPath(new URL('../.release/friday-chat.tgz', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'friday-personal-'))
@@ -112,6 +112,7 @@ function install() {
 
 async function openProfile(browser, origin, entry = origin, storageState) {
   const context = await browser.newContext({ serviceWorkers: 'block', storageState })
+  await mirror(context)
   await context.route('**/*', (route) => {
     const req = route.request()
     const url = new URL(req.url())

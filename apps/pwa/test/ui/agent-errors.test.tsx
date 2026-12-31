@@ -2,8 +2,8 @@ import { Column, mot } from 'motmot'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Button } from '../../src/components/ui'
 import { createConversations } from '../../src/conversations'
-import { AgentTurn } from '../../src/Thread'
 import { click, close, exposed, mount, see } from './canvas'
+import { AgentTurn } from './fixture'
 
 const secret = 'test-only-private-material'
 const link = {
@@ -15,18 +15,13 @@ const stream = (body: BodyInit) =>
   new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })
 const Chat = mot(() => {
   const { send, vote, threads } = createConversations()
+  const allow = (id: string, yes: boolean) => vote('agent', link, id, yes)
   return () => {
     const turn = threads.value.agent?.turns[0]
     return (
       <Column>
         <Button onClick={() => void send('agent', link, 'hello')}>send</Button>
-        {turn && (
-          <AgentTurn
-            turn={turn}
-            vote={(id, allow) => vote('agent', link, id, allow)}
-            reuse={vi.fn()}
-          />
-        )}
+        {turn && <AgentTurn turn={turn} vote={allow} reuse={vi.fn()} />}
       </Column>
     )
   }

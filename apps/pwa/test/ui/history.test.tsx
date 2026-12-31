@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { approve, runAgent } from '../../src/agent'
+import { approve, runAgent, type AgentEvent } from '../../src/agent'
 import {
   absent,
   all,
@@ -363,7 +363,9 @@ it('reports a draft that cannot be removed without calling the deletion a failur
   })
   await click('确认删除')
   await see('暂无历史对话')
-  await expect.poll(() => document.getElementById('live')!.textContent).toContain('无法清除本地草稿')
+  await expect
+    .poll(() => document.getElementById('live')!.textContent)
+    .toContain('无法清除本地草稿')
   expect(exposed()).not.toContain('private')
 })
 
@@ -395,7 +397,8 @@ it('keeps the reading position when older messages arrive', async () => {
   await see('answer 29')
   wheel(-20_000)
   await see('answer 0')
-  const top = () => page.getByText('answer 2', { exact: true }).element().getBoundingClientRect().top
+  const top = () =>
+    page.getByText('answer 2', { exact: true }).element().getBoundingClientRect().top
   const before = top()
   const older = page1.slice(0, 5).map((item, i) => ({
     ...item,
@@ -408,6 +411,37 @@ it('keeps the reading position when older messages arrive', async () => {
   await expect.poll(() => Math.abs(top() - before)).toBeLessThanOrEqual(1)
   wheel(-20_000)
   await see('older 0')
+})
+
+it('leaves the reader in place while an answer grows below', async () => {
+  const turns = Array.from({ length: 60 }, (_, i) => ({
+    ...turn,
+    createdAt: turn.createdAt + i,
+    parts: text('answer ' + i),
+  }))
+  let emit!: (event: AgentEvent) => void
+  vi.mocked(runAgent).mockImplementation((_config, _session, _text, push) => {
+    emit = push
+    return new Promise(() => {})
+  })
+  await boot()
+  reply({ turns })
+  await openRow('Friday')
+  await see('answer 59')
+  await send('go')
+  await see('等待模型响应…')
+  wheel(-20_000)
+  await see('answer 0')
+  const top = () =>
+    page.getByText('answer 2', { exact: true }).element().getBoundingClientRect().top
+  const before = top()
+  emit({ type: 'text', text: 'first' })
+  emit({ type: 'tool', id: 'a', name: 'fs.read', args: {} })
+  await gone('等待模型响应…')
+  expect(top()).toBe(before)
+  wheel(20_000)
+  await see('first')
+  await shown('button', '展开fs.read，执行中')
 })
 
 it('never opens the new-chat draft while it restores, and keeps reads per Being', async () => {
