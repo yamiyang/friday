@@ -18,12 +18,11 @@
     "dexie": "^4.4.7",
     "lucide": "^1.96.0",
     "lucide-react": "^0.577.0",
-    "morphicons": "^2.0.2",
     "muser": "file:../../vendor/muser-2.0.0-dev.6.tgz",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
+    "react-reconciler": "0.34.0",
     "remark-gfm": "^4.0.1",
     "zod": "^4.6.7"
   },
@@ -35,12 +34,14 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/react-reconciler": "0.34.1",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
     "fake-indexeddb": "^6.2.6",
     "jsdom": "^30.1.3",
     "vite": "^8.3.5",
     "vite-plugin-pwa": "^2.0.0",
-    "ws": "^8.22.0"
+    "ws": "^8.22.0",
+    "react-dom": "^19.3.1"
   }
 }

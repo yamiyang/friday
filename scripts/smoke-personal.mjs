@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Run the packaged CLI as a user would. All browser and provider traffic stays on loopback.
 import assert from 'node:assert/strict'
+import { canvasPage, verifySurface } from './canvas.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -137,7 +138,7 @@ async function openProfile(browser, origin, entry = origin, storageState) {
       return socket.close()
     },
   )
-  const page = await context.newPage()
+  const page = await canvasPage(await context.newPage())
   page.setDefaultTimeout(10_000)
   page.on('pageerror', (error) => failures.push(error.message))
   const ticket = entry.split('ticket=')[1]
@@ -164,6 +165,7 @@ async function stateAfter(page, action, perform, ticket) {
 async function send(page, prompt, expected) {
   const composer = page.getByTestId('composer')
   await composer.fill(prompt)
+  await verifySurface(page)
   await composer.press('Enter')
   await page
     .getByTestId('answer')
@@ -321,6 +323,7 @@ try {
     const composer = page.getByTestId('composer')
     for (const allow of [true, false]) {
       await composer.fill('Print a test message')
+      await verifySurface(page)
       await composer.press('Enter')
       await page.locator('.vote .host-warning').waitFor()
       assert.equal(calls.length, allow ? 11 : 13)

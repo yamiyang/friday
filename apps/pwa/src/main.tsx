@@ -1,8 +1,7 @@
-import { createRoot } from 'react-dom/client'
+import { createRoot } from './canvas/root'
 import { App } from './App'
 import { createDirect } from './direct'
-import './styles.css'
-import './agent.css'
+import './canvas/stage.css'
 const root = createRoot(document.getElementById('root')!)
 try {
   const direct = createDirect()

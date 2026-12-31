@@ -5,7 +5,6 @@ import { deleteHistory, HistoryBusy, listHistory, type HistoryItem } from '../hi
 import { listTime, previewText } from '../lib/format'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
-import './history.css'
 
 interface Props {
   agent: string

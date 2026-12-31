@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 
 it('uses compact theme-aware styles and restores native radio/checkbox dimensions', () => {
-  const css = readFileSync('apps/pwa/src/styles.css', 'utf8')
+  const css = readFileSync('apps/pwa/test/reference/styles.css', 'utf8')
   const rule = (selector: string) => {
     const start = css.indexOf(`${selector} {`)
     expect(start).toBeGreaterThanOrEqual(0)

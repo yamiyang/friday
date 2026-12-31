@@ -7,7 +7,7 @@ import { MessageItem } from '../src/components/MessageItem'
 
 afterEach(cleanup)
 const message = { id: '1', conversationId: 'c', author: 'a', participants: ['a', 'b'], createdAt: 1800000000, text: '正文' } satisfies ChatMessage
-const css = readFileSync('apps/pwa/src/styles.css', 'utf8')
+const css = readFileSync('apps/pwa/test/reference/styles.css', 'utf8')
 function rule(selector: string) {
   const start = css.indexOf(`${selector} {`)
   return css.slice(start, css.indexOf('}', start) + 1)

@@ -280,7 +280,7 @@ it.each([true, false])(
     const createRoot = vi.fn((target: HTMLElement) => ({
       render: (element: React.ReactElement) => render(element, { container: target }),
     }))
-    vi.doMock('react-dom/client', () => ({ createRoot }))
+    vi.doMock('../src/canvas/root', () => ({ createRoot }))
     vi.doMock('../src/direct', () => ({ createDirect }))
     vi.doMock('../src/App', () => ({
       App: ({ direct, reload }: { direct: Direct; reload: () => void }) => (
@@ -301,7 +301,7 @@ it.each([true, false])(
         expect(reload).not.toHaveBeenCalled()
       }
     } finally {
-      vi.doUnmock('react-dom/client')
+      vi.doUnmock('../src/canvas/root')
       vi.doUnmock('../src/direct')
       vi.doUnmock('../src/App')
     }

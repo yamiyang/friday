@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Exercise the production bundle against a fresh relay and a mock external Being.
 import assert from 'node:assert/strict'
+import { canvasPage, verifySurface } from './canvas.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -96,7 +97,7 @@ async function openDevice(browser, origin, url, viewport) {
       return socket.close()
     },
   )
-  const page = await context.newPage()
+  const page = await canvasPage(await context.newPage())
   page.setDefaultTimeout(10_000)
   page.on('pageerror', (err) => failures.push(err.message))
   page.on('websocket', (socket) => {
@@ -117,6 +118,7 @@ async function openDevice(browser, origin, url, viewport) {
 async function send(page, text) {
   const input = page.getByTestId('composer')
   await input.fill(text)
+  await verifySurface(page)
   await input.press('Enter')
 }
 

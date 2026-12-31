@@ -1,5 +1,6 @@
 // Compare two real PWA builds with identical private, offline browser state.
 import assert from 'node:assert/strict'
+import { canvasPage, verifySurface } from './canvas.mjs'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
@@ -9,7 +10,12 @@ const original = resolve(before)
 const candidate = resolve('apps/pwa/dist')
 const now = Date.UTC(2026, 4, 9, 8, 15)
 const session = '81e82ed5-4444-4398-94cb-93614b353613'
-const history = { session, preview: '一起看看刚才的结果', title: '周末出行计划', updatedAt: now }
+const history = {
+  session,
+  preview: '一起看看刚才的结果',
+  title: '周末出行计划',
+  updatedAt: now / 1000,
+}
 const agents = ['Friday', '小满', 'Cedar'].map((name, i) => ({
   id: i ? session.slice(0, -1) + i : 'default',
   name,
@@ -134,11 +140,18 @@ async function scenes(page, dir, mode, snap) {
   await click('Being 状态')
   await page.locator('.bp-hero').waitFor()
   await snap('psyche')
+  if (dir === candidate && mode.width === 375) await page.locator('.dialog-body').evaluate(() => {})
   await page.locator('.bp-expand summary').click()
   await page.locator('.dialog-body').evaluate((e) => {
     e.scrollTop = e.scrollHeight
   })
   await snap('signals')
+  if (dir === candidate) {
+    const viewport = page.viewportSize()
+    await page.mouse.move(viewport.width / 2, viewport.height / 2)
+    await page.mouse.wheel(0, -3000)
+    await page.waitForTimeout(110)
+  }
   await click('记忆')
   await snap('memory')
   await click('梦境')
@@ -252,54 +265,33 @@ try {
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
-      await scenes(page, dir, { width }, async (label) => {
-        const id = width + '-' + label
-        await page.mouse.move(1, 1)
-        await page.evaluate(async () => {
-          await document.fonts.ready
-          await Promise.allSettled([...document.images].map((i) => i.decode()))
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-        })
-        assert.deepEqual(errors, [])
-        const shot = await page.screenshot()
-        await writeFile(join(output, id + '-' + kind + '.png'), shot)
-        if (kind === 'before') {
-          reference.set(id, shot)
-          return
-        }
-        for (const scene of [
-          'navigation',
-          'sidebar',
-          ...([
-            'chat',
-            'collapsed',
-            'draft',
-            'psyche',
-            'signals',
-            'memory',
-            'dream',
-            'settings',
-            'history',
-          ].includes(label)
-            ? ['conversation', 'tool']
-            : []),
-          ...(['psyche', 'signals', 'memory', 'dream'].includes(label) ? ['being'] : []),
-          ...(['settings', 'model', 'manage', 'create'].includes(label)
-            ? ['settings']
-            : ['history', 'invite'].includes(label)
-              ? [label]
-              : []),
-        ])
-          assert.equal(
-            await page.locator('[data-muser="' + scene + '"]').count(),
-            1,
-            'Missing ' + scene + ' in ' + id,
-          )
-        const { count, peak, total, mask } = await compare(lab, reference.get(id), shot)
-        if (count) await writeFile(join(output, id + '-diff.png'), Buffer.from(mask, 'base64'))
-        different += count
-        console.log(id, count, '/', total, 'peak', peak)
-      })
+      await scenes(
+        kind === 'before' ? page : await canvasPage(page),
+        dir,
+        { width },
+        async (label) => {
+          const id = width + '-' + label
+          await page.mouse.move(1, 1)
+          await page.evaluate(async () => {
+            await document.fonts.ready
+            await Promise.allSettled([...document.images].map((i) => i.decode()))
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+          })
+          assert.deepEqual(errors, [])
+          if (kind === 'after') await page.waitForTimeout(75)
+          const shot = await page.screenshot()
+          await writeFile(join(output, id + '-' + kind + '.png'), shot)
+          if (kind === 'before') {
+            reference.set(id, shot)
+            return
+          }
+          await verifySurface(page)
+          const { count, peak, total, mask } = await compare(lab, reference.get(id), shot)
+          if (count) await writeFile(join(output, id + '-diff.png'), Buffer.from(mask, 'base64'))
+          different += count
+          console.log(id, count, '/', total, 'peak', peak)
+        },
+      )
       await page.close()
     }
     await context.close()

@@ -11,7 +11,6 @@ import {
   type AgentProfile,
   type PersonalState,
 } from './personal'
-import './settings.css'
 
 type Props = {
   state: PersonalState
@@ -191,7 +190,11 @@ const Settings = scene<Props & { id: string; saving: { current: boolean } }, Set
     }
     function submitModel(event: FormEvent<HTMLFormElement>) {
       event.preventDefault()
-      const data = new FormData(event.currentTarget)
+      const target = event.currentTarget
+      const data =
+        target instanceof HTMLFormElement
+          ? new FormData(target)
+          : (target as unknown as { formData(): FormData }).formData()
       const baseURL = url.trim()
       const name = String(data.get('model')).trim()
       const apiKey = String(data.get('apiKey')).trim()

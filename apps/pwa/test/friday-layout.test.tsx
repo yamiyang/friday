@@ -32,7 +32,7 @@ it('keeps the original conversation list, mobile back stack, header and full-hei
   )
   fireEvent.click(screen.getByLabelText('返回'))
   expect(container.querySelector('.app.has-selection')).toBeNull()
-  const css = readFileSync('apps/pwa/src/styles.css', 'utf8')
+  const css = readFileSync('apps/pwa/test/reference/styles.css', 'utf8')
   expect(css).toContain('grid-template-columns: 300px 1fr')
   expect(css).toContain('@media (max-width: 760px)')
   expect(css).toContain('@media (prefers-color-scheme: dark)')

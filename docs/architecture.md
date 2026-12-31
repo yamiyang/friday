@@ -1,10 +1,10 @@
 # Architecture
 
-The PWA uses one presentation layer and two distinct transports. Muser drives navigation and the conversation views. React commits their native elements using the original Friday stylesheet. The adapters keep Being data out of the human relay and private messages out of provider requests.
+The PWA uses one presentation layer and two distinct transports. A single Muser Canvas presents the workspace, conversations and settings. The adapters keep Being data out of the human relay and private messages out of provider requests.
 
 ```mermaid
 flowchart LR
-    UI[Muser scenes and native controls] --> DM[Direct adapter]
+    UI[Muser Canvas] --> DM[Direct adapter]
     UI --> SDK[HTTP client]
     DM --> IDB[(Browser storage)]
     DM <-->|Encrypted envelopes over WSS| R[Relay]
@@ -22,7 +22,12 @@ flowchart LR
 
 ## Presentation
 
-Each [scene](../apps/pwa/src/muser/scene.ts) is a Muser Element with its own state and RootRenderer. The renderer returns a React element tree to the browser host. Input events patch the scene and flush the update before the browser paints. Unmounting the view destroys its root. Late responses cannot update the replacement scene.
+One [Muser stage](../apps/pwa/src/canvas/root.ts) owns the visible canvas. The React [host](../apps/pwa/src/canvas/reconciler.ts) preserves keyed components, hooks and refs. It commits a tree of in-memory instances. JSX tags describe paint and interaction semantics. The production entry point never mounts a React DOM root.
+
+1. [Scenes](../apps/pwa/src/muser/scene.ts) update component state. Commits, input, image decoding and viewport changes request a frame.
+2. The stage reads the viewport, pixel ratio and theme. [Layout](../apps/pwa/src/canvas/layout.ts) measures text, wraps graphemes, resolves scroll anchors and positions panels with the [Friday theme](../apps/pwa/src/canvas/theme.ts).
+3. The Muser RootRenderer [paints](../apps/pwa/src/canvas/paint.ts) the frame and records clipped hit regions in drawing order. Icons use paths. The [invitation renderer](../apps/pwa/src/muser/invite.ts) supplies an offscreen QR bitmap.
+4. [Input](../apps/pwa/src/canvas/input.ts) resolves pointer hits from front to back and routes keyboard, touch and wheel events to the component callbacks. A single transparent textarea is attached during text editing for IME, clipboard and virtual keyboard support. The stage draws the glyphs, caret and selection.
 
 | Scene | Local state |
 | --- | --- |
@@ -31,7 +36,7 @@ Each [scene](../apps/pwa/src/muser/scene.ts) is a Muser Element with its own sta
 | Being inspector and history | Selected tab, deletion confirmation and error feedback |
 | Settings | Active form, fields and save status |
 
-The browser lays out the conversation once. Native text, Markdown, focus, scrolling, input methods and accessibility remain available without a second hidden interaction tree. The [invitation renderer](../apps/pwa/src/muser/invite.ts) paints a 380 × 380 Canvas bitmap from the QR module matrix. The invitation link remains usable if rendering fails.
+The canvas has an application label and keyboard navigation. It does not expose each painted control to screen readers. Selection by dragging is local to a text block. Browser find-in-page cannot search painted text. The conversation search field remains available.
 
 Effects, encrypted draft revisions, network subscriptions and storage stay outside scene state. Approval cards send decisions to the existing API. Only Being evaluates execution permissions.
 

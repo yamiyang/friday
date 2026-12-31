@@ -43,6 +43,12 @@ type Scroll = {
   distanceFromEnd: RefObject<number | undefined>
 }
 
+// Canvas lays out after the React commit. Resolve the anchor against the new content height.
+function scrollFromEnd(el: HTMLDivElement, distance = 0) {
+  if ('anchor' in el) el.anchor = distance
+  else el.scrollTop = el.scrollHeight - distance
+}
+
 function Messages({
   listRef,
   follow,
@@ -56,15 +62,15 @@ function Messages({
   Pick<ChatViewProps, 'turns' | 'history' | 'peer'> & { lastId?: string; children: ReactNode }) {
   useLayoutEffect(() => {
     const el = listRef.current!
-    el.scrollTop = el.scrollHeight
+    scrollFromEnd(el)
   }, [lastId])
   useLayoutEffect(() => {
     const el = listRef.current!
     if (history?.read === 'loading') return
     if (distanceFromEnd.current !== undefined) {
-      el.scrollTop = el.scrollHeight - distanceFromEnd.current
+      scrollFromEnd(el, distanceFromEnd.current)
       distanceFromEnd.current = undefined
-    } else if (!peer && follow.current) el.scrollTop = el.scrollHeight
+    } else if (!peer && follow.current) scrollFromEnd(el)
   }, [turns, peer, history?.read])
 
   return (

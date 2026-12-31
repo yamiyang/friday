@@ -5,7 +5,6 @@ import { z } from 'zod'
 import { agentSeed, postPersonal } from '../personal'
 import { Avatar } from './Avatar'
 import { Dialog } from './Dialog'
-import './being.css'
 
 const strategy = z.enum(['direct', 'verify', 'explore'])
 const outcome = z.enum(['delivered', 'interrupted', 'stopped'])

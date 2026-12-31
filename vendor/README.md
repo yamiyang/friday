@@ -17,3 +17,5 @@ The PWA uses [Muser](https://github.com/yamiyang/muser/tree/86243ae5cc7d2c05e66a
 | `muser-2.0.0-dev.6.tgz` | `50a32a234eeb5fd5078a22eda9772a09b00ecb4a840ffe3a8b65349cac9fe250` |
 
 Run `npm ci`, `npm run build` and `npm pack` at that revision. Update the tarball, PWA dependency, ignore exception, lockfile and checksum together. Run the [visual comparison](../docs/development.md#comparing-muser-with-the-previous-ui) when changing renderers.
+
+The [Friday Canvas host](../apps/pwa/src/canvas/reconciler.ts) adapts the mutation-mode host configuration from [Muser React](https://github.com/yamiyang/muser/blob/86243ae5cc7d2c05e66a6dd79a2a31b60b813d6d/packages/muser-react/src/reconciler.ts) (ISC, YAMI). The Friday tree, layout, drawing and input handling live in the PWA.
