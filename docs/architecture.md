@@ -1,6 +1,6 @@
 # Architecture
 
-The PWA uses one presentation layer and two distinct transports. The original Friday stylesheet, sidebar, chat header, message markup, Markdown renderer, encrypted draft storage and composer form the interface. The adapters keep Being data out of the human relay and private messages out of provider requests.
+The PWA uses one presentation layer and two distinct transports. The interface is drawn on canvas with [Motmot](../vendor/README.md): the sidebar, chat header, messages, Markdown renderer and composer share one stage, and dialogs use a second canvas above it. Motmot mirrors the drawn controls into the page for assistive technology. Drafts keep the original encrypted storage. The adapters keep Being data out of the human relay and private messages out of provider requests.
 
 ```mermaid
 flowchart LR

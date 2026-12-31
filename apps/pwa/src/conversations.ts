@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { signal } from 'motmot'
 import { readHistory } from './history'
 import { agentErrorCode, approve, runAgent, type AgentEvent } from './agent'
 import type { Connection } from './Dialogs'
@@ -26,68 +26,60 @@ function fresh(): Thread {
 }
 
 // A stream belongs to the conversation that opened it, even while another chat is visible.
-export function useConversations(selected?: string, latest?: string) {
-  const [threads, setThreads] = useState<Record<string, Thread>>({})
-  const running = useRef(new Map<string, AbortController>())
+export function createConversations() {
+  const threads = signal<Record<string, Thread>>({})
+  const running = new Map<string, AbortController>()
+  const put = (id: string, thread: Thread) =>
+    threads.update((old) => ({ ...old, [id]: thread }))
 
-  useEffect(
-    () => () => {
-      for (const control of running.current.values()) control.abort()
-      running.current.clear()
-    },
-    [],
-  )
+  function dispose() {
+    for (const control of running.values()) control.abort()
+    running.clear()
+  }
 
   function reset(id: string) {
-    running.current.get(id)?.abort()
-    running.current.delete(id)
+    running.get(id)?.abort()
+    running.delete(id)
     // An explicit new chat must not auto-restore the previous session on re-selection.
-    const next = fresh()
-    setThreads((old) => ({ ...old, [id]: next }))
+    put(id, fresh())
   }
 
   function forget(id: string, session: string) {
     // A confirmed deletion may finish after the user has switched to a new conversation.
-    const next = fresh()
-    setThreads((old) => (old[id]?.session === session ? { ...old, [id]: next } : old))
+    if (threads.value[id]?.session === session) put(id, fresh())
   }
 
-  const restore = useCallback(async (id: string, session: string, prior?: Thread) => {
+  async function restore(id: string, session: string, prior?: Thread) {
     const control = new AbortController()
-    running.current.set(id, control)
+    running.set(id, control)
     const base = { session, turns: prior?.turns ?? [], busy: false, before: prior?.before }
-    function publish(thread: Thread) {
-      setThreads((old) => ({ ...old, [id]: thread }))
-    }
-    publish({ ...base, read: 'loading' })
+    put(id, { ...base, read: 'loading' })
     try {
       const page = await readHistory(id, session, control.signal, base.before)
-      publish({ ...base, turns: [...page.turns, ...base.turns], before: page.before })
+      put(id, { ...base, turns: [...page.turns, ...base.turns], before: page.before })
     } catch {
-      if (!control.signal.aborted) publish({ ...base, read: 'failed' })
+      if (!control.signal.aborted) put(id, { ...base, read: 'failed' })
     } finally {
-      if (running.current.get(id) === control) running.current.delete(id)
+      if (running.get(id) === control) running.delete(id)
     }
-  }, [])
+  }
 
-  useEffect(() => {
-    if (selected && latest && !threads[selected]) void restore(selected, latest)
-  }, [selected, latest, threads, restore])
+  /** Read the latest saved session the first time a Being is opened. */
+  function open(id: string, latest?: string) {
+    if (latest && !threads.value[id]) void restore(id, latest)
+  }
 
   async function send(id: string, link: Connection, message: string) {
-    if (running.current.has(id)) return false
-    const current = threads[id] ?? fresh()
+    if (running.has(id)) return false
+    const current = threads.value[id] ?? fresh()
     const control = new AbortController()
-    running.current.set(id, control)
-    const userTurns = current.turns
+    running.set(id, control)
     let turn = beginTurn(message)
-    function publish(busy: boolean) {
-      const next = { ...current, turns: [...userTurns, turn], busy }
-      setThreads((old) => ({ ...old, [id]: next }))
-    }
+    const publish = (busy: boolean) =>
+      put(id, { ...current, turns: [...current.turns, turn], busy })
     publish(true)
     function push(e: AgentEvent) {
-      if (running.current.get(id) !== control) return
+      if (running.get(id) !== control) return
       turn = progress(turn, e)
       publish(true)
     }
@@ -96,33 +88,35 @@ export function useConversations(selected?: string, latest?: string) {
         push({ type: 'error', code: control.signal.aborted ? 'STOP' : agentErrorCode(error) }),
       )
       .finally(() => {
-        if (running.current.get(id) === control) {
-          running.current.delete(id)
+        if (running.get(id) === control) {
+          running.delete(id)
           publish(false)
         }
       })
     return true
   }
   function stop(id: string) {
-    running.current.get(id)!.abort()
+    running.get(id)?.abort()
   }
   function vote(id: string, link: Connection, action: string, allow: boolean) {
-    return approve(link.config, threads[id]!.session, action, allow)
+    return approve(link.config, threads.value[id]!.session, action, allow)
   }
-  function historyFor(id: string): HistoryControls {
-    const current = threads[id]
+  function historyFor(id: string, latest?: string): HistoryControls {
+    const current = threads.value[id]
     // Only an unsent chat uses the legacy per-Agent draft. Reserve the saved session's
-    // own key immediately, even on the first render before the read effect starts.
+    // own key immediately, even on the first render before the read starts.
     const blank = current && !current.turns.length && !current.read
     return {
       session: blank ? undefined : (current?.session ?? latest),
-      read: !current && latest ? 'loading' : current?.read,
+      read: current?.read,
       before: current?.before,
       load: (session) => void restore(id, session),
-      older: () => void restore(id, current!.session, current),
+      older: () => {
+        const thread = threads.value[id]!
+        void restore(id, thread.session, thread)
+      },
       forget: (session) => forget(id, session),
     }
   }
-  const archive = selected ? historyFor(selected) : undefined
-  return { threads, send, reset, archive, stop, vote }
+  return { threads, open, send, reset, historyFor, stop, vote, dispose }
 }

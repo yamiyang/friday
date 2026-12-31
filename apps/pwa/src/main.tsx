@@ -1,16 +1,23 @@
-import { createRoot } from 'react-dom/client'
-import { App } from './App'
+import { Column } from 'motmot'
+import { Dialogs, Main } from './App'
+import { Alert } from './components/ui'
 import { createDirect } from './direct'
-import './styles.css'
-import './agent.css'
-const root = createRoot(document.getElementById('root')!)
+import { mountCanvases } from './host'
+import { createShell } from './model'
+
 try {
-  const direct = createDirect()
-  root.render(<App direct={direct} reload={() => location.reload()} />)
+  const shell = createShell(createDirect(), location.reload.bind(location))
+  const unmount = mountCanvases(<Main shell={shell} />, <Dialogs shell={shell} />)
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return
+    unmount()
+    shell.dispose()
+  })
 } catch {
-  root.render(
-    <p role="alert">
-      无法打开本地身份。请使用 HTTPS 或 localhost，并允许本地存储。请勿清除未备份的浏览器数据。
-    </p>,
+  mountCanvases(
+    <Column padding={24}>
+      <Alert text="无法打开本地身份。请使用 HTTPS 或 localhost，并允许本地存储。请勿清除未备份的浏览器数据。" />
+    </Column>,
+    undefined,
   )
 }

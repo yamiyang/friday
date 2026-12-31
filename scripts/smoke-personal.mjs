@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { button, fill, fillAfter, message, row, submit } from './canvas.mjs'
 
 const tarball = fileURLToPath(new URL('../.release/friday-chat.tgz', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'friday-personal-'))
@@ -165,16 +166,12 @@ async function stateAfter(page, action, perform, ticket) {
 }
 
 async function send(page, prompt, expected) {
-  const composer = page.getByTestId('composer')
-  await composer.fill(prompt)
-  await composer.press('Enter')
-  await page
-    .getByTestId('answer')
-    .filter({ hasText: 'Local answer ' + expected })
-    .waitFor()
+  await submit(page, '消息', prompt)
+  await message(page, 'Local answer ' + expected).waitFor()
   assert.equal(calls.length, expected)
-  assert.equal(await page.locator('.agent-turn .failure').count(), 0)
+  assert.equal(await page.getByText(/中断|失败。|操作可能已执行/).count(), 0)
 }
+const failed = (page) => page.getByRole('button', { name: /，调用失败$/ })
 const ticket = (output) => output.match(/http:\/\/localhost:\d+\/#\/link\?ticket=[a-f0-9-]+/)[0]
 async function launch(executable, environment, test, port) {
   if (!port) {
@@ -217,42 +214,40 @@ try {
   await launch(executable, env, async (origin, output) => {
     const { page, initial } = await openProfile(browser, origin, ticket(output))
     assert.deepEqual(initial, { model: null, agents: [firstAgent] })
-    await page.getByTestId('base-url').fill(baseURL)
-    await page.getByTestId('model-key').fill(providerKey)
-    await page.getByTestId('model-name').fill(model)
-    await stateAfter(page, 'model', () => page.getByTestId('save-model').click())
-    await page.getByTestId('agent').click()
+    await fill(page, 'Base URL', baseURL)
+    await fill(page, '模型名称', model)
+    await fillAfter(page, 'Base URL', providerKey)
+    await stateAfter(page, 'model', () => button(page, '保存并启用').click())
+    await row(page, 'Friday').click()
     await send(page, 'hello', 1)
     assert.deepEqual(
       calls[0].body.tools.map((t) => t.function.name),
       ['fs_write', 'fs_read', 'sandbox_exec', 'memory_read', 'memory_remember', 'introspect'],
     )
     assert.equal(calls[0].auth, 'Bearer ' + providerKey)
-    await page.locator('.side-head button[aria-label="新建聊天"]').click()
-    await page.getByTestId('new-agent').click()
-    for (const id of ['name', 'gender', 'persona'])
-      await page.getByTestId('agent-' + id).fill(extra[id])
-    assert.equal(await page.getByTestId('agent-memory').count(), 0)
-    const result = await stateAfter(page, 'agents', () => page.getByTestId('save-agent').click())
+    await button(page, '新建聊天').first().click()
+    await button(page, '新建 Being').click()
+    await fill(page, '名字', extra.name)
+    await fill(page, '性别', extra.gender)
+    await fill(page, '角色设定', extra.persona)
+    const result = await stateAfter(page, 'agents', () => button(page, '保存并聊天').click())
     const id = result.agents[1].id
     assert.deepEqual(result.agents[1], { id, ...extra })
     await send(page, 'save', 3)
     assert.deepEqual(calls[1].body.tools, calls[0].body.tools)
     assert(calls[1].body.messages[0].content.includes(extra.persona))
     assert.match(calls[2].body.messages.at(-1).content, /Saved as a private claim/)
-    const state = await stateAfter(page, 'being', () =>
-      page.getByRole('button', { name: 'Being 状态' }).click(),
-    )
+    const state = await stateAfter(page, 'being', () => button(page, 'Being 状态').click())
     assert.equal(state.balance.interactive, 819200 - 6)
-    await page.getByText('愉悦度', { exact: true }).waitFor()
+    await page.getByRole('img', { name: /^愉悦度 \d+$/ }).waitFor()
     await page.getByText('唤醒度', { exact: true }).waitFor()
     await page.getByText('掌控感', { exact: true }).waitFor()
     await page.getByText('目标推理强度 · 中', { exact: true }).waitFor()
     assert.equal(calls[1].body.reasoning_effort, 'medium')
     assert.equal(calls[2].body.reasoning_effort, 'medium')
-    await page.getByRole('button', { name: '记忆', exact: true }).click()
+    await button(page, '记忆').click()
     await page.getByText('Train to Suzhou', { exact: true }).waitFor()
-    await page.getByRole('button', { name: '梦境', exact: true }).click()
+    await button(page, '梦境').click()
     await page.getByText('暂无睡眠或做梦记录').waitFor()
     const guest = await fetch(origin + '/local/v1/state', {
       method: 'POST',
@@ -286,8 +281,8 @@ try {
     async (origin) => {
       const { page, initial } = await openProfile(browser, origin, origin, restart.storage)
       assert.equal(initial.agents[1].id, restart.id)
-      await page.locator('[data-agent-id="' + restart.id + '"]').click()
-      await page.getByTestId('answer').filter({ hasText: 'Local answer 3' }).waitFor()
+      await row(page, extra.name).click()
+      await message(page, 'Local answer 3').waitFor()
       await send(page, 'recall', 5)
       assert(calls[3].body.messages.at(-2).content.includes('Weekend'))
       assert(!JSON.stringify(calls[3].body.messages).includes('Train to Suzhou'))
@@ -315,7 +310,7 @@ try {
     const { page, initial } = await openProfile(browser, origin, ticket(output))
     assert.equal(initial.agent, 'linked')
     assert.equal(initial.agents[1].name, extra.name)
-    await page.getByTestId('agent').first().click()
+    await row(page, 'Friday').click()
     await send(page, 'hello again', 6)
     assert.equal(calls.at(-1).auth, 'Bearer ' + linkedKey)
     assert(!JSON.stringify(calls.at(-1)).includes('Weekend'))
@@ -330,30 +325,32 @@ try {
     const failure = calls[11].body.messages.at(-1)
     assert.equal(failure.tool_call_id, 'call1')
     assert.equal(JSON.parse(failure.content).error.code, 'UNAVAILABLE')
-    await page.getByText('调用失败', { exact: true }).waitFor()
-    const composer = page.getByTestId('composer')
+    await failed(page).waitFor()
     for (const allow of [true, false]) {
-      await composer.fill('Print a test message')
-      await composer.press('Enter')
-      await page.locator('.vote .host-warning').waitFor()
+      await submit(page, '消息', 'Print a test message')
+      await message(page, '本机终端，命令可访问工作区之外的文件').waitFor()
       assert.equal(calls.length, allow ? 13 : 15)
-      await page.getByRole('button', { name: allow ? '允许一次' : '拒绝', exact: true }).click()
+      await button(page, allow ? '允许一次' : '拒绝').click()
       if (allow) {
-        await page.getByTestId('answer').filter({ hasText: 'Local answer 14' }).waitFor()
+        await message(page, 'Local answer 14').waitFor()
         assert.match(calls[13].body.messages.at(-1).content, /approved/)
       } else {
-        await page.getByText('已拒绝此操作', { exact: false }).first().waitFor()
+        await message(page, '已拒绝此操作').waitFor()
         assert.equal(calls.length, 15)
       }
     }
-    await page.getByRole('button', { name: 'Being 状态' }).click()
-    await page.getByRole('button', { name: '梦境', exact: true }).click()
+    await button(page, 'Being 状态').click()
+    await button(page, '梦境').click()
     await page.getByText(/· 后台做梦$/).waitFor()
     assert.equal(calls.length, 15)
     await page.reload()
-    await page.getByTestId('agent').first().click()
-    await page.getByText('调用失败', { exact: true }).waitFor()
-    await page.getByTestId('answer').filter({ hasText: 'Local answer 12' }).waitFor()
+    await row(page, 'Friday').click()
+    await message(page, '已拒绝此操作').waitFor()
+    // Only messages on screen are mirrored, so scroll back to the earlier failure.
+    await page.mouse.move(700, 350)
+    await page.mouse.wheel(0, -600)
+    await failed(page).waitFor()
+    await message(page, 'Local answer 12').waitFor()
   })
   if (process.env.CHECK_BEING_CLI) {
     const cli = spawn('friday-being', ['run', 'hello again'], {

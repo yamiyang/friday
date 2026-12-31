@@ -18,9 +18,9 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm coverage
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm smoke
       - run: node scripts/pack.mjs
       - run: pnpm smoke:personal

@@ -1,110 +1,121 @@
-import ReactMarkdown, { type Components } from 'react-markdown'
-import { createContext, useContext } from 'react'
-import remarkGfm from 'remark-gfm'
-import { parseOptions, type OptionsReplyHandler } from '../lib/options'
+import { Column, Control, mot, Row, View, type Node } from 'motmot'
+import { Link } from 'motmot-ui'
+import { parseMarkdown, safeLink, type Block } from '../lib/markdown'
+import type { OptionsReplyHandler } from '../lib/options'
+import { palette, themeOf } from '../theme'
 import { OptionsForm } from './OptionsForm'
+import { RichText, type Run } from './RichText'
+import { Rule, Txt } from './ui'
 
-/**
- * Messages come from other people: raw HTML is never rendered (react-markdown default), links
- * open in a new tab without referrer, and remote images are shown as links so opening a chat
- * cannot leak your IP to a tracking pixel.
- */
-const components: Components = {
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-      {children}
-    </a>
-  ),
-  img: ({ src, alt }) => (
-    <a className="img-link" href={String(src)} target="_blank" rel="noopener noreferrer nofollow">
-      🖼 {alt || '图片'}
-    </a>
-  ),
-}
+const textOf = (runs: readonly Run[]) => runs.map((run) => run.text).join('')
 
-type MarkdownNode = {
-  type: string
-  value?: string
-  lang?: string | null
-  meta?: string | null
-  position?: { start: { offset?: number }; end: { offset?: number } }
-  data?: { hProperties?: Record<string, unknown> }
-  children?: MarkdownNode[]
-}
-
-/** Annotate actual code AST nodes, not regex matches in prose/inline code. */
-function remarkOptions() {
-  return (tree: MarkdownNode, file: { value: unknown }) => {
-    const source = String(file.value)
-    const visit = (node: MarkdownNode) => {
-      const start = node.position?.start.offset
-      const end = node.position?.end.offset
-      if (node.type === 'code' && node.lang === 'options' && !node.meta && node.value
-        && start !== undefined && end !== undefined) {
-        const raw = source.slice(start, end)
-        const lines = raw.split('\n')
-        const opening = lines[0]!.trimStart()
-        const marker = opening[0]
-        let width = 0
-        while (opening[width] === marker) width++
-        const closing = lines[lines.length - 1]!.trim()
-        // CommonMark accepts unfinished fences as code too; those must not activate.
-        if ((marker === '`' || marker === '~') && width >= 3 && lines.length > 2
-          && closing.length >= width && [...closing].every((character) => character === marker)) {
-          node.data = { ...node.data, hProperties: { ...node.data?.hProperties, optionsSource: node.value } }
-        }
-      }
-      node.children?.forEach(visit)
-    }
-    visit(tree)
+/** Links are painted inline. Each one also gets a Motmot Link with a visible destination. */
+function links(runs: readonly Run[]) {
+  const found = new Map<string, string>()
+  for (const run of runs) {
+    const href = run.href && safeLink(run.href)
+    if (href) found.set(href, (found.get(href) ?? '') + run.text)
   }
+  return [...found].map(([href, label]) => {
+    const host = new URL(href).host
+    const text = !host || label.includes(host) ? label : `${label} · ${host}`
+    return (
+      <Control
+        key={href}
+        component={Link}
+        props={{ href, text: '↗ ' + text, theme: themeOf('field') }}
+        height={26}
+      />
+    )
+  })
 }
 
-/** Transform only prose text nodes; never rewrite the Markdown source or code/HTML nodes. */
-function remarkSoftBreaks() {
-  return (tree: MarkdownNode) => {
-    const visit = (node: MarkdownNode) => {
-      if (!node.children || node.type === 'code' || node.type === 'inlineCode') return
-      node.children = node.children.flatMap((child) => {
-        if (child.type === 'text' && child.value?.includes('\n')) {
-          return child.value.split('\n').flatMap((value, index) =>
-            index === 0 ? [{ type: 'text', value }] : [{ type: 'break' }, { type: 'text', value }],
-          )
-        }
-        visit(child)
-        return [child]
-      })
-    }
-    visit(tree)
-  }
-}
-
-const OptionsReplyContext = createContext<OptionsReplyHandler | undefined>(undefined)
-
-// Component identities stay stable when message lists rerender or callbacks change.
-const renderComponents: Components = {
-  ...components,
-  pre: function OptionsPre({ node, children, ...props }) {
-    const onOptionsReply = useContext(OptionsReplyContext)
-    const code = node?.children[0]
-    const source = code?.type === 'element' && code.tagName === 'code' && code.properties.optionsSource
-    const options = onOptionsReply && typeof source === 'string' ? parseOptions(source) : null
-    return options && onOptionsReply
-      ? <OptionsForm key={source as string} options={options} onOptionsReply={onOptionsReply} />
-      : <pre {...props}>{children}</pre>
-  },
-  // The internal AST annotation is never forwarded as a DOM attribute.
-  code: ({ node: _node, children, className }) => <code className={className}>{children}</code>,
-}
-
-export function Markdown({ text, onOptionsReply }: { text: string; onOptionsReply?: OptionsReplyHandler }) {
+function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
+  const plain = runs.every((run) => Object.keys(run).every((key) => key === 'text' || !run[key as keyof Run]))
+  const size = heading === 1 ? 16 : heading === 2 ? 15 : 14
+  const weight = heading ? 600 : 400
+  const role = heading ? 'heading' : 'text'
+  const targets = links(runs)
+  // A paragraph that is only a link needs no second copy of its label.
+  const linkOnly = targets.length === 1 && runs.every((run) => run.href)
   return (
-    <div className="md">
-      <OptionsReplyContext.Provider value={onOptionsReply}>
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkSoftBreaks, remarkOptions]} components={renderComponents}>
-          {text}
-        </ReactMarkdown>
-      </OptionsReplyContext.Provider>
-    </div>
+    <Column gap={2}>
+      {!linkOnly &&
+        (plain ? (
+          <Txt selectable fontSize={size} fontWeight={weight} semantics={{ role }}>
+            {textOf(runs)}
+          </Txt>
+        ) : (
+          <RichText runs={runs} size={size} weight={weight} role={role} />
+        ))}
+      {targets}
+    </Column>
   )
 }
+
+export const Markdown = mot<{ text: string; onOptionsReply?: OptionsReplyHandler }>(() => {
+  let source: string | undefined
+  let parsed: Block[] = []
+  return ({ text, onOptionsReply }) => {
+    if (text !== source) {
+      parsed = parseMarkdown(text)
+      source = text
+    }
+    const c = palette.value
+    function render(block: Block, i: number): Node {
+      switch (block.type) {
+        case 'text':
+          return <Paragraph key={i} {...block} />
+        case 'code':
+          return block.options && onOptionsReply ? (
+            <OptionsForm key={block.text} options={block.options} onOptionsReply={onOptionsReply} />
+          ) : (
+            <View key={i} backgroundColor={c.code} borderRadius={8} padding={10}>
+              <Txt selectable mono fontSize={12.5} semantics={{ role: 'code' }}>
+                {block.text}
+              </Txt>
+            </View>
+          )
+        case 'quote':
+          return (
+            <Row key={i} gap={10}>
+              <View width={2} flexShrink={0} backgroundColor={c.lineStrong} />
+              <Column flex={1} gap={8}>
+                {block.blocks.map(render)}
+              </Column>
+            </Row>
+          )
+        case 'list':
+          return (
+            <Column key={i} gap={4}>
+              {block.items.map((item, j) => (
+                <Row key={j} gap={7} paddingLeft={4}>
+                  <Txt flexShrink={0}>{item.marker}</Txt>
+                  <Column flex={1} gap={4}>
+                    {item.blocks.map(render)}
+                  </Column>
+                </Row>
+              ))}
+            </Column>
+          )
+        case 'table':
+          return (
+            <Column key={i} padding={1} gap={1} backgroundColor={c.lineStrong}>
+              {block.rows.map((row, j) => (
+                <Row key={j} gap={1}>
+                  {row.map((runs, k) => (
+                    <View key={k} flex={1} padding={6} backgroundColor={j ? c.surface : c.hover}>
+                      <Paragraph runs={j ? runs : runs.map((run) => ({ ...run, bold: true }))} />
+                    </View>
+                  ))}
+                </Row>
+              ))}
+            </Column>
+          )
+        case 'rule':
+          return <Rule key={i} />
+      }
+    }
+    return <Column gap={8}>{parsed.map(render)}</Column>
+  }
+})

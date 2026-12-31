@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
+import { Column, mot } from 'motmot'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useConversations } from '../src/conversations'
-import { AgentTurn } from '../src/Thread'
+import { Button } from '../../src/components/ui'
+import { createConversations } from '../../src/conversations'
+import { AgentTurn } from '../../src/Thread'
+import { click, close, exposed, mount, see } from './canvas'
 
 const secret = 'test-only-private-material'
 const link = {
@@ -12,29 +13,31 @@ const link = {
 const http = vi.fn<typeof fetch>()
 const stream = (body: BodyInit) =>
   new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })
-function Chat() {
-  const { send, vote, threads } = useConversations()
-  const turn = threads.agent?.turns[0]
-  return (
-    <>
-      <button onClick={() => void send('agent', link, 'hello')}>send</button>
-      {turn && (
-        <AgentTurn
-          turn={turn}
-          vote={(id, allow) => vote('agent', link, id, allow)}
-          reuse={vi.fn()}
-        />
-      )}
-    </>
-  )
-}
-function start() {
+const Chat = mot(() => {
+  const { send, vote, threads } = createConversations()
+  return () => {
+    const turn = threads.value.agent?.turns[0]
+    return (
+      <Column>
+        <Button onClick={() => void send('agent', link, 'hello')}>send</Button>
+        {turn && (
+          <AgentTurn
+            turn={turn}
+            vote={(id, allow) => vote('agent', link, id, allow)}
+            reuse={vi.fn()}
+          />
+        )}
+      </Column>
+    )
+  }
+})
+async function start() {
   vi.stubGlobal('fetch', http)
-  render(<Chat />)
-  fireEvent.click(screen.getByText('send'))
+  mount(<Chat />)
+  await click('send')
 }
 afterEach(() => {
-  cleanup()
+  close()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   http.mockReset()
@@ -47,9 +50,9 @@ it.each([
   [502, /Being 服务请求失败/],
 ] as const)('reports agent HTTP %s without forwarding response details', async (status, notice) => {
   http.mockResolvedValueOnce(new Response(secret, { status }))
-  start()
-  await screen.findByText(notice)
-  expect(document.body.textContent).not.toContain(secret)
+  await start()
+  await see(notice)
+  expect(exposed()).not.toContain(secret)
 })
 
 it.each([
@@ -62,42 +65,42 @@ it.each([
   ['TIMEOUT', /本轮对话超时/],
   ['STEP_LIMIT_REACHED', /达到步数上限/],
   ['BUDGET_EXHAUSTED', /输出 token 预算已用完/],
-  ['BODY_UNAVAILABLE', /本机权限/],
+  ['BODY_UNAVAILABLE', /Body 权限/],
 ] as const)('renders provider code %s using a fixed actionable label', async (code, notice) => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code, details: secret })))
-  start()
-  await screen.findByText(notice)
-  expect(document.body.textContent).not.toContain(secret)
+  await start()
+  await see(notice)
+  expect(exposed()).not.toContain(secret)
 })
 
 it('rejects unknown wire errors without showing their payload or reporting an outage', async () => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code: secret })))
-  start()
-  await screen.findByText(/Being 返回的数据格式无效/)
-  expect(document.body.textContent).not.toContain(secret)
+  await start()
+  await see(/Being 返回的数据格式无效/)
+  expect(exposed()).not.toContain(secret)
 })
 
 it('preserves partial output when the stream stops without a terminal frame', async () => {
   http.mockResolvedValueOnce(
     stream('{"type":"text","text":"partial"}\n{"type":"reasoning","text":""}\n'),
   )
-  start()
-  await screen.findByText(/Being 响应不完整/)
-  expect(screen.getByText('partial')).toBeTruthy()
+  await start()
+  await see(/Being 响应不完整/)
+  await see('partial')
 })
 
 it('distinguishes a local timeout from a network outage', async () => {
   vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort())
-  start()
-  await screen.findByText(/本轮对话超时/)
+  await start()
+  await see(/本轮对话超时/)
   expect(http).not.toHaveBeenCalled()
 })
 
 it('reports a real transport outage without reflecting the raw failure', async () => {
   http.mockRejectedValueOnce(new Error(secret))
-  start()
-  await screen.findByText('连接中断，请检查 Being')
-  expect(document.body.textContent).not.toContain(secret)
+  await start()
+  await see('连接中断，请检查 Being')
+  expect(exposed()).not.toContain(secret)
 })
 
 it('reports a stale approval in place without confusing it with a busy conversation', async () => {
@@ -118,8 +121,8 @@ it('reports a stale approval in place without confusing it with a busy conversat
       ),
     )
     .mockResolvedValueOnce(new Response(secret, { status: 409 }))
-  start()
-  fireEvent.click(await screen.findByRole('button', { name: '允许一次' }))
-  await screen.findByText(/授权请求已过期/)
-  expect(document.body.textContent).not.toContain(secret)
+  await start()
+  await click('允许一次')
+  await see(/授权请求已过期/)
+  expect(exposed()).not.toContain(secret)
 })

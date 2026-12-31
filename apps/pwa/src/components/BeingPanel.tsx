@@ -1,10 +1,24 @@
-import { useEffect, useState } from 'react'
-import { Activity, BookOpen, MoonStar, RefreshCw, ArrowLeftRight, ChevronDown } from 'lucide-react'
+import { Column, mot, Paint, Row, View } from 'motmot'
+import { Activity, ArrowLeftRight, BookOpen, MoonStar, RefreshCw } from 'lucide'
 import { z } from 'zod'
+import type { Chat } from '../model'
 import { agentSeed, postPersonal } from '../personal'
-import { Avatar } from './Avatar'
+import { palette, SANS } from '../theme'
 import { Dialog } from './Dialog'
-import './being.css'
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  Disclosure,
+  Heading,
+  Icon,
+  IconButton,
+  Line,
+  TabBar,
+  Track,
+  Txt,
+} from './ui'
 
 const strategy = z.enum(['direct', 'verify', 'explore'])
 const outcome = z.enum(['delivered', 'interrupted', 'stopped'])
@@ -61,7 +75,7 @@ const snapshot = z.object({
   }),
   dreams: z.array(z.object({ id: n, at: n, kind: z.enum(['sleep', 'dream']) })),
 })
-type View = z.infer<typeof snapshot>
+type Being = z.infer<typeof snapshot>
 const feelings = {
   excitement: '兴奋',
   calm: '平静',
@@ -111,274 +125,318 @@ const stamp = (v: number) =>
     hour: '2-digit',
     minute: '2-digit',
   })
-function Metrics({ items }: { items: Partial<Record<keyof typeof names, number | null>> }) {
+
+const Small = ({ children }: { children: string }) => (
+  <Txt muted fontSize={12}>
+    {children}
+  </Txt>
+)
+
+type Metric = { label: string; value: string; track?: number }
+/** Motmot lays out one line per row, so split the grid into pairs. */
+function Grid({ items }: { items: Metric[] }) {
+  const pairs = items.flatMap((_, i) => (i % 2 ? [] : [items.slice(i, i + 2)]))
   return (
-    <div className="bp-metrics">
-      {Object.entries(items).map(([key, v]) => (
-        <div key={key}>
-          <span>{names[key as keyof typeof names]}</span>
-          <b>{v === null ? '—' : decimal(v)}</b>
-        </div>
+    <Column gap={6}>
+      {pairs.map((pair, i) => (
+        <Row key={i} gap={6}>
+          {pair.map(({ label, value, track }) => (
+            <Column
+              key={label}
+              flex={1}
+              gap={5}
+              padding={9}
+              borderRadius={8}
+              backgroundColor={palette.value.bg}
+            >
+              <Row justifyContent="space-between">
+                <Small>{label}</Small>
+                <Txt fontSize={12} fontWeight={600}>
+                  {value}
+                </Txt>
+              </Row>
+              {track !== undefined && <Track value={track} height={4} />}
+            </Column>
+          ))}
+          {pair.length === 1 && <View flex={1} />}
+        </Row>
       ))}
-    </div>
+    </Column>
+  )
+}
+const metrics = (items: Partial<Record<keyof typeof names, number | null>>): Metric[] =>
+  Object.entries(items).map(([key, v]) => ({
+    label: names[key as keyof typeof names],
+    value: v === null ? '—' : String(decimal(v)),
+  }))
+
+function Gauge({ value }: { value: number }) {
+  const c = palette.value
+  return (
+    <Paint
+      width={92}
+      height={92}
+      flexShrink={0}
+      semantics={{ role: 'img', name: `愉悦度 ${Math.round(value)}` }}
+      render={({ ctx, width, height }) => {
+        const ring = (color: string, share: number) => {
+          ctx.beginPath()
+          ctx.arc(width / 2, height / 2, width / 2 - 5, -Math.PI / 2, (share * 2 - 0.5) * Math.PI)
+          ctx.strokeStyle = color
+          ctx.stroke()
+        }
+        ctx.lineWidth = 7
+        ring(c.line, 1)
+        ring(c.ok, Math.max(0, Math.min(1, value / 100)))
+        ctx.textAlign = 'center'
+        ctx.fillStyle = c.fg
+        ctx.font = '600 24px ' + SANS
+        ctx.fillText(String(Math.round(value)), width / 2, height / 2 + 5)
+        ctx.fillStyle = c.muted
+        ctx.font = '11px ' + SANS
+        ctx.fillText('愉悦度', width / 2, height / 2 + 21)
+      }}
+    />
   )
 }
 
-function Overview({ view }: { view: View }) {
+function Overview({ view }: { view: Being }) {
+  const c = palette.value
   const { state: s, recent } = view
+  const colors = { delivered: c.ok, interrupted: c.err, stopped: c.warn }
   return (
-    <>
-      <section className="bp-hero">
-        <div
-          className="bp-gauge"
-          style={{ background: `conic-gradient(var(--jade) ${s.pleasure}%, var(--line) 0)` }}
-        >
-          <div>
-            <strong>{Math.round(s.pleasure)}</strong>
-            <span>愉悦度</span>
-          </div>
-        </div>
-        <div className="bp-mood">
-          <h3>{feelings[s.emotion]}</h3>
-          <p>当前倾向 · {strategies[s.strategy]}</p>
-          <p>目标推理强度 · {effort[s.reasoningEffort]}</p>
-          <div className="bp-line">
-            做梦需求 <b>{pct(s.fatigue)}</b>
-          </div>
-          <div className="bp-track">
-            <i style={{ width: pct(s.fatigue) }} />
-          </div>
-        </div>
-      </section>
-      <div className="bp-metrics bp-axes">
-        {(Object.keys(axes) as (keyof typeof axes)[]).map((key) => (
-          <div key={key}>
-            <span>{axes[key]}</span>
-            <b>{pct(s.affect[key])}</b>
-            <div className="bp-track">
-              <i style={{ width: pct(s.affect[key]) }} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="bp-line">
-        <h4>近期互动 · {recent.length} 轮</h4>
-        <span>{results[s.lastTurn]}</span>
-      </div>
+    <Column gap={12}>
+      <Card fill={c.bg}>
+        <Row gap={16} alignItems="center">
+          <Gauge value={s.pleasure} />
+          <Column flex={1} gap={4}>
+            <Heading fontSize={18}>{feelings[s.emotion]}</Heading>
+            <Small>{'当前倾向 · ' + strategies[s.strategy]}</Small>
+            <Small>{'目标推理强度 · ' + effort[s.reasoningEffort]}</Small>
+            <Small>{'做梦需求 ' + pct(s.fatigue)}</Small>
+            <Track value={s.fatigue} />
+          </Column>
+        </Row>
+      </Card>
+      <Grid
+        items={(Object.keys(axes) as (keyof typeof axes)[]).map((key) => ({
+          label: axes[key],
+          value: pct(s.affect[key]),
+          track: s.affect[key],
+        }))}
+      />
+      <Row alignItems="center" justifyContent="space-between">
+        <Heading>近期互动 · {recent.length} 轮</Heading>
+        <Small>{results[s.lastTurn]}</Small>
+      </Row>
       {recent.length > 0 && (
-        <div className="bp-rhythm">
+        <Row
+          gap={3}
+          height={18}
+          semantics={{
+            role: 'img',
+            name: recent
+              .slice(-32)
+              .map((r) => `${stamp(r.finished)} ${results[r.outcome]} ${strategies[r.strategy]}`)
+              .join('；'),
+          }}
+        >
           {recent.slice(-32).map((r, i) => (
-            <i
-              key={i}
-              className={r.outcome}
-              title={
-                stamp(r.finished) + ' · ' + results[r.outcome] + ' · ' + strategies[r.strategy]
-              }
-            />
+            <View key={i} flex={1} borderRadius={2} backgroundColor={colors[r.outcome]} />
           ))}
-        </div>
+        </Row>
       )}
-      <Metrics
-        items={{
+      <Grid
+        items={metrics({
           valence: s.affect.valence,
           mood: s.mood,
           reliability: s.reliability,
           pressure: s.pressure,
-        }}
+        })}
       />
-      <div className="bp-line">
-        <h4>
+      <Column gap={2}>
+        <Heading>
           {{ awake: '清醒', sleeping: '睡眠中', dormant: '休眠' }[view.life.phase]} · 已交流{' '}
           {view.life.contacts} 次
-        </h4>
-        <span>
-          对话额度 {view.balance.interactive} · 维护额度 {view.balance.maintenance}
-        </span>
-      </div>
-      {view.balance.pending && <p>有一轮对话正在执行或等待结算。</p>}
-      <h4>内在驱动</h4>
-      <div className="bp-drives">
-        {Object.entries(s.drives).map(([key, v]) => (
-          <div key={key}>
-            <span>{names[key as keyof typeof names]}</span>
-            <div className="bp-track">
-              <i style={{ width: pct(v) }} />
-            </div>
-            <b>{pct(v)}</b>
-          </div>
-        ))}
-      </div>
-      <details className="bp-expand">
-        <summary>
-          奖惩信号与策略评分
-          <ChevronDown size={16} />
-        </summary>
-        <h4>最近一轮</h4>
-        <Metrics items={s.signals} />
-        <table>
-          <thead>
-            <tr>
-              <th>策略</th>
-              <th>偏好</th>
-              <th>长期倾向</th>
-              <th>得分</th>
-            </tr>
-          </thead>
-          <tbody>
-            {s.alternatives.map(({ strategy: k, score }) => (
-              <tr key={k}>
-                <td>{strategies[k]}</td>
-                <td>{decimal(s.preferences[k])}</td>
-                <td>{decimal(s.tendencies[k])}</td>
-                <td>{decimal(score)}</td>
-              </tr>
+        </Heading>
+        <Small>
+          {`对话额度 ${view.balance.interactive} · 维护额度 ${view.balance.maintenance}`}
+        </Small>
+      </Column>
+      {view.balance.pending && <Small>有一轮对话正在执行或等待结算。</Small>}
+      <Heading>内在驱动</Heading>
+      <Grid
+        items={Object.entries(s.drives).map(([key, v]) => ({
+          label: names[key as keyof typeof names],
+          value: pct(v),
+          track: v,
+        }))}
+      />
+      <Disclosure title="奖惩信号与策略评分">
+        <Column gap={10}>
+          <Heading>最近一轮</Heading>
+          <Grid items={metrics(s.signals)} />
+          <Column gap={6}>
+            {[
+              ['策略', '偏好', '长期倾向', '得分'],
+              ...s.alternatives.map(({ strategy: k, score }) => [
+                strategies[k],
+                String(decimal(s.preferences[k])),
+                String(decimal(s.tendencies[k])),
+                String(decimal(score)),
+              ]),
+            ].map((row, i) => (
+              <Row key={i} gap={8}>
+                {row.map((cell, j) => (
+                  <Txt key={j} flex={1} fontSize={12} fontWeight={i ? 400 : 600}>
+                    {cell}
+                  </Txt>
+                ))}
+              </Row>
             ))}
-          </tbody>
-        </table>
-        <p>
-          Critic 今日剩余 {view.critic.remaining} / {view.critic.dailyTokens} Token
-        </p>
-      </details>
-    </>
+          </Column>
+          <Small>
+            {`Critic 今日剩余 ${view.critic.remaining} / ${view.critic.dailyTokens} Token`}
+          </Small>
+        </Column>
+      </Disclosure>
+    </Column>
   )
 }
 
-function Memory({ view }: { view: View }) {
+function Memory({ view }: { view: Being }) {
   return (
-    <>
-      <h4>长期记忆 · {view.learned.length}</h4>
-      <p>这里展示 Friday Being 当前返回的记忆目录，最多 12 条。终端和 Chat 共用同一份记忆。</p>
-      {view.learned.length ? (
-        view.learned.map((m) => (
-          <div className="bp-note" key={m.id}>
-            <strong>{m.label}</strong>
-            <p>{m.text}</p>
-          </div>
-        ))
-      ) : (
-        <p>暂无可见记忆</p>
-      )}
-    </>
-  )
-}
-function Dreams({ view }: { view: View }) {
-  return (
-    <>
-      <div className="bp-night">
-        <MoonStar size={28} />
-        <div>
-          <h4>休息记录 · {view.life.rests}</h4>
-          <p>
-            预计休息时间 {view.life.sleepHour}:00 · {view.life.timeZone}
-          </p>
-        </div>
-      </div>
-      <p>最近 50 次睡眠与做梦记录，跨会话共享。后台做梦时可以继续聊天。</p>
-      {view.dreams.length ? (
-        view.dreams.map((d) => (
-          <div className="bp-note" key={d.id}>
-            {stamp(d.at)} · {d.kind === 'dream' ? '后台做梦' : '休息'}
-          </div>
-        ))
-      ) : (
-        <p>暂无睡眠或做梦记录</p>
-      )}
-      <h4>当前记忆关联 · {view.links.length}</h4>
-      {view.links.map(({ a, b }, i) => (
-        <div className="bp-edge" key={i}>
-          <span>{a}</span>
-          <ArrowLeftRight size={15} />
-          <span>{b}</span>
-        </div>
+    <Column gap={10}>
+      <Heading>长期记忆 · {view.learned.length}</Heading>
+      <Small>
+        这里展示 Friday Being 当前返回的记忆目录，最多 12 条。终端和 Chat 共用同一份记忆。
+      </Small>
+      {!view.learned.length && <Small>暂无可见记忆</Small>}
+      {view.learned.map((m) => (
+        <Card key={m.id}>
+          <Txt fontWeight={600}>{m.label}</Txt>
+          <Txt selectable fontSize={13}>
+            {m.text}
+          </Txt>
+        </Card>
       ))}
-    </>
+    </Column>
   )
 }
-const tabs = [
-  ['状态', Activity],
-  ['记忆', BookOpen],
-  ['梦境', MoonStar],
-] as const
-export function BeingPanel({
-  agent,
-  name,
-  session,
 
-  close,
-}: {
-  agent: string
-  name: string
-  session?: string
-
-  close: () => void
-}) {
-  const [tab, setTab] = useState('状态')
-  const [view, setView] = useState<View>()
-  const [request, run] = useState(0)
-  const [status, set] = useState<'loading' | 'failed' | 'ready'>('loading')
-  useEffect(() => {
-    const control = new AbortController()
-    const signal = AbortSignal.any([control.signal, AbortSignal.timeout(12000)])
-    set('loading')
-    void (async () => {
-      try {
-        const res = await postPersonal('being', { agent, session, op: 'inspect' }, signal)
-        if (!res.ok) throw Error()
-        const next = snapshot.parse(await res.json())
-        signal.throwIfAborted()
-        setView(next)
-        set('ready')
-      } catch {
-        if (!control.signal.aborted) set('failed')
-      }
-    })()
-    return () => control.abort()
-  }, [agent, session, request])
-  const refresh = () => run(request + 1)
+function Dreams({ view }: { view: Being }) {
   return (
-    <Dialog title="Being 状态" onClose={close} wide>
-      <section className="bp">
-        <div className="bp-line">
-          <Avatar seed={agentSeed(agent)} size={38} />
-          <div className="bp-owner">
-            <strong>{name}</strong>
-            <small>{view ? '更新于 ' + stamp(view.at) : '个人空间'}</small>
-          </div>
-          <button
-            className="icon-btn"
-            title="刷新状态"
-            aria-label="刷新状态"
-            onClick={refresh}
-            disabled={status === 'loading'}
-          >
-            <RefreshCw size={16} />
-          </button>
-        </div>
-        <div className="bp-tabs">
-          {tabs.map(([label, Icon]) => (
-            <button key={label} aria-pressed={tab === label} onClick={() => setTab(label)}>
-              <Icon size={15} />
-              {label}
-            </button>
-          ))}
-        </div>
-        {status === 'failed' ? (
-          <div className="bp-line">
-            <p role="alert">状态读取失败，请重试。</p>
-            <button className="btn small" onClick={refresh}>
-              重试
-            </button>
-          </div>
-        ) : !view ? (
-          <p role="status">正在读取状态…</p>
-        ) : tab === '状态' ? (
-          <Overview view={view} />
-        ) : tab === '记忆' ? (
-          <Memory view={view} />
-        ) : (
-          <Dreams view={view} />
-        )}
-      </section>
-    </Dialog>
+    <Column gap={10}>
+      <Card>
+        <Row gap={12} alignItems="center">
+          <Icon icon={MoonStar} size={26} />
+          <Column flex={1}>
+            <Heading>休息记录 · {view.life.rests}</Heading>
+            <Small>{`预计休息时间 ${view.life.sleepHour}:00 · ${view.life.timeZone}`}</Small>
+          </Column>
+        </Row>
+      </Card>
+      <Small>最近 50 次睡眠与做梦记录，跨会话共享。后台做梦时可以继续聊天。</Small>
+      {!view.dreams.length && <Small>暂无睡眠或做梦记录</Small>}
+      {view.dreams.map((d) => (
+        <Txt key={d.id} fontSize={13}>
+          {stamp(d.at)} · {d.kind === 'dream' ? '后台做梦' : '休息'}
+        </Txt>
+      ))}
+      <Heading>当前记忆关联 · {view.links.length}</Heading>
+      {view.links.map(({ a, b }, i) => (
+        <Row key={i} gap={8} alignItems="center">
+          <Txt fontSize={13} flex={1}>
+            {a}
+          </Txt>
+          <Icon icon={ArrowLeftRight} size={15} />
+          <Txt fontSize={13} flex={1}>
+            {b}
+          </Txt>
+        </Row>
+      ))}
+    </Column>
   )
 }
+
+const tabs = [
+  { value: '状态', label: '状态', icon: Activity },
+  { value: '记忆', label: '记忆', icon: BookOpen },
+  { value: '梦境', label: '梦境', icon: MoonStar },
+] as const
+
+export const BeingPanel = mot<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
+  const tab = signal<(typeof tabs)[number]['value']>('状态')
+  const view = signal<Being | undefined>(undefined)
+  const status = signal<'loading' | 'failed' | 'ready'>('loading')
+  const control = new AbortController()
+  let agent = ''
+  let session: string | undefined
+
+  async function refresh() {
+    const { signal: closed } = control
+    const limit = AbortSignal.any([closed, AbortSignal.timeout(12000)])
+    status.value = 'loading'
+    try {
+      const res = await postPersonal('being', { agent, session, op: 'inspect' }, limit)
+      if (!res.ok) throw Error()
+      const next = snapshot.parse(await res.json())
+      limit.throwIfAborted()
+      view.value = next
+      status.value = 'ready'
+    } catch {
+      if (!closed.aborted) status.value = 'failed'
+    }
+  }
+  onMount(() => {
+    void refresh()
+    return () => control.abort()
+  })
+
+  return ({ chat, onClose }) => {
+    agent = chat.selected.value!
+    session = chat.conversations.historyFor(agent, chat.latest(agent)).session
+    const current = view.value
+    return (
+      <Dialog title="Being 状态" wide onClose={onClose}>
+        <Row gap={10} alignItems="center">
+          <Avatar seed={agentSeed(agent)} size={38} />
+          <Column flex={1}>
+            <Line weight={600}>{chat.profileOf()!.name}</Line>
+            <Small>{current ? '更新于 ' + stamp(current.at) : '个人空间'}</Small>
+          </Column>
+          <IconButton
+            icon={RefreshCw}
+            size={16}
+            label="刷新状态"
+            disabled={status.value === 'loading'}
+            onClick={() => void refresh()}
+          />
+        </Row>
+        <TabBar
+          options={tabs}
+          value={tab.value}
+          onChange={(value) => {
+            tab.value = value
+          }}
+        />
+        {status.value === 'failed' ? (
+          <Row gap={10} alignItems="center" justifyContent="space-between">
+            <Alert text="状态读取失败，请重试。" />
+            <Button small onClick={() => void refresh()}>
+              重试
+            </Button>
+          </Row>
+        ) : !current ? (
+          <Txt muted>正在读取状态…</Txt>
+        ) : tab.value === '状态' ? (
+          <Overview view={current} />
+        ) : tab.value === '记忆' ? (
+          <Memory view={current} />
+        ) : (
+          <Dreams view={current} />
+        )}
+      </Dialog>
+    )
+  }
+})

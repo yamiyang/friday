@@ -1,7 +1,8 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import { Send, Square } from 'lucide'
+import { Column, mot, Row, Textarea } from 'motmot'
+import { Send, Square, X } from 'lucide'
 import type { Draft, LocalDraft } from '../lib/drafts'
-import { Icon } from './Icon'
+import { palette, themeOf } from '../theme'
+import { Alert, IconButton, Line, Rule } from './ui'
 
 export interface ComposerProps {
   draft: LocalDraft
@@ -14,132 +15,109 @@ export interface ComposerProps {
   maxLength?: number
 }
 
-export function Composer(props: ComposerProps) {
-  return <DraftComposer key={props.draft.key} {...props} />
-}
+/** Mount one instance per draft key. Motmot's editor already ignores Enter during IME input. */
+export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
+  const text = signal('')
+  const storageError = signal(false)
+  const sending = signal(false)
+  let draft: LocalDraft
+  let current: Draft = { text: '', version: null }
 
-function DraftComposer({
-  onSend,
-  reply,
-  onCancelReply,
-  draft,
-  onStop,
-  sendDisabled,
-  maxLength = 12000,
-}: ComposerProps) {
-  const [initial] = useState(() => {
+  onMount(() => {
     try {
-      return { draft: draft.read(), error: false }
+      current = draft.read()
+      text.value = current.text
     } catch {
-      return { draft: { text: '', version: null }, error: true }
+      storageError.value = true
     }
+    // A send may finish after a conversation switch. Clear only the matching revision,
+    // including a restored copy in a newer instance of this composer.
+    return draft.onClear((version) => {
+      if (current.version !== version) return
+      current = { text: '', version: null }
+      text.value = ''
+    })
   })
-  const [text, setText] = useState(initial.draft.text)
-  const [storageError, setStorageError] = useState(initial.error)
-  const [sending, setSending] = useState(false)
-  const current = useRef<Draft>(initial.draft)
-  const pending = useRef(false)
-  const composing = useRef(false)
-
-  // A send may finish after a conversation switch. Clear only the matching revision,
-  // including a restored copy in a newer instance of this composer.
-  useEffect(
-    () =>
-      draft.onClear((version) => {
-        if (current.current.version !== version) return
-        current.current = { text: '', version: null }
-        setText('')
-      }),
-    [draft],
-  )
-
-  const change = (value: string) => {
-    setText(value)
-    current.current = { text: value, version: null }
+  function change(value: string) {
+    text.value = value
+    current = { text: value, version: null }
     try {
       // Synchronous encryption + localStorage write on every input event: reload needs no flush.
-      current.current = draft.write(value)
-      setStorageError(false)
+      current = draft.write(value)
+      storageError.value = false
     } catch {
       // Never log sensitive data/errors and never fall back to plaintext.
-      setStorageError(true)
+      storageError.value = true
     }
   }
 
-  const submit = async () => {
-    const { text, version } = current.current
-    const value = text.trim()
-    if (!value || pending.current || composing.current || onStop || sendDisabled) return
-    pending.current = true
-    setSending(true)
-    try {
-      const ok = await onSend(value)
-      if (ok && version !== null) {
-        try {
-          draft.clearSent(version)
-        } catch {
-          setStorageError(true)
+  return (props) => {
+    draft = props.draft
+    const c = palette.value
+    const { onStop, sendDisabled, reply } = props
+    async function submit() {
+      const { text: content, version } = current
+      const value = content.trim()
+      if (!value || sending.value || onStop || sendDisabled) return
+      sending.value = true
+      try {
+        const ok = await props.onSend(value)
+        if (ok && version !== null) {
+          try {
+            draft.clearSent(version)
+          } catch {
+            storageError.value = true
+          }
         }
+      } catch {
+        // Callers report send failures. Keep the exact draft and permit retry on rejection too.
+      } finally {
+        sending.value = false
       }
-    } catch {
-      // Callers report send failures. Keep the exact draft and permit retry on rejection too.
-    } finally {
-      pending.current = false
-      setSending(false)
     }
+    const blocked = sending.value || sendDisabled || !text.value.trim()
+    return (
+      <Column flexShrink={0}>
+        <Rule />
+        <Column padding={12} paddingLeft={16} paddingRight={16} gap={8}>
+          {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
+          {reply && (
+            <Row key="reply" gap={8} alignItems="center">
+              <Line flex={1} size={12} color={c.muted}>
+                {`回复 ${reply.name}：${reply.text}`}
+              </Line>
+              <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply} />
+            </Row>
+          )}
+          {storageError.value && (
+            <Alert key="alert" text="本地草稿保存或读取失败，请勿刷新或关闭页面；草稿不会以明文保存。" />
+          )}
+          <Row key="entry" gap={8} alignItems="end">
+            <Textarea
+              testId="composer"
+              label="消息"
+              placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+              theme={themeOf('field')}
+              maxLength={props.maxLength ?? 12000}
+              flex={1}
+              height={78}
+              submitOnEnter
+              value={text.value}
+              onChange={change}
+              onSubmit={() => void submit()}
+            />
+            <IconButton
+              icon={onStop ? Square : Send}
+              label={onStop ? '停止生成' : '发送'}
+              color={c.fg}
+              width={40}
+              height={40}
+              disabled={!onStop && blocked}
+              onClick={onStop ?? (() => void submit())}
+            />
+          </Row>
+        </Column>
+      </Column>
+    )
   }
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Safari can report the confirming Enter with isComposing=false but keyCode 229.
-    const ime = composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
-    if (e.key === 'Enter' && !e.shiftKey && !ime) {
-      e.preventDefault()
-      void submit()
-    }
-  }
-
-  return (
-    <div className="composer">
-      {reply && (
-        <div className="composer-reply">
-          <span>
-            回复 <strong>{reply.name}</strong>：{reply.text}
-          </span>
-          <button type="button" className="icon-btn" aria-label="取消回复" onClick={onCancelReply}>
-            ✕
-          </button>
-        </div>
-      )}
-      {storageError && (
-        <div role="alert">本地草稿保存或读取失败，请勿刷新或关闭页面；草稿不会以明文保存。</div>
-      )}
-      <div className="composer-image-actions">
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={onStop ? '停止生成' : '发送'}
-          disabled={!onStop && (sending || sendDisabled || !text.trim())}
-          onClick={onStop ?? (() => void submit())}
-        >
-          <Icon icon={onStop ? Square : Send} />
-        </button>
-      </div>
-      <textarea
-        placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-        aria-label="消息"
-        aria-busy={sending || Boolean(onStop) || Boolean(sendDisabled)}
-        data-testid="composer"
-        maxLength={maxLength}
-        value={text}
-        onChange={(e) => change(e.target.value)}
-        onCompositionStart={() => {
-          composing.current = true
-        }}
-        onCompositionEnd={() => {
-          composing.current = false
-        }}
-        onKeyDown={onKeyDown}
-      />
-    </div>
-  )
-}
+})

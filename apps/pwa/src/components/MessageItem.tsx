@@ -1,94 +1,69 @@
+import { Column, Row, View, type Children } from 'motmot'
 import type { ChatMessage } from '@friday/core'
 import { Copy, Reply } from 'lucide'
 import { clock, previewText } from '../lib/format'
-import type { OptionsReplyHandler } from '../lib/options'
-import { Icon } from './Icon'
-import { Avatar } from './Avatar'
+import { palette } from '../theme'
 import { Markdown } from './Markdown'
-import type { ReactNode } from 'react'
+import { IconButton, Txt } from './ui'
 
 export interface MessageItemProps {
-  children?: ReactNode
+  key?: string
+  children?: Children
   pending?: boolean
   message: Pick<ChatMessage, 'id' | 'text' | 'createdAt' | 'replyTo'>
   mine: boolean
-  /** Shown above the bubble in group chats. */
-  author?: string
-  authorSeed?: string
   replied?: { name: string; text: string }
   onReply?(): void
   onCopy?(): void
-  onOptionsReply?: OptionsReplyHandler
 }
 
 export function MessageItem({
+  key,
   message,
   mine,
-  author,
-  authorSeed,
   replied,
   onReply,
   onCopy,
   pending,
-  onOptionsReply,
   children,
 }: MessageItemProps) {
-  return (
-    <div className={mine ? 'msg mine' : 'msg'} data-id={message.id}>
-      {author && (
-        <div className="msg-author">
-          {authorSeed && <Avatar seed={authorSeed} size={20} />}
-          {author}
-        </div>
+  const c = palette.value
+  const bubble = (
+    <Column
+      key="bubble"
+      backgroundColor={mine ? c.mine : c.bg}
+      borderRadius={12}
+      padding={9}
+      paddingLeft={12}
+      paddingRight={12}
+      gap={6}
+    >
+      {message.replyTo && (
+        <Row gap={8}>
+          <View width={2} flexShrink={0} backgroundColor={c.lineStrong} />
+          <Txt muted fontSize={12} flexShrink={1}>
+            {replied ? `${replied.name} ${previewText(replied.text, 60)}` : '回复了一条较早的消息'}
+          </Txt>
+        </Row>
       )}
-      <div className="msg-line">
-        <div className="msg-content">
-          <time className="msg-time" dateTime={new Date(message.createdAt * 1000).toISOString()}>
-            {clock(message.createdAt)}
-            {pending && <span aria-label="等待发送"> · 等待发送</span>}
-          </time>
-          <div className="bubble">
-            {message.replyTo && (
-              <div className="quote">
-                {replied ? (
-                  <>
-                    <strong>{replied.name}</strong> {previewText(replied.text, 60)}
-                  </>
-                ) : (
-                  '回复了一条较早的消息'
-                )}
-              </div>
-            )}
-            {children ?? (
-              <Markdown text={message.text} onOptionsReply={mine ? undefined : onOptionsReply} />
-            )}
-          </div>
-        </div>
-        <div className="msg-actions">
-          {onReply && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="回复"
-              title="回复"
-              onClick={onReply}
-            >
-              <Icon icon={Reply} />
-            </button>
-          )}
-          {onCopy && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="复制"
-              title="复制"
-              onClick={onCopy}
-            >
-              <Icon icon={Copy} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+      {children ?? <Markdown text={message.text} />}
+    </Column>
+  )
+  const actions = (
+    <Row key="actions" flexShrink={0}>
+      {onReply && <IconButton icon={Reply} size={14} label="回复" onClick={onReply} />}
+      {onCopy && <IconButton icon={Copy} size={14} label="复制" onClick={onCopy} />}
+    </Row>
+  )
+  return (
+    <Column key={key} alignItems={mine ? 'end' : 'start'} gap={3}>
+      <Txt muted fontSize={11} marginLeft={4} marginRight={4}>
+        {clock(message.createdAt)}
+        {pending && ' · 等待发送'}
+      </Txt>
+      <Row maxWidth="92%" gap={4} alignItems="end">
+        {mine ? [actions, bubble] : [bubble, actions]}
+      </Row>
+    </Column>
   )
 }

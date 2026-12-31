@@ -24,3 +24,4 @@ playwright-report/
 test-results/
 
 !vendor/friday-being-0.8.0-alpha.8.tgz
+!vendor/motmot*.tgz

@@ -1,141 +1,159 @@
-import { useState } from 'react'
-import type { Direct, DirectState } from '../direct'
+import { Column, mot, Row, ScrollView, Text, View, Input } from 'motmot'
+import { Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
+import type { Chat } from '../model'
 import { agentSeed } from '../personal'
-import { Avatar } from './Avatar'
-
-export const CONNECTION_LABEL = {
-  online: '已连接',
-  connecting: '连接中…',
-  offline: '离线',
-}
+import { palette, SANS, themeOf } from '../theme'
+import { Avatar, IconButton, Line, Rule, Tap, Txt } from './ui'
 
 function lastLine(text: string, mine: boolean): string {
   const body = previewText(text)
   return mine ? `我：${body}` : body
 }
 
-export interface SidebarProps {
-  direct: Direct
-  snapshot: DirectState
-  selectedId?: string
-  now: Date
-  onSelect(id: string): void
-  onNew(): void
-  onSettings(): void
-  agents: { id: string; name: string; connected: boolean; busy: boolean; lastPrompt?: string }[]
-}
-
-export function Sidebar({
-  direct,
-  snapshot,
-  selectedId,
-  now,
-  onSelect,
-  onNew,
-  onSettings,
-  agents,
-}: SidebarProps) {
-  const [query, setQuery] = useState('')
-  const me = direct.identity.pubkey
-  const connection = snapshot.connected ? 'online' : 'offline'
-  const q = query.trim().toLowerCase()
-  const items = [
-    ...agents.map(({ id, name, connected, busy, lastPrompt }) => ({
-      type: 'agent',
-      id,
-      title: name,
-      seed: agentSeed(id),
-      time: '',
-      isRequest: false,
-      preview: busy
-        ? '正在处理…'
-        : lastPrompt
-          ? lastLine(lastPrompt, true)
-          : connected
-            ? '已连接'
-            : '未连接',
-      text: lastPrompt ?? '',
-    })),
-    ...snapshot.peers.map((peer) => {
+function rows(chat: Chat, now: Date) {
+  const { threads } = chat.conversations
+  return [
+    ...chat.agents().map(({ id, name, connected }) => {
+      const thread = threads.value[id]
+      const head = chat.personal.value?.history?.[id]
+      const pending = !thread || (thread.read && thread.session === head?.session)
+      const lastPrompt = thread?.turns.at(-1)?.message ?? (pending ? head?.preview : undefined)
+      return {
+        type: 'agent',
+        id,
+        title: name,
+        seed: agentSeed(id),
+        time: '',
+        badge: 'Being',
+        preview: thread?.busy
+          ? '正在处理…'
+          : lastPrompt
+            ? lastLine(lastPrompt, true)
+            : connected
+              ? '已连接'
+              : '未连接',
+        text: lastPrompt ?? '',
+      }
+    }),
+    ...chat.snapshot.value.peers.map((peer) => {
       const message = peer.messages.at(-1)
       return {
         type: 'peer',
         id: peer.pubkey,
         title: peer.name,
         seed: peer.pubkey,
-        isRequest: peer.request,
+        badge: peer.request ? '陌生人' : '',
         time: message ? listTime(message.time / 1000, now) : '',
         preview: message ? lastLine(message.text, message.mine) : '',
         text: message?.text ?? '',
       }
     }),
   ]
-  const list = items.filter((c) => !q || `${c.title} ${c.text}`.toLowerCase().includes(q))
+}
 
+function Badge({ label }: { label: string }) {
+  const c = palette.value
+  const color = label === '陌生人' ? c.warn : c.muted
   return (
-    <aside className="sidebar">
-      <header className="side-head">
-        <button
-          type="button"
-          className="me"
-          data-testid="profile"
-          onClick={onSettings}
-          aria-label="我的资料与设置"
-        >
-          <Avatar seed={me} size={28} />
-          <strong>{direct.name || shortNpub(me)}</strong>
-          <span
-            className={`conn-dot conn-${connection}`}
-            title={CONNECTION_LABEL[connection]}
-            aria-label={CONNECTION_LABEL[connection]}
-          />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="新建聊天"
-          title="新建聊天"
-          onClick={onNew}
-        >
-          +
-        </button>
-      </header>
-      <div className="search">
-        <input
-          type="search"
-          placeholder="搜索会话"
-          aria-label="搜索会话"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-      <nav className="conv-list" aria-label="会话列表">
-        {list.length === 0 && <p className="conv-empty">没有匹配的会话</p>}
-        {list.map((c) => (
-          <button
-            type="button"
-            key={c.id}
-            data-testid={c.type}
-            data-agent-id={c.type === 'agent' ? c.id : undefined}
-            className={c.id === selectedId ? 'conv active' : 'conv'}
-            onClick={() => onSelect(c.id)}
-          >
-            <Avatar seed={c.seed} size={36} />
-            <span className="conv-body">
-              <span className="conv-top">
-                <span className="conv-title">{c.title}</span>
-                <span className="conv-time">{c.time}</span>
-              </span>
-              <span className="conv-bottom">
-                <span className="conv-preview">{c.preview}</span>
-                {c.type === 'agent' && <span className="badge">Being</span>}
-                {c.isRequest && <span className="badge tone-warning">陌生人</span>}
-              </span>
-            </span>
-          </button>
-        ))}
-      </nav>
-    </aside>
+    <View backgroundColor={c.lineStrong} borderRadius={5} padding={1} flexShrink={0}>
+      <View backgroundColor={c.bg} borderRadius={4} paddingLeft={5} paddingRight={5}>
+        <Text fontSize={10.5} lineHeight={15} fontFamily={SANS} color={color}>
+          {label}
+        </Text>
+      </View>
+    </View>
   )
 }
+
+export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
+  const query = signal('')
+  return ({ chat }) => {
+    const c = palette.value
+    const { direct } = chat
+    const me = direct.identity.pubkey
+    const connected = chat.snapshot.value.connected
+    const status = connected ? '已连接' : '离线'
+    const q = query.value.trim().toLowerCase()
+    const list = rows(chat, new Date()).filter(
+      (item) => !q || `${item.title} ${item.text}`.toLowerCase().includes(q),
+    )
+    return (
+      <Column flex={1} backgroundColor={c.bg}>
+        <Row height={56} paddingLeft={10} paddingRight={10} gap={6} alignItems="center" flexShrink={0}>
+          <Tap
+            testId="profile"
+            label={`我的资料与设置，${status}`}
+            flex={1}
+            onClick={() => chat.show('我的资料与设置')}
+          >
+            <Row gap={8} padding={6} alignItems="center">
+              <Avatar seed={me} size={28} />
+              <Line flex={1} weight={600}>
+                {direct.name || shortNpub(me)}
+              </Line>
+              <View
+                width={8}
+                height={8}
+                borderRadius={4}
+                flexShrink={0}
+                backgroundColor={connected ? c.ok : c.muted}
+              />
+            </Row>
+          </Tap>
+          <IconButton icon={Plus} label="新建聊天" onClick={chat.add} />
+        </Row>
+        <Rule />
+        <View padding={10} flexShrink={0}>
+          <Input
+            label="搜索会话"
+            placeholder="搜索会话"
+            theme={themeOf('field')}
+            height={36}
+            value={query.value}
+            onChange={(value) => {
+              query.value = value
+            }}
+          />
+        </View>
+        <ScrollView flex={1} padding={8} paddingTop={0} gap={2} semantics={{ name: '会话列表' }}>
+          {!list.length && (
+            <Txt muted fontSize={13} margin={12}>
+              没有匹配的会话
+            </Txt>
+          )}
+          {list.map((item) => (
+            <Tap
+              key={item.id}
+              testId={item.type + ':' + item.id}
+              label={[item.title, item.badge, item.preview, item.time].filter(Boolean).join('，')}
+              onClick={() => chat.open(item.id)}
+              borderRadius={8}
+              backgroundColor={item.id === chat.selected.value ? c.hover : undefined}
+            >
+              <Row gap={10} padding={9} alignItems="center">
+                <Avatar seed={item.seed} size={36} />
+                <Column flex={1} gap={2}>
+                  <Row gap={8} alignItems="center">
+                    <Line flex={1} weight={500}>
+                      {item.title}
+                    </Line>
+                    <Txt muted fontSize={11} flexShrink={0}>
+                      {item.time}
+                    </Txt>
+                  </Row>
+                  <Row gap={8} alignItems="center">
+                    <Line flex={1} size={12} color={c.muted}>
+                      {item.preview}
+                    </Line>
+                    {item.badge && <Badge label={item.badge} />}
+                  </Row>
+                </Column>
+              </Row>
+            </Tap>
+          ))}
+        </ScrollView>
+      </Column>
+    )
+  }
+})

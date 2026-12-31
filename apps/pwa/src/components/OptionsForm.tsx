@@ -1,74 +1,82 @@
-import { useId, useRef, useState } from 'react'
+import { Column, mot, Row, Textarea } from 'motmot'
 import type { OptionsReplyHandler, OptionsSpec } from '../lib/options'
+import { palette, themeOf } from '../theme'
+import { Alert, Button, Choice, Txt } from './ui'
 
-export function OptionsForm({ options, onOptionsReply }: { options: OptionsSpec; onOptionsReply: OptionsReplyHandler }) {
-  const id = useId()
-  const [selected, setSelected] = useState<number[]>([])
-  const [other, setOther] = useState('')
-  const [pending, setPending] = useState(false)
-  const [replied, setReplied] = useState(false)
-  const [failed, setFailed] = useState(false)
-  // State alone cannot guard two clicks in the same synchronous React batch.
-  const sending = useRef(false)
-  const accepted = useRef(false)
-  const otherIndex = options.choices.length
-  const hasOther = selected.includes(otherIndex)
-  const valid = selected.length > 0 && (!hasOther || other.trim().length > 0)
+export const OptionsForm = mot<{ options: OptionsSpec; onOptionsReply: OptionsReplyHandler }>(
+  ({ signal }) => {
+    const selected = signal<readonly number[]>([])
+    const other = signal('')
+    const status = signal<'idle' | 'pending' | 'failed' | 'replied'>('idle')
 
-  function choose(index: number) {
-    if (sending.current || accepted.current) return
-    setSelected((previous) => options.multiple
-      ? previous.includes(index) ? previous.filter((item) => item !== index) : [...previous, index]
-      : [index])
-  }
+    return ({ options, onOptionsReply }) => {
+      const otherIndex = options.choices.length
+      const hasOther = selected.value.includes(otherIndex)
+      const locked = status.value === 'pending' || status.value === 'replied'
+      const valid = selected.value.length > 0 && (!hasOther || !!other.value.trim())
 
-  async function submit() {
-    if (sending.current || accepted.current || !valid) return
-    sending.current = true
-    setPending(true)
-    setFailed(false)
-    const answers = options.choices.filter((_, index) => selected.includes(index))
-    if (hasOther) answers.push(`其他：${other.trim()}`)
-    try {
-      if (await onOptionsReply([options.question, ...answers].join('\n')) === true) {
-        accepted.current = true
-        setReplied(true)
-      } else {
-        setFailed(true)
+      function choose(index: number) {
+        selected.update((old) => {
+          if (!options.multiple) return [index]
+          return old.includes(index) ? old.filter((item) => item !== index) : [...old, index]
+        })
       }
-    } catch {
-      // Never echo potentially sensitive transport exception details.
-      setFailed(true)
-    } finally {
-      sending.current = false
-      setPending(false)
+      async function submit() {
+        status.value = 'pending'
+        const answers = options.choices.filter((_, index) => selected.value.includes(index))
+        if (hasOther) answers.push(`其他：${other.value.trim()}`)
+        try {
+          const sent = await onOptionsReply([options.question, ...answers].join('\n'))
+          status.value = sent ? 'replied' : 'failed'
+        } catch {
+          // Never echo potentially sensitive transport exception details.
+          status.value = 'failed'
+        }
+      }
+      return (
+        <Column gap={8}>
+          <Txt fontWeight={600}>{options.question}</Txt>
+          <Column gap={2}>
+            {[...options.choices, '其他'].map((choice, index) => (
+              <Choice
+                key={index}
+                label={choice}
+                round={!options.multiple}
+                disabled={locked}
+                value={selected.value.includes(index)}
+                onChange={() => choose(index)}
+              />
+            ))}
+          </Column>
+          {hasOther && (
+            <Textarea
+              key="other"
+              label="其他内容"
+              placeholder="填写其他内容"
+              maxLength={1000}
+              height={64}
+              theme={themeOf('field')}
+              disabled={locked}
+              value={other.value}
+              onChange={(value) => {
+                other.value = value.slice(0, 1000)
+              }}
+            />
+          )}
+          <Row key="submit" gap={10} alignItems="center">
+            <Button small tone="primary" disabled={!valid || locked} onClick={() => void submit()}>
+              {status.value === 'pending' ? '提交中…' : '提交'}
+            </Button>
+            {options.multiple && (
+              <Txt muted fontSize={12}>
+                可多选
+              </Txt>
+            )}
+          </Row>
+          {status.value === 'failed' && <Alert text="回复未发送，请重试。" />}
+          {status.value === 'replied' && <Alert text="已回复" color={palette.value.ok} />}
+        </Column>
+      )
     }
-  }
-
-  return (
-    <form className="options-form" onSubmit={(event) => event.preventDefault()}>
-      <fieldset disabled={pending || replied}>
-        <legend>{options.question}</legend>
-        <div className="options-choices">
-          {options.choices.map((choice, index) => (
-            <label className="options-choice" key={choice}>
-              <input type={options.multiple ? 'checkbox' : 'radio'} name={id} disabled={pending || replied} checked={selected.includes(index)} onChange={() => choose(index)} />
-              <span>{choice}</span>
-            </label>
-          ))}
-          <label className="options-choice">
-            <input type={options.multiple ? 'checkbox' : 'radio'} name={id} disabled={pending || replied} checked={hasOther} onChange={() => choose(otherIndex)} />
-            <span>其他</span>
-          </label>
-        </div>
-        {hasOther && <textarea aria-label="其他内容" maxLength={1000} value={other} onChange={(event) => setOther(event.target.value.slice(0, 1000))} placeholder="填写其他内容" rows={2} />}
-        <div className="options-footer">
-          <button type="button" disabled={!valid || pending || replied} onClick={() => void submit()}>{pending ? '提交中…' : '提交'}</button>
-          {options.multiple && <span className="muted">可多选</span>}
-        </div>
-      </fieldset>
-      {failed && <div className="options-error" role="alert">回复未发送，请重试。</div>}
-      <span className="options-status" role="status">{replied ? '已回复' : pending ? '正在发送回复' : ''}</span>
-    </form>
-  )
-}
+  },
+)

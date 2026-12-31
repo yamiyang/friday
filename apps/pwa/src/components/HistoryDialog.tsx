@@ -1,160 +1,161 @@
-import { useEffect, useState } from 'react'
+import { Column, mot, Row } from 'motmot'
 import { Trash2 } from 'lucide'
 import { deleteHistory, HistoryBusy, listHistory, type HistoryItem } from '../history'
 import { listTime, previewText } from '../lib/format'
+import type { Chat } from '../model'
+import { palette } from '../theme'
 import { Dialog } from './Dialog'
-import { Icon } from './Icon'
-import './history.css'
+import { Alert, Button, IconButton, Line, Tap, Txt } from './ui'
 
-interface Props {
-  agent: string
-  current?: string
-  now: Date
-  onSelect(session: string): void
-  onDeleted(session: string): void
-  onClose(): void
-}
+export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
+  const items = signal<HistoryItem[]>([])
+  const before = signal<number | undefined>(undefined)
+  const status = signal<'loading' | 'ready' | 'failed' | 'deleting'>('loading')
+  const confirm = signal<HistoryItem | undefined>(undefined)
+  const failure = signal('')
+  const control = new AbortController()
+  let agent = ''
 
-export function HistoryDialog({ agent, current, now, onSelect, onDeleted, onClose }: Props) {
-  const [items, setItems] = useState<HistoryItem[]>([])
-  const [before, setBefore] = useState<number>()
-  const [request, load] = useState<{ before?: number }>({})
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'deleting'>('loading')
-  const [confirm, setConfirm] = useState<HistoryItem>()
-  const [failure, fail] = useState('')
-
-  useEffect(() => {
-    const control = new AbortController()
-    setStatus('loading')
-    void listHistory(agent, control.signal, request.before).then(
+  function load() {
+    status.value = 'loading'
+    void listHistory(agent, control.signal, before.value).then(
       (page) => {
-        setItems((old) => [...old, ...page.items])
-        setBefore(page.before)
-        setStatus('ready')
+        items.update((old) => [...old, ...page.items])
+        before.value = page.before
+        status.value = 'ready'
       },
       () => {
-        if (!control.signal.aborted) setStatus('failed')
+        if (!control.signal.aborted) status.value = 'failed'
       },
     )
-    return () => control.abort()
-  }, [agent, request])
-
-  const deleting = status === 'deleting'
-  async function remove(item: HistoryItem) {
-    setStatus('deleting')
-    fail('')
-    try {
-      await deleteHistory(agent, item.session)
-      setItems((old) => old.filter((entry) => entry.session !== item.session))
-      setConfirm(undefined)
-      onDeleted(item.session)
-    } catch (error) {
-      fail(
-        error instanceof HistoryBusy
-          ? '这段对话正在生成回复，请稍后再删除。'
-          : '删除失败，请稍后重试。',
-      )
-    } finally {
-      setStatus('ready')
-    }
   }
-  return (
-    <Dialog
-      title="历史对话"
-      onClose={() => {
-        if (!deleting) onClose()
-      }}
-      busy={deleting || status === 'loading'}
-    >
-      {confirm ? (
-        <div className="personal-confirm">
-          <p>
-            确定删除「{confirm.title}」的全部消息和模型上下文？Being
-            的长期记忆将保留。此操作无法撤销。
-          </p>
-          {failure && (
-            <p className="error" role="alert">
-              {failure}
-            </p>
-          )}
-          <div className="row-end">
-            <button
-              type="button"
-              className="btn"
-              disabled={deleting}
-              onClick={() => setConfirm(undefined)}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              disabled={deleting}
-              onClick={() => void remove(confirm)}
-            >
-              确认删除
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="personal-list history-list">
-          {items.length > 0 && (
-            <ul>
-              {items.map((item) => (
-                <li key={item.session}>
-                  <button
-                    type="button"
-                    className="personal-contact"
-                    data-testid="history-item"
-                    aria-current={item.session === current}
-                    onClick={() => onSelect(item.session)}
+  onMount(() => {
+    load()
+    return () => control.abort()
+  })
+
+  return ({ chat, onClose }) => {
+    agent = chat.selected.value!
+    const now = new Date()
+    const history = chat.conversations.historyFor(agent, chat.latest(agent))
+    const deleting = status.value === 'deleting'
+    async function remove(item: HistoryItem) {
+      status.value = 'deleting'
+      failure.value = ''
+      try {
+        await deleteHistory(agent, item.session)
+        items.update((old) => old.filter((entry) => entry.session !== item.session))
+        confirm.value = undefined
+        history.forget(item.session)
+        try {
+          chat.direct.draft(agent + '/' + item.session).write('')
+        } catch {
+          chat.notify('对话已删除，无法清除本地草稿。')
+        }
+      } catch (error) {
+        failure.value =
+          error instanceof HistoryBusy
+            ? '这段对话正在生成回复，请稍后再删除。'
+            : '删除失败，请稍后重试。'
+      } finally {
+        status.value = 'ready'
+      }
+    }
+    function select(session: string) {
+      onClose()
+      if (session !== history.session) history.load(session)
+    }
+    const target = confirm.value
+    return (
+      <Dialog
+        title="历史对话"
+        onClose={() => {
+          if (!deleting) onClose()
+        }}
+      >
+        {target ? (
+          <Column key="confirm" gap={12}>
+            <Txt>
+              确定删除「{target.title}」的全部消息和模型上下文？Being
+              的长期记忆将保留。此操作无法撤销。
+            </Txt>
+            {failure.value && <Alert text={failure.value} />}
+            <Row gap={8} justifyContent="end">
+              <Button
+                disabled={deleting}
+                onClick={() => {
+                  confirm.value = undefined
+                }}
+              >
+                取消
+              </Button>
+              <Button tone="danger" disabled={deleting} onClick={() => void remove(target)}>
+                确认删除
+              </Button>
+            </Row>
+          </Column>
+        ) : (
+          <Column key="list" gap={6}>
+            {items.value.map((item) => {
+              const title = previewText(item.title)
+              return (
+                <Row key={item.session} gap={4} alignItems="center">
+                  <Tap
+                    label={title}
+                    flex={1}
+                    borderRadius={8}
+                    backgroundColor={
+                      item.session === history.session ? palette.value.hover : undefined
+                    }
+                    onClick={() => select(item.session)}
                   >
-                    <span>
-                      <strong>{previewText(item.title)}</strong>
-                      {item.preview !== item.title && <small>{previewText(item.preview)}</small>}
-                    </span>
-                    <small>{listTime(item.updatedAt, now)}</small>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    data-testid="history-delete"
-                    aria-label={'删除对话 ' + item.title}
-                    disabled={status === 'loading'}
+                    <Row gap={8} padding={9} alignItems="center">
+                      <Column flex={1}>
+                        <Line weight={500}>{title}</Line>
+                        {item.preview !== item.title && (
+                          <Line size={12} color={palette.value.muted}>
+                            {previewText(item.preview)}
+                          </Line>
+                        )}
+                      </Column>
+                      <Txt muted fontSize={11} flexShrink={0}>
+                        {listTime(item.updatedAt, now)}
+                      </Txt>
+                    </Row>
+                  </Tap>
+                  <IconButton
+                    icon={Trash2}
+                    size={16}
+                    label={'删除对话 ' + item.title}
+                    disabled={status.value === 'loading'}
                     onClick={() => {
-                      fail('')
-                      setConfirm(item)
+                      failure.value = ''
+                      confirm.value = item
                     }}
-                  >
-                    <Icon icon={Trash2} size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {status === 'loading' && (
-            <p className="muted" role="status">
-              正在读取历史对话…
-            </p>
-          )}
-          {status === 'failed' && (
-            <div className="row-center">
-              <span role="alert">无法读取历史对话。</span>
-              <button className="btn small" onClick={() => load({ before })}>
-                重试
-              </button>
-            </div>
-          )}
-          {status === 'ready' && !items.length && before === undefined && (
-            <p className="muted">暂无历史对话</p>
-          )}
-          {status === 'ready' && before !== undefined && (
-            <button className="btn ghost small load-more" onClick={() => load({ before })}>
-              更早的对话
-            </button>
-          )}
-        </div>
-      )}
-    </Dialog>
-  )
-}
+                  />
+                </Row>
+              )
+            })}
+            {status.value === 'loading' && <Txt muted>正在读取历史对话…</Txt>}
+            {status.value === 'failed' && (
+              <Row gap={10} alignItems="center">
+                <Alert text="无法读取历史对话。" />
+                <Button small onClick={load}>
+                  重试
+                </Button>
+              </Row>
+            )}
+            {status.value === 'ready' && !items.value.length && before.value === undefined && (
+              <Txt muted>暂无历史对话</Txt>
+            )}
+            {status.value === 'ready' && before.value !== undefined && (
+              <Button small tone="ghost" onClick={load}>
+                更早的对话
+              </Button>
+            )}
+          </Column>
+        )}
+      </Dialog>
+    )
+  }
+})

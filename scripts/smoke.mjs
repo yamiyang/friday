@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { button, fill, fillAfter, message, read, row, submit } from './canvas.mjs'
 
 const entry = fileURLToPath(new URL('../dist/chat.mjs', import.meta.url))
 await access(entry)
@@ -114,11 +115,7 @@ async function openDevice(browser, origin, url, viewport) {
   return page
 }
 
-async function send(page, text) {
-  const input = page.getByTestId('composer')
-  await input.fill(text)
-  await input.press('Enter')
-}
+const send = (page, text) => submit(page, '消息', text)
 
 function verifyRelay(dbFile) {
   const db = new DatabaseSync(dbFile, { readOnly: true })
@@ -151,42 +148,43 @@ function verifyGateway() {
 }
 async function exercise(browser, origin) {
   const alice = await openDevice(browser, origin, origin)
-  await alice.getByTestId('invite').click()
-  const invite = await alice.getByTestId('invite-link').inputValue()
+  await button(alice, '我的邀请链接').click()
+  const invite = await alice.locator('#layer p').filter({ hasText: '/#/add?u=' }).textContent()
   assert.equal(new URL(invite).origin, origin)
   assert.match(new URL(invite).hash, /^#\/add\?u=nprofile1/)
   await alice.reload()
 
   const bob = await openDevice(browser, origin, invite, { width: 390, height: 844 })
-  await bob.getByTestId('add-confirm').click()
-  await bob.getByTestId('add-confirm').waitFor({ state: 'hidden' })
+  await button(bob, '添加联系人').click()
+  await bob.locator('#layer').waitFor({ state: 'hidden' })
   await send(bob, outgoing)
-  await alice.getByTestId('peer').first().click()
-  await alice.getByTestId('accept').click()
-  await alice.getByRole('main').getByText(outgoing, { exact: true }).waitFor()
+  await alice.getByRole('button', { name: /，陌生人，/ }).click()
+  await button(alice, '添加为联系人').click()
+  await message(alice, outgoing).waitFor()
   await send(alice, reply)
-  await bob.getByRole('main').getByText(reply, { exact: true }).waitFor()
+  await message(bob, reply).waitFor()
   await bob.reload()
-  await bob.getByTestId('peer').first().click()
-  await bob.getByRole('main').getByText(outgoing, { exact: true }).waitFor()
-  await bob.getByRole('main').getByText(reply, { exact: true }).waitFor()
+  // Both messages may carry the same second, so either one can be the preview.
+  await bob.getByRole('button', { name: new RegExp(`${outgoing}|${reply}`) }).click()
+  await message(bob, outgoing).waitFor()
+  await message(bob, reply).waitFor()
   assert.equal(requests.length, 0, 'Direct messages must never invoke the agent')
 
-  await alice.getByTestId('composer').fill(draft)
-  await alice.getByTestId('agent').click()
-  assert.equal(await alice.getByTestId('composer').inputValue(), '')
-  await alice.getByTestId('connect').click()
-  await alice.getByTestId('token').fill(token)
-  await alice.getByTestId('connect-confirm').click()
-  await alice.getByTestId('connect-confirm').waitFor({ state: 'hidden' })
+  await fill(alice, '消息', draft)
+  await row(alice, 'Friday').click()
+  assert.equal(await read(alice, '消息'), '')
+  await button(alice, '连接 Being').click()
+  await fillAfter(alice, '服务地址', token)
+  await button(alice, '验证并连接').click()
+  await alice.locator('#layer').waitFor({ state: 'hidden' })
   await send(alice, prompt)
-  await alice.getByText('Found Paris', { exact: true }).waitFor()
-  await alice.getByTestId('answer').getByText('Local reply', { exact: true }).waitFor()
+  await message(alice, 'Found Paris').waitFor()
+  await message(alice, 'Local reply').waitFor()
   const persisted = await alice.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   for (const secret of [token, key, prompt]) assert(!persisted.includes(secret))
   await alice.reload()
-  await alice.getByTestId('agent').click()
-  await alice.getByTestId('connect').waitFor()
+  await row(alice, 'Friday').click()
+  await button(alice, '连接 Being').waitFor()
   assert.deepEqual(failures, [], 'Unexpected browser errors or non-local requests')
 }
 

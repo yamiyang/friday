@@ -1,13 +1,24 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Column, mot, Row } from 'motmot'
 import {
-  ChevronDown,
   Cloud,
   Container,
   LockKeyhole,
   Monitor,
   Server,
   TriangleAlert,
-} from 'lucide-react'
+  type IconNode,
+} from 'lucide'
+import {
+  Alert,
+  Button,
+  Choice,
+  Disclosure,
+  Heading,
+  Icon,
+  Picker,
+  Rule,
+  Txt,
+} from './components/ui'
 import {
   loadBodies,
   transferBody,
@@ -15,6 +26,7 @@ import {
   type BodyMode,
   type BodySettings,
 } from './personal'
+import { palette } from './theme'
 
 const modes: { id: BodyMode; title: string; text: string }[] = [
   { id: 'none', title: '不授权', text: '不能使用这个 Body。' },
@@ -23,27 +35,27 @@ const modes: { id: BodyMode; title: string; text: string }[] = [
   { id: 'borrowed', title: '租借', text: '每次操作都需要你确认，到期后自动收回。' },
 ]
 const leases = [
-  { hours: 1, label: '1 小时' },
-  { hours: 8, label: '8 小时' },
-  { hours: 24, label: '1 天' },
-  { hours: 168, label: '7 天' },
-  { hours: 720, label: '30 天' },
+  { value: '1', label: '1 小时' },
+  { value: '8', label: '8 小时' },
+  { value: '24', label: '1 天' },
+  { value: '168', label: '7 天' },
+  { value: '720', label: '30 天' },
 ]
-const kinds = {
-  local: { label: '本机', Icon: Monitor, missing: '' },
+const kinds: Record<BodySettings['type'], { label: string; icon: IconNode; missing: string }> = {
+  local: { label: '本机', icon: Monitor, missing: '' },
   docker: {
     label: 'Docker 容器',
-    Icon: Container,
+    icon: Container,
     missing: '这台电脑没有安装 Docker。权限可以先保存，安装后生效。',
   },
   ssh: {
     label: 'SSH 主机',
-    Icon: Server,
+    icon: Server,
     missing: '这台电脑没有可用的 SSH 客户端。权限可以先保存，安装后生效。',
   },
   remote: {
     label: '远程 Worker',
-    Icon: Cloud,
+    icon: Cloud,
     missing: '还没有设置远程 Worker 地址。请先设置 FRIDAY_BODY_URL 并重启 Chat，再授权。',
   },
 }
@@ -62,202 +74,191 @@ function summary({ policy }: BodySettings) {
   return '租借至 ' + until
 }
 
-function BodyItem({
-  agent,
-  body,
-  enabled,
-  onChange,
-}: {
+const Note = ({ children }: { children: string }) => (
+  <Txt muted fontSize={12}>
+    {children}
+  </Txt>
+)
+function Warning({ children, icon }: { children: string; icon?: IconNode }) {
+  const color = palette.value.err
+  return (
+    <Row gap={6}>
+      {icon && <Icon icon={icon} size={18} color={color} />}
+      <Txt flex={1} fontSize={13} color={color}>
+        {children}
+      </Txt>
+    </Row>
+  )
+}
+
+const BodyItem = mot<{
   agent: AgentProfile
   body: BodySettings
   enabled: boolean
   onChange: (bodies: BodySettings[]) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [mode, choose] = useState<BodyMode>(body.policy?.relationship ?? 'none')
-  const [hours, setHours] = useState(8)
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<'saved' | 'failed'>()
-  const { label, Icon, missing } = kinds[body.type]
-  const local = body.type === 'local'
-  const place = body.root ?? body.target
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    setResult(undefined)
-    try {
-      const lease = mode === 'borrowed' ? hours : undefined
-      onChange(await transferBody(agent.id, body.name, mode, lease))
-      setResult('saved')
-    } catch {
-      setResult('failed')
-    } finally {
-      setBusy(false)
+}>(({ signal }) => {
+  // Undefined means untouched, so the saved mode stays selected.
+  const chosen = signal<BodyMode | undefined>(undefined)
+  const hours = signal('8')
+  const status = signal<'idle' | 'busy' | 'saved' | 'failed'>('idle')
+
+  return ({ agent, body, enabled, onChange }) => {
+    const c = palette.value
+    const { label, icon, missing } = kinds[body.type]
+    const local = body.type === 'local'
+    const place = body.root ?? body.target
+    const mode = chosen.value ?? body.policy?.relationship ?? 'none'
+    const busy = status.value === 'busy'
+    async function submit() {
+      status.value = 'busy'
+      try {
+        const lease = mode === 'borrowed' ? Number(hours.value) : undefined
+        onChange(await transferBody(agent.id, body.name, mode, lease))
+        status.value = 'saved'
+      } catch {
+        status.value = 'failed'
+      }
     }
-  }
-  return (
-    <li className="body-item">
-      <button
-        type="button"
-        className="body-head"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon size={18} aria-hidden />
-        <span className="body-name">
-          <strong>{body.name}</strong>
-          <small>{place ? label + ' · ' + place : label}</small>
-        </span>
-        <span className={body.active ? 'body-status active' : 'body-status'}>{summary(body)}</span>
-        <ChevronDown size={16} aria-hidden />
-      </button>
-      {open && (
-        <form
-          className="personal-form"
-          aria-label={body.name + ' 的权限'}
-          aria-busy={busy}
-          onSubmit={submit}
-        >
-          {!body.policy && (
-            <p className="body-warning">无法读取已保存的权限，这个 Body 已关闭。请重新选择。</p>
-          )}
-          {enabled && !body.available && <p className="muted small">{missing}</p>}
-          {!body.terminal && (
-            <p className="muted small">
-              {local
-                ? '终端已在启动时停用，只能使用文件工具。'
-                : '终端默认关闭，只能使用文件工具。启动 Chat 前设置 FRIDAY_BODY_EXEC=1 可开启。'}
-            </p>
-          )}
-          {!local && <p className="muted small">这里的文件是临时的，重启后可能清空。</p>}
-          <fieldset className="body-modes" disabled={busy}>
-            <legend>
-              {agent.name} 可以怎样使用 {body.name}
-            </legend>
-            {modes.map(({ id, title, text }) => (
-              <label key={id} className={mode === id ? 'body-mode active' : 'body-mode'}>
-                <input
-                  type="radio"
-                  name="mode"
-                  value={id}
-                  checked={mode === id}
-                  onChange={() => {
-                    choose(id)
-                    setResult(undefined)
+    return (
+      <Column padding={1} borderRadius={10} backgroundColor={c.line}>
+        <Column padding={6} borderRadius={9} backgroundColor={c.surface}>
+          <Disclosure
+            title={body.name}
+            detail={place ? label + ' · ' + place : label}
+            icon={icon}
+            status={summary(body)}
+            statusColor={body.active ? c.ok : c.muted}
+          >
+            <Column gap={10} padding={6}>
+              {!body.policy && (
+                <Warning>无法读取已保存的权限，这个 Body 已关闭。请重新选择。</Warning>
+              )}
+              {enabled && !body.available && <Note>{missing}</Note>}
+              {!body.terminal && (
+                <Note>
+                  {local
+                    ? '终端已在启动时停用，只能使用文件工具。'
+                    : '终端默认关闭，只能使用文件工具。启动 Chat 前设置 FRIDAY_BODY_EXEC=1 可开启。'}
+                </Note>
+              )}
+              {!local && <Note>这里的文件是临时的，重启后可能清空。</Note>}
+              <Txt key="legend" fontSize={13} fontWeight={500}>
+                {agent.name} 可以怎样使用 {body.name}
+              </Txt>
+              <Column key="modes" gap={2}>
+                {modes.map(({ id, title, text }) => (
+                  <Choice
+                    key={id}
+                    label={title}
+                    hint={text}
+                    round
+                    disabled={busy}
+                    value={mode === id}
+                    onChange={() => {
+                      chosen.value = id
+                      status.value = 'idle'
+                    }}
+                  />
+                ))}
+              </Column>
+              {mode === 'borrowed' && (
+                <Picker
+                  key="lease"
+                  label="租期（从保存时算起）"
+                  options={leases}
+                  disabled={busy}
+                  value={hours.value}
+                  onChange={(value) => {
+                    hours.value = value
+                    status.value = 'idle'
                   }}
                 />
-                <span>
-                  <strong>{title}</strong>
-                  <small>{text}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {mode === 'borrowed' && (
-            <label className="field">
-              租期（从保存时算起）
-              <select
-                value={hours}
-                disabled={busy}
-                onChange={(event) => {
-                  setHours(Number(event.target.value))
-                  setResult(undefined)
-                }}
-              >
-                {leases.map((lease) => (
-                  <option key={lease.hours} value={lease.hours}>
-                    {lease.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {mode === 'private' && local && (
-            <p className="body-warning">
-              <TriangleAlert size={14} aria-hidden />
-              终端命令以你的账户权限运行，可以访问工作目录之外的文件。
-            </p>
-          )}
-          {result === 'failed' && (
-            <p className="error" role="alert">
-              保存失败，权限没有改变。请检查 Chat 服务后重试。
-            </p>
-          )}
-          <div className="body-save">
-            {result === 'saved' && (
-              <p className="body-saved" role="status">
-                已保存
-              </p>
-            )}
-            <button type="submit" className="btn primary" disabled={busy}>
-              {busy ? '保存中…' : '保存权限'}
-            </button>
-          </div>
-        </form>
-      )}
-    </li>
-  )
-}
+              )}
+              {mode === 'private' && local && (
+                <Warning key="account" icon={TriangleAlert}>
+                  终端命令以你的账户权限运行，可以访问工作目录之外的文件。
+                </Warning>
+              )}
+              {status.value === 'failed' && (
+                <Alert key="failed" text="保存失败，权限没有改变。请检查 Chat 服务后重试。" />
+              )}
+              <Row key="save" gap={12} alignItems="center" justifyContent="end">
+                {status.value === 'saved' && <Alert key="saved" text="已保存" color={c.ok} />}
+                <Button key="submit" tone="primary" disabled={busy} onClick={() => void submit()}>
+                  {busy ? '保存中…' : '保存权限'}
+                </Button>
+              </Row>
+            </Column>
+          </Disclosure>
+        </Column>
+      </Column>
+    )
+  }
+})
 
 // Being names are unique on this computer, so each one carries its own transfers.
-export function BodyPanel({ agent }: { agent: AgentProfile }) {
-  const [bodies, update] = useState<BodySettings[]>()
-  const [failed, setFailed] = useState(false)
+export const BodyPanel = mot<{ agent: AgentProfile }>(({ signal, onMount }) => {
+  const bodies = signal<BodySettings[] | undefined>(undefined)
+  const failed = signal(false)
+  let id = ''
   async function load() {
-    setFailed(false)
+    failed.value = false
     try {
-      update(await loadBodies(agent.id))
+      bodies.value = await loadBodies(id)
     } catch {
-      setFailed(true)
+      failed.value = true
     }
   }
-  useEffect(() => {
-    void load()
-  }, [])
-  // This computer needs no setup, so it is only unavailable when the host disabled every Body.
-  const enabled = !bodies?.some((body) => body.type === 'local' && !body.available)
-  return (
-    <section className="personal-form body-panel" aria-label="Body 权限">
-      <h3>Body 权限</h3>
-      {failed ? (
-        <>
-          <p className="error" role="alert">
-            无法读取 Body 列表，请检查 Chat 服务后重试。
-          </p>
-          <button type="button" className="btn" onClick={() => void load()}>
-            重试
-          </button>
-        </>
-      ) : !bodies ? (
-        <p className="muted">正在读取 Body 列表…</p>
-      ) : (
-        <>
-          <p className="muted small">
-            {agent.name} 可以同时使用多个 Body，每个 Body 的权限单独设置。
-          </p>
-          {!enabled && (
-            <p className="body-warning">本次启动已停用所有 Body。保存的权限会在重新启用后生效。</p>
-          )}
-          <ul className="body-list">
-            {bodies.map((body) => (
+  onMount(() => void load())
+
+  return ({ agent }) => {
+    id = agent.id
+    const list = bodies.value
+    // This computer needs no setup, so it is only unavailable when the host disabled every Body.
+    const enabled = !list?.some((body) => body.type === 'local' && !body.available)
+    return (
+      <Column gap={10}>
+        <Rule />
+        <Heading>Body 权限</Heading>
+        {failed.value ? (
+          <Row key="failed" gap={10} alignItems="center">
+            <Column flex={1}>
+              <Alert text="无法读取 Body 列表，请检查 Chat 服务后重试。" />
+            </Column>
+            <Button small onClick={() => void load()}>
+              重试
+            </Button>
+          </Row>
+        ) : !list ? (
+          <Txt key="loading" muted>
+            正在读取 Body 列表…
+          </Txt>
+        ) : (
+          <Column key="list" gap={8}>
+            <Note>{`${agent.name} 可以同时使用多个 Body，每个 Body 的权限单独设置。`}</Note>
+            {!enabled && <Warning>本次启动已停用所有 Body。保存的权限会在重新启用后生效。</Warning>}
+            {list.map((body) => (
               <BodyItem
                 key={body.name}
                 agent={agent}
                 body={body}
                 enabled={enabled}
-                onChange={update}
+                onChange={(next) => {
+                  bodies.value = next
+                }}
               />
             ))}
-          </ul>
-          <p className="muted small">在终端运行 friday body add 可以添加更多 Body。</p>
-          <p className="personal-note">
-            <LockKeyhole size={14} aria-hidden />
-            只对 {agent.name} 生效，终端中的同名 Being
-            也使用这些权限。从下一条消息开始生效，并重新开始对话上下文，长期记忆不变。
-          </p>
-        </>
-      )}
-    </section>
-  )
-}
+            <Note key="add">在终端运行 friday body add 可以添加更多 Body。</Note>
+            <Row key="scope" gap={6}>
+              <Icon icon={LockKeyhole} size={18} />
+              <Txt flex={1} muted fontSize={12}>
+                只对 {agent.name} 生效，终端中的同名 Being
+                也使用这些权限。从下一条消息开始生效，并重新开始对话上下文，长期记忆不变。
+              </Txt>
+            </Row>
+          </Column>
+        )}
+      </Column>
+    )
+  }
+})
