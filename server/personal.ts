@@ -11,6 +11,9 @@ import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
+import type { StreamEvent } from '../apps/bridge/src/recording'
+import { resilientTransport } from './model-transport'
+import { resumeTurn } from './resume-turn'
 
 type LinkedAgent = Readonly<Model> &
   Binding & {
@@ -171,6 +174,7 @@ export function createPersonal(
   })
   const cache = new Map<string, Entry>()
   const retiring = new Set<Promise<void>>()
+  const providerTransport = resilientTransport(transport)
 
   function archive(store: BrowserStore, id: string) {
     return transcripts(database.db, store.owner, id, store.codec)
@@ -403,7 +407,7 @@ export function createPersonal(
         baseURL: model.baseURL,
         apiKey: model.apiKey,
         model: model.model,
-        transport,
+        transport: providerTransport,
         ...(model === agent
           ? {
               stream: agent.stream,
@@ -414,17 +418,18 @@ export function createPersonal(
       })
       const bridge = createBridge({
         send: (session, message, emit, signal) =>
-          boards.turn(store, id, session, (note) =>
-            person.send(
-              session,
+          boards.turn(store, id, session, (note) => {
+            const publish = (event: StreamEvent) => {
+              note(event)
+              emit(event)
+            }
+            return resumeTurn(
+              (text, active) => person.send(session, text, publish, active),
               message,
-              (event) => {
-                note(event)
-                emit(event)
-              },
+              publish,
               signal,
-            ),
-          ),
+            )
+          }),
         history: archive(store, id),
         token,
         apiKey: model.apiKey,

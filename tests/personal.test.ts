@@ -20,6 +20,7 @@ import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
 import type { PersonalOptions } from '../server/personal'
 import { transcripts } from '../server/transcripts'
+import { RESUME_TASK_MESSAGE } from '../packages/schema/src/index'
 
 const owner = randomUUID()
 const other = randomUUID()
@@ -972,7 +973,7 @@ test('personal SQLite handle closes when opening the relay path fails', async ()
 test('a failed exchange affects Being across sessions without carrying the failed text', async () => {
   const f = await fixture()
   await f.save()
-  f.transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
   await (await f.run('default', 'private failure')).text()
   f.transport.mockResolvedValueOnce(toolResponse('introspect', {}))
   const result = await f.post('/local/default/v1/run', {
@@ -986,6 +987,79 @@ test('a failed exchange affects Being across sessions without carrying the faile
   ).toEqual(['medium', 'high', 'high'])
   expect(events).not.toContain('approval')
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
+})
+
+test('continues a task automatically when the model response cannot be parsed', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport.mockResolvedValueOnce(new Response('unreadable', { status: 200 }))
+  const text = await (await f.run('default', 'long task')).text()
+  const events = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(events.at(-1)).toMatchObject({ type: 'done' })
+  expect(events).toContainEqual({ type: 'system', text: '模型服务暂时异常，正在自动继续任务…' })
+  expect(f.transport).toHaveBeenCalledTimes(2)
+  const first = JSON.parse(String(f.transport.mock.calls[0]![1]!.body))
+  const second = JSON.parse(String(f.transport.mock.calls[1]![1]!.body))
+  expect(first.messages.at(-1).content).toBe('long task')
+  expect(second.messages.at(-1).content).toBe(RESUME_TASK_MESSAGE)
+  const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
+  expect(saved.turns).toHaveLength(1)
+  expect(saved.turns[0]).toMatchObject({
+    parts: [
+      { type: 'system', text: '模型服务暂时异常，正在自动继续任务…' },
+      { type: 'text', text: 'hello' },
+    ],
+  })
+  expect(saved.turns[0].error).toBeUndefined()
+})
+
+test('reports a recoverable failure after one automatic continuation and keeps a manual retry', async () => {
+  const f = await fixture()
+  await f.save()
+  const unreadable = () => new Response('unreadable', { status: 200 })
+  f.transport.mockResolvedValueOnce(unreadable()).mockResolvedValueOnce(unreadable())
+  const text = await (await f.run('default', 'long task')).text()
+  const events = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(events.at(-1)).toMatchObject({ type: 'error', code: 'PROVIDER_RESPONSE' })
+  expect(events.filter((event: { type: string }) => event.type === 'system')).toHaveLength(1)
+  expect(f.transport).toHaveBeenCalledTimes(2)
+  const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
+  expect(saved.turns).toHaveLength(1)
+  expect(saved.turns[0]).toMatchObject({ error: 'PROVIDER_RESPONSE', retry: true })
+  expect(saved.turns[0].errorText).toContain('无法解析')
+})
+
+test('does not continue a task after a provider request that cannot clear', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+  const text = await (await f.run('default', 'denied')).text()
+  const events = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(events.at(-1)).toMatchObject({ type: 'error', code: 'PROVIDER_AUTH' })
+  expect(events.some((event: { type: string }) => event.type === 'system')).toBe(false)
+  expect(f.transport).toHaveBeenCalledOnce()
+})
+
+test('retries a transient model service failure before the turn fails', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockResolvedValueOnce(answer('recovered'))
+  const text = await (await f.run('default', 'hello')).text()
+  expect(text).toContain('"type":"done"')
+  expect(text).toContain('recovered')
+  expect(text).not.toContain('自动继续任务')
+  expect(f.transport).toHaveBeenCalledTimes(2)
 })
 
 test('new and default Beings expose the original owner memory tools and retain explicit claims across restarts', async () => {

@@ -77,6 +77,8 @@ The agent ends a turn after 999 minutes, including condensing and the time an ap
 
 The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you ask it to stop (or reset the conversation, change the model, pair another browser or close Chat), or when the local history fails. Refreshing or closing the page does not stop a running turn: reopen the conversation and the answer continues where it is.
 
+Chat keeps a task going through transient model service failures. A request that fails before its response starts (a network error, HTTP 408, 429 or 5xx) is retried up to two times by Chat. If a turn still ends with a recoverable model service failure (an unparseable response, timeout, rate limit or unavailable service), Chat shows a system notice and asks the Being to continue the same task automatically once. The Being keeps the conversation, so the continuation sees the tools and results already produced. If the model fails again, the turn shows the error. A failure after actions that may have run offers **继续任务**, which sends a continuation instead of repeating the original prompt. Other failures, such as invalid credentials or an exhausted budget, end the turn without another request.
+
 ## Inspect a Being
 
 Open **主页** (the pulse icon) beside the conversation title. Refresh to read the current state without a model request. Each tab is a card of the Being plugin. Open **卡片** to remove, rewrite or restore it.

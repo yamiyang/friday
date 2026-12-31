@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { RESUME_TASK_MESSAGE } from '@friday/schema'
 import type { Tool, Turn } from '../../src/timeline'
 import { absent, announced, click, close, gone, see, shown } from './canvas'
 import { AgentTurn, live } from './fixture'
@@ -191,6 +192,26 @@ it('trusts the agent on whether a failed turn can run again', async () => {
   update({ error: 'RUN_FAILED', parts: [lookup] })
   await see(/操作可能已执行/)
   await absent('button', '重试')
+})
+
+it('offers to continue the task after a provider failure instead of replaying the prompt', async () => {
+  const lookup: Tool = { ...tool, status: 'done', result: 'ok' }
+  const failure = {
+    error: 'PROVIDER_RESPONSE',
+    errorText: '模型服务返回了无法解析的内容，请检查接口是否兼容 OpenAI 协议。',
+    parts: [lookup],
+  }
+  const { reuse, update } = view(failure)
+  await see(/模型服务返回了无法解析的内容/)
+  await shown('button', '继续任务')
+  await gone('重试')
+  await click('继续任务')
+  expect(reuse).toHaveBeenCalledWith(RESUME_TASK_MESSAGE)
+  update({ ...failure, retry: true })
+  await shown('button', '重试')
+  await absent('button', '继续任务')
+  await click('重试')
+  expect(reuse).toHaveBeenLastCalledWith('help')
 })
 
 it('separates a failed call from a failed conversation', async () => {

@@ -2,6 +2,7 @@ import { Column, mot, Row, ScrollView, signal } from 'motmot'
 import { Spinner } from 'motmot-ui'
 import { Control } from 'motmot'
 import { CircleAlert, Info, ShieldAlert, Sparkles, Terminal } from 'lucide'
+import { RESUMABLE_ERRORS, RESUME_TASK_MESSAGE } from '@friday/schema'
 import { agentErrorCode } from './agent'
 import { Markdown } from './components/Markdown'
 import { Alert, Button, Card, CopyButton, Disclosure, Icon, Txt } from './components/ui'
@@ -203,13 +204,15 @@ function Failure({
   key?: string
   turn: Turn
   error: string
-  retry: () => void
+  retry: (message: string) => void
 }) {
   // The agent knows what ran. Without its word, any tool call may have changed something.
   const explained = turn.errorText !== undefined
   const risk =
     !explained && (error.endsWith('_TOOL') || turn.parts.some((part) => part.type === 'tool'))
-  const again = explained ? turn.retry : !risk && error !== 'HISTORY_UNAVAILABLE'
+  // A failed provider request may clear on another turn; the Being keeps what was done.
+  const resume = explained && !turn.retry && RESUMABLE_ERRORS.has(error)
+  const again = explained ? turn.retry === true || resume : !risk && error !== 'HISTORY_UNAVAILABLE'
   const code = error === 'INTERRUPTED' && risk ? 'INTERRUPTED_TOOL' : error
   const c = palette.value
   const color = code === 'INTERRUPTED' ? c.muted : c.err
@@ -224,8 +227,8 @@ function Failure({
         </Txt>
       </Row>
       {again && (
-        <Button small onClick={retry}>
-          重试
+        <Button small onClick={() => retry(resume ? RESUME_TASK_MESSAGE : turn.message)}>
+          {resume ? '继续任务' : '重试'}
         </Button>
       )}
     </Column>
@@ -293,9 +296,7 @@ export function AgentPart({
           {turn.usage.steps} 步 · {turn.usage.used} tokens
         </Txt>
       )}
-      {last && turn.error && (
-        <Failure key="failure" turn={turn} error={turn.error} retry={() => reuse(turn.message)} />
-      )}
+      {last && turn.error && <Failure key="failure" turn={turn} error={turn.error} retry={reuse} />}
     </Column>
   )
 }
