@@ -1,4 +1,6 @@
+import type { Board } from '@friday/schema'
 import {
+  BoardClient,
   FridayClient,
   chatInviteLink,
   consentAnswer,
@@ -38,8 +40,18 @@ type Message = {
   replyTo?: string
   consent?: ConsentMessage
 }
-type Peer = { pubkey: string; name: string; request: boolean; unread: number; messages: Message[] }
-export type DirectState = { connected: boolean; peers: Peer[] }
+/** One board for everyone, and an unrelated one for a single conversation. */
+export type BoardPair = { public: Board; session: Board }
+type Peer = {
+  pubkey: string
+  name: string
+  request: boolean
+  unread: number
+  messages: Message[]
+  /** What this contact shows to me, and what I show in this conversation. */
+  boards?: BoardPair & { mine: Board }
+}
+export type DirectState = { connected: boolean; peers: Peer[]; board?: Board }
 
 const accountKey = 'friday.chat.identity.v1'
 const historySize = 500
@@ -152,6 +164,7 @@ export class Direct {
   readonly #nameKey: string
   readonly #relay: string
   #client?: PrivateClient
+  #boards?: BoardClient
   #dispose?: () => void
   #peers: Peer[] = []
 
@@ -205,17 +218,32 @@ export class Direct {
     })
     this.#client = client
     const relay = client.pool.relays[0]!
-    const emit = () => onChange({ connected: relay.status === 'open', peers: this.#peers })
+    const me = client.pubkey
+    const emit = () =>
+      onChange({
+        connected: relay.status === 'open',
+        board: boards.get(me),
+        peers: this.#peers.map((peer) => {
+          if (peer.request) return peer
+          const id = peer.pubkey
+          const session = boards.get(id, id)
+          return { ...peer, boards: { public: boards.get(id), session, mine: boards.get(me, id) } }
+        }),
+      })
+    const boards = new BoardClient(this.#privateIdentity, client.pool, emit)
+    this.#boards = boards
     const off = relay.on('status', emit)
     const subscription = liveQuery(() =>
       store.db.transaction('r', store.db.tables, () => listPeers(store, client.pubkey)),
     ).subscribe((peers) => {
       this.#peers = peers
+      boards.watch(peers.filter((peer) => !peer.request).map((peer) => peer.pubkey))
       emit()
     })
     this.#dispose = () => {
       off()
       subscription.unsubscribe()
+      boards.close()
       client.stop()
     }
     try {
@@ -238,6 +266,7 @@ export class Direct {
 
   stop(): void {
     this.#client = undefined
+    this.#boards = undefined
     this.#dispose?.()
     this.#dispose = undefined
   }
@@ -278,6 +307,12 @@ export class Direct {
       throw new Error('This request is closed')
     const signature = allow ? signConsent(this.#privateIdentity, consent.challenge) : undefined
     await this.#active.send(pubkey, consentAnswer(signature), { replyTo: id })
+  }
+
+  /** Save my public board, or the one I show to a single contact. */
+  async show(board: Board, pubkey?: string): Promise<void> {
+    if (!this.#boards) throw new Error('Direct messages are not running')
+    await this.#boards.publish(board, pubkey)
   }
 
   async read(pubkey: string): Promise<void> {

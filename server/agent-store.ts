@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { boardSchema } from './boards'
 import { contactSchema } from './contacts'
 import { transcriptSchema } from './transcripts'
 
@@ -53,7 +54,14 @@ function database(root: string) {
     db.exec(
       'PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;',
     )
-    db.exec('BEGIN IMMEDIATE;' + schema + transcriptSchema + contactSchema + 'PRAGMA user_version=1; COMMIT;')
+    db.exec(
+      'BEGIN IMMEDIATE;' +
+        schema +
+        transcriptSchema +
+        boardSchema +
+        contactSchema +
+        'PRAGMA user_version=1; COMMIT;',
+    )
     return db
   } catch (error) {
     db.close()

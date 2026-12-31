@@ -337,16 +337,6 @@ test('binds encrypted rows to their scope and rolls back failed writes atomicall
   expect(() => a.read(other)).toThrow()
 })
 
-test('timeouts after tool dispatch keep the side effect warning even before the first result', () => {
-  const a = fixture().store()
-  const pending = a.begin(session, 'write to disk')
-  pending.event(tool)
-  pending.finish({ type: 'error', code: 'TIMEOUT' })
-  const empty = a.begin(session, 'before tool')
-  empty.finish({ type: 'error', code: 'TIMEOUT' })
-  expect(a.read(session)!.turns.map((t) => t.error)).toEqual(['INTERRUPTED_TOOL', 'TIMEOUT'])
-})
-
 test('saves system messages, titles and the explanation of a failure as separate fields', () => {
   const f = fixture()
   const session = randomUUID()

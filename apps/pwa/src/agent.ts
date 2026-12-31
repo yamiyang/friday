@@ -102,8 +102,9 @@ async function request<T>(
   read: (response: Response, active: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const url = endpoint(config) + '/v1/' + action
-  const timeout = AbortSignal.timeout(action === 'run' ? 195_000 : 12_000)
-  const active = signal ? AbortSignal.any([signal, timeout]) : timeout
+  // The agent decides how long a turn may take.
+  const timeout = action === 'run' ? undefined : AbortSignal.timeout(12_000)
+  const active = AbortSignal.any([signal, timeout].filter((s) => s !== undefined))
   try {
     active.throwIfAborted()
     const response = await fetchHeaders(url, {
@@ -134,7 +135,7 @@ async function request<T>(
     return await read(response, active)
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Agent request cancelled.', 'AbortError')
-    if (timeout.aborted) throw new AgentError('TIMEOUT')
+    if (timeout?.aborted) throw new AgentError('TIMEOUT')
     if (error instanceof AgentError) throw error
     throw new AgentError('NETWORK')
   }
@@ -285,8 +286,7 @@ export async function runAgent(
   let timer = setTimeout(stop, 60_000)
   let tool = false
   function progress(event: AgentEvent) {
-    // Model silence does not include time spent waiting for a user decision. The
-    // overall request deadline remains active throughout a tool or approval.
+    // Model silence does not include time spent waiting for a user decision.
     if ('id' in event) tool = true
     if (event.type === 'tool' || event.type === 'approval') {
       clearTimeout(timer)

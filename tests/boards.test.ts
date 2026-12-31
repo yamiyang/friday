@@ -1,0 +1,230 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, expect, test, vi } from 'vitest'
+import { activity, idle, publicState } from '../server/being-board'
+import { startChat } from '../server/host'
+
+const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+const owner = randomUUID()
+const session = randomUUID()
+const cleanups: (() => unknown)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+type Line = { agent: string; session?: string; board: { data: any; cards: any[] } }
+async function start(root?: string) {
+  if (!root) {
+    const fresh = (root = await mkdtemp(join(tmpdir(), 'friday-boards-')))
+    cleanups.push(() => rm(fresh, { recursive: true, force: true }))
+    await mkdir(join(root, 'web'))
+    await writeFile(join(root, 'web', 'index.html'), '<html><head></head><body></body></html>')
+  }
+  const binding = { owner: digest(owner) }
+  const transport = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'hello' } }],
+      usage: { completion_tokens: 7, prompt_tokens: 1 },
+    }),
+  )
+  const host = await startChat(
+    {
+      FRIDAY_PERSONAL: '1',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      FRIDAY_CHAT_ORIGIN: 'http://127.0.0.1:0',
+      FRIDAY_DB: join(root, 'data', 'messages.db'),
+    },
+    join(root, 'web'),
+    { transport, beingHome: root, binding, env: {} },
+  )
+  const close = host.close
+  let closing: Promise<void> | undefined
+  host.close = () => (closing ??= close())
+  cleanups.push(() => host.close())
+  const base = 'http://127.0.0.1:' + host.port
+  const post = (path: string, body: unknown, token = owner) =>
+    fetch(base + path, {
+      method: 'POST',
+      headers: {
+        origin: base,
+        authorization: 'Bearer ' + token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+  const save = (body: object) => post('/local/v1/boards', body)
+  async function follow(token = owner) {
+    const response = await fetch(base + '/local/v1/boards', {
+      headers: { authorization: 'Bearer ' + token },
+    })
+    const lines: Line[] = []
+    let ended = false
+    if (response.ok)
+      void (async () => {
+        let rest = ''
+        try {
+          for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+            const parts = (rest + chunk).split('\n')
+            rest = parts.pop()!
+            lines.push(...parts.map((line) => JSON.parse(line)))
+          }
+        } catch {
+          // The host closed the stream.
+        }
+        ended = true
+      })()
+    const latest = (agent: string, session?: string) =>
+      lines.findLast((line) => line.agent === agent && line.session === session)?.board
+    return { response, lines, latest, ended: () => ended }
+  }
+  const model = { baseURL: 'https://model.invalid/v1', model: 'm', apiKey: randomUUID() }
+  return { root, host, post, save, follow, transport, binding, model }
+}
+const memo = {
+  data: { memo: ['buy milk'], being: { status: 'forged' } },
+  cards: [{ slot: 'composer.top', ui: { type: 'text', text: '{{session.memo.0}}' } }],
+}
+
+test('a Being shows its state on its own and follows each turn live', async () => {
+  const f = await start()
+  await f.post('/local/v1/model', f.model)
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.latest('default')).toBeDefined())
+  expect(page.latest('default')!.cards.map((card) => card.slot)).toEqual([
+    'name.right',
+    'composer.top',
+  ])
+  expect(page.latest('default')!.data).toEqual({ message: '', being: { name: 'Friday', bio: '' } })
+  const run = await f.post('/local/default/v1/run', { session, message: 'hi' })
+  expect(await run.text()).toContain('"type":"done"')
+  await vi.waitFor(() => expect(page.latest('default')!.data.being.mood).toBeTruthy())
+  const statuses = page.lines
+    .filter((line) => line.session)
+    .map((line) => line.board.data.being.status)
+  expect(statuses[0]).toBe('思考中')
+  expect(statuses).toContain('回复中')
+  expect(statuses.at(-1)).toBe('')
+  expect(page.latest('default', session)!.data.being).toMatchObject({
+    steps: 1,
+    tokens: 7,
+    tool: '',
+  })
+  expect(page.latest('default')!.data.being).toEqual({
+    name: 'Friday',
+    bio: '',
+    mood: expect.any(String),
+    energy: expect.any(Number),
+    phase: '清醒',
+  })
+  // Only presentation state is published. Memories, budgets and drives stay inside.
+  expect(JSON.stringify(page.lines)).not.toMatch(/learned|balance|drives|interactive/)
+  // A page that opens later sees the finished turn, too.
+  const second = await f.follow()
+  await vi.waitFor(() => expect(second.latest('default', session)!.data.being.tokens).toBe(7))
+  f.transport.mockRejectedValueOnce(new Error('offline'))
+  await (await f.post('/local/default/v1/run', { session, message: 'again' })).text()
+  await vi.waitFor(() =>
+    expect(page.latest('default', session)!.data.being).toMatchObject({ status: '', tokens: 7 }),
+  )
+})
+
+test('the owner designs public and session boards separately and they survive a restart', async () => {
+  const f = await start()
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.lines).toHaveLength(1))
+  const open = { data: { message: 'hi' }, cards: [] }
+  expect((await f.save({ agent: 'default', board: open })).status).toBe(200)
+  expect((await f.save({ agent: 'default', session, board: memo })).status).toBe(200)
+  await vi.waitFor(() => expect(page.latest('default', session)).toBeDefined())
+  expect(page.latest('default')).toMatchObject({ data: { message: 'hi' }, cards: [] })
+  expect(page.latest('default', session)).toEqual({
+    data: { memo: ['buy milk'], being: idle },
+    cards: memo.cards,
+  })
+  const added = { id: randomUUID(), name: 'Ivy', gender: '', persona: 'Likes running' }
+  await f.post('/local/v1/agents', { op: 'create', agent: added })
+  await vi.waitFor(() => expect(page.latest(added.id)!.data.being.bio).toBe('Likes running'))
+  await f.host.close()
+  await vi.waitFor(() => expect(page.ended()).toBe(true))
+  const db = new DatabaseSync(join(f.root, 'data', 'agent.db'), { readOnly: true })
+  const stored = Buffer.concat(
+    db
+      .prepare('SELECT body FROM boards')
+      .all()
+      .map((r) => r.body as Uint8Array),
+  )
+  db.close()
+  expect(stored.includes('buy milk')).toBe(false)
+  const again = await start(f.root)
+  const later = await again.follow()
+  await vi.waitFor(() => expect(later.latest('default', session)!.data.memo).toEqual(['buy milk']))
+  expect(later.latest('default')!.data.message).toBe('hi')
+})
+
+test('deleting a conversation removes its board, and bad requests change nothing', async () => {
+  const f = await start()
+  await f.post('/local/v1/model', f.model)
+  await (await f.post('/local/default/v1/run', { session, message: 'hi' })).text()
+  await f.save({ agent: 'default', session, board: memo })
+  await f.post('/local/v1/history', { op: 'delete', agent: 'default', session })
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.latest('default')).toBeDefined())
+  expect(page.latest('default', session)).toBeUndefined()
+  const count = page.lines.length
+  for (const [body, status] of [
+    [{ agent: 'default', board: { data: {}, cards: [{ slot: 'x' }] } }, 400],
+    [{ agent: 'default', session: 'x', board: memo }, 400],
+    [{ agent: 'default', board: memo, extra: 1 }, 400],
+    [{ agent: '../x', board: memo }, 400],
+    [{ agent: randomUUID(), board: memo }, 404],
+  ] as const)
+    expect((await f.save(body)).status).toBe(status)
+  expect(page.lines).toHaveLength(count)
+  expect((await f.follow(randomUUID())).response.status).toBe(403)
+})
+
+test('a newly paired browser ends the stream of the previous one', async () => {
+  const f = await start()
+  await f.post('/local/v1/model', f.model)
+  await (await f.post('/local/default/v1/run', { session, message: 'hi' })).text()
+  const page = await f.follow()
+  await vi.waitFor(() => expect(page.latest('default', session)).toBeDefined())
+  const next = randomUUID()
+  f.binding.owner = digest(next)
+  const other = await f.follow(next)
+  expect(other.response.status).toBe(200)
+  await vi.waitFor(() => expect(other.latest('default')).toBeDefined())
+  expect(other.latest('default', session)).toBeUndefined()
+  await vi.waitFor(() => expect(page.ended()).toBe(true))
+})
+
+test('maps native events and states to short labels', () => {
+  const steps = [
+    [{ type: 'reasoning' }, '思考中', ''],
+    [{ type: 'tool', name: 'fs.read' }, '使用工具', 'fs.read'],
+    [{ type: 'approval', name: 'sandbox.exec', title: 'Terminal' }, '等待授权', 'Terminal'],
+    [{ type: 'approval', name: 'sandbox.exec' }, '等待授权', 'sandbox.exec'],
+    [{ type: 'tool', name: 'x', title: 'X' }, '使用工具', 'X'],
+    [{ type: 'result', name: 'x' }, '思考中', ''],
+    [{ type: 'system' }, '思考中', ''],
+    [{ type: 'text' }, '回复中', ''],
+  ] as const
+  let now = idle
+  for (const [event, status, tool] of steps) {
+    now = activity(now, event)
+    expect(now).toMatchObject({ status, tool })
+  }
+  expect(activity(now, { type: 'text' })).toBe(now)
+  const insight = { state: { emotion: 'new', fatigue: 2 }, life: { phase: 'new' } }
+  expect(publicState({ name: 'A', persona: ' ' + 'x'.repeat(200) }, insight)).toEqual({
+    name: 'A',
+    bio: 'x'.repeat(120),
+    mood: 'new',
+    phase: 'new',
+    energy: 0,
+  })
+})

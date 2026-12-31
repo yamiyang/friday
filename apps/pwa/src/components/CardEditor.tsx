@@ -1,0 +1,199 @@
+import { fillData, MAX_CARDS, parseBoard, SLOTS, type Board, type Card } from '@friday/schema'
+import { Trash2 } from 'lucide'
+import { Column, mot, Row, Textarea } from 'motmot'
+import { templates, type Scope } from '../lib/card-templates'
+import type { Chat } from '../model'
+import { themeOf } from '../theme'
+import { Cards } from './Cards'
+import { Alert, Button, Disclosure, IconButton, TabBar, Txt } from './ui'
+
+const json = (value: unknown) => JSON.stringify(value, null, 2)
+const places: Record<Card['slot'], string> = {
+  'name.right': '名字右侧',
+  'composer.top': '输入框上方',
+}
+
+/** Edits the boards behind the open conversation: my own, or those of a local Being. */
+export const CardEditor = mot<{ chat: Chat }>(({ signal }) => {
+  const scope = signal<Scope>('public')
+  return ({ chat }) => {
+    const target = chat.boardTarget()
+    const current = target.session ? scope.value : 'public'
+    return (
+      <Column gap={12}>
+        {target.session && (
+          <TabBar
+            key="scope"
+            options={[
+              { value: 'public', label: '公开' },
+              { value: 'session', label: '仅此会话' },
+            ]}
+            value={current}
+            onChange={(value) => {
+              scope.value = value
+            }}
+          />
+        )}
+        <BoardForm key={current} chat={chat} scope={current} />
+      </Column>
+    )
+  }
+})
+
+const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
+  const data = signal<string | undefined>(undefined)
+  const cards = signal<string | undefined>(undefined)
+  const problem = signal('')
+  const notice = signal('')
+  const busy = signal(false)
+
+  return ({ chat, scope }) => {
+    const target = chat.boardTarget()
+    const saved = scope === 'public' ? target.public : target.session!
+    // A local Being writes `being` itself. In my own JSON it is a field like any other.
+    const { being, ...rest } = saved.data
+    const own = target.being ? rest : saved.data
+    const dataText = data.value ?? json(own)
+    const cardsText = cards.value ?? json(saved.cards)
+
+    function read(): Board | undefined {
+      try {
+        return parseBoard({ data: JSON.parse(dataText), cards: JSON.parse(cardsText) })
+      } catch {
+        return undefined
+      }
+    }
+    const board = read()
+    function write(next: Board) {
+      data.value = json(next.data)
+      cards.value = json(next.cards)
+      problem.value = ''
+    }
+    function complete(next: Board): Board {
+      const filled = fillData(next.data, next.cards, scope)
+      if (target.being) delete filled.being
+      return { ...next, data: filled }
+    }
+    function add(name: string) {
+      write(complete({ ...board!, cards: [...board!.cards, templates[name]!(scope)] }))
+      notice.value = '已补好空白数据，填上内容就会显示。'
+    }
+    async function save() {
+      const next = complete(board!)
+      if (json(next.data) !== json(board!.data)) {
+        write(next)
+        notice.value = '已按卡片补好空白数据，填好后再保存。'
+        return
+      }
+      busy.value = true
+      problem.value = notice.value = ''
+      try {
+        await target.save(next, scope)
+        chat.show()
+        chat.notify('卡片已更新')
+      } catch {
+        problem.value = '保存失败，请检查连接后重试。'
+      } finally {
+        busy.value = false
+      }
+    }
+    const preview = board && {
+      public: target.public,
+      session: target.session ?? { data: {}, cards: [] },
+      [scope]: { ...board, data: target.being ? { ...board.data, being } : board.data },
+    }
+    return (
+      <Column gap={12}>
+        <Txt muted fontSize={12}>
+          {target.being
+            ? scope === 'public'
+              ? '这个 Being 在所有会话里展示的内容。being 下的状态、心情和简介会自动更新。'
+              : '这个 Being 只在当前会话里展示的内容。being 下的思考状态会自动更新。'
+            : scope === 'public'
+              ? '所有人都能看到，消息中继也能读取。请勿填写敏感信息。'
+              : '只有当前会话的对方能看到，内容端到端加密。'}
+        </Txt>
+        <Column key="templates" gap={6}>
+          <Txt fontSize={13}>添加卡片</Txt>
+          <Row gap={6}>
+            {Object.keys(templates).map((name) => (
+              <Button
+                key={name}
+                small
+                disabled={!board || board.cards.length >= MAX_CARDS}
+                onClick={() => add(name)}
+              >
+                {name}
+              </Button>
+            ))}
+          </Row>
+        </Column>
+        {board?.cards.map((card, i) => (
+          <Row key={'card:' + i} gap={8} alignItems="center">
+            <Txt flex={1} fontSize={13}>
+              {`${card.name ?? '未命名'} · ${places[card.slot]}`}
+            </Txt>
+            <IconButton
+              icon={Trash2}
+              size={15}
+              label={'移除卡片 ' + (card.name ?? i + 1)}
+              onClick={() => write({ ...board, cards: board.cards.filter((_, n) => n !== i) })}
+            />
+          </Row>
+        ))}
+        <Column key="data" gap={5}>
+          <Txt fontSize={13} semantics={{ private: true }}>
+            数据 JSON
+          </Txt>
+          <Textarea
+            label="数据 JSON"
+            height={150}
+            theme={themeOf('field')}
+            value={dataText}
+            onChange={(value) => {
+              data.value = value
+            }}
+          />
+        </Column>
+        <Disclosure key="cards" title="自己写卡片">
+          <Column gap={6}>
+            <Txt muted fontSize={12}>
+              {`用 {{${scope}.字段}} 取数据，slot 可选 ${SLOTS.join('、')}。`}
+            </Txt>
+            <Textarea
+              label="卡片 JSON"
+              height={220}
+              theme={themeOf('field')}
+              value={cardsText}
+              onChange={(value) => {
+                cards.value = value
+              }}
+            />
+          </Column>
+        </Disclosure>
+        {preview && (
+          <Column key="preview" gap={6}>
+            <Txt fontSize={13}>预览</Txt>
+            <Cards boards={preview} slot="name.right" />
+            <Cards boards={preview} slot="composer.top" />
+          </Column>
+        )}
+        {notice.value && (
+          <Txt key="notice" muted fontSize={12}>
+            {notice.value}
+          </Txt>
+        )}
+        {!board && <Alert key="invalid" text="JSON 格式不正确，或内容过长。" />}
+        {problem.value && <Alert key="problem" text={problem.value} />}
+        <Button
+          key="save"
+          tone="primary"
+          disabled={!board || busy.value}
+          onClick={() => void save()}
+        >
+          保存卡片
+        </Button>
+      </Column>
+    )
+  }
+})

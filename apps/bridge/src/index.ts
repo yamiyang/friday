@@ -17,7 +17,6 @@ type Options = {
   apiKey: string
   maxBytes?: number
   idleMs?: number
-  turnMs?: number
 }
 
 const line = (value: object) => JSON.stringify(value) + '\n'
@@ -30,7 +29,6 @@ export function createBridge({
   token,
   maxBytes = 1048576,
   idleMs = 45000,
-  turnMs = 180000,
 }: Options) {
   const active = new Map<string, Promise<void>>()
   async function stream(session: string, message: string, res: ServerResponse) {
@@ -48,7 +46,6 @@ export function createBridge({
       'content-type': 'application/x-ndjson; charset=utf-8',
       'x-accel-buffering': 'no',
     })
-    const deadline = setTimeout(() => control.abort('TIMEOUT'), turnMs)
     let hasTool = false,
       bytes = 0
     const watchIdle = () =>
@@ -68,7 +65,7 @@ export function createBridge({
           signal.throwIfAborted()
           if ('id' in event) hasTool = true
           clearTimeout(idle)
-          // Human input is bounded by the turn deadline, not model inactivity.
+          // The sender limits the turn, including how long it waits for a person.
           idle = event.type === 'approval' ? undefined : watchIdle()
           try {
             log.event(event)
@@ -91,7 +88,6 @@ export function createBridge({
       // Never expose exception bodies or credentials.
     } finally {
       clearTimeout(idle)
-      clearTimeout(deadline)
       res.off('close', closed)
     }
     try {

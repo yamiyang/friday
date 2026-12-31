@@ -188,11 +188,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
           body.usage = { steps: e.steps as number, used: e.used as number }
           persist()
         } else {
-          if (
-            e.type === 'error' &&
-            e.code !== 'DISCONNECTED' &&
-            !(e.code === 'TIMEOUT' && body.error === 'INTERRUPTED_TOOL')
-          ) {
+          if (e.type === 'error' && e.code !== 'DISCONNECTED') {
             body.error = e.code as string
             if (typeof e.text === 'string') body.errorText = e.text
             if (e.retry === true) body.retry = true

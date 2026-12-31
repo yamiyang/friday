@@ -1,4 +1,5 @@
 import { createIdentity } from '@friday/core'
+import type { Board } from '@friday/schema'
 import { Column, mot, signal, type Child, type Node } from 'motmot'
 import { vi } from 'vitest'
 import { Dialogs, Main } from '../../src/App'
@@ -31,6 +32,7 @@ export function fakeDirect() {
     backup: () => 'private key',
     setName: vi.fn(async (_name: string) => {}),
     add: vi.fn(async (_id: string, _name?: string) => 'a'.repeat(64)),
+    show: vi.fn(async (_board: Board, _peer?: string) => {}),
     read: vi.fn(async (_id: string) => {}),
     send: vi.fn(async (_id: string, _text: string, _reply?: string) => {}),
     decide: vi.fn(async (_id: string, _message: string, _allow: boolean) => {}),
@@ -51,6 +53,34 @@ export function leave() {
 }
 export function publish(direct: FakeDirect, peers: DirectState['peers'], connected = true) {
   direct.start.mock.calls[0]![0]({ peers, connected })
+}
+
+/** Serve the board stream apart from the replies a test queues. Lines arrive when it sends them. */
+export function stubFetch(http: typeof fetch) {
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined
+  const opened = vi.fn()
+  vi.stubGlobal('fetch', (async (input, init) => {
+    if (input !== '/local/v1/boards' || init?.body) return http(input, init)
+    opened()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+      },
+    })
+    init!.signal!.addEventListener('abort', () => {
+      try {
+        stream!.error(new Error('aborted'))
+      } catch {
+        // Already closed by the test.
+      }
+    })
+    return new Response(body)
+  }) satisfies typeof fetch)
+  return {
+    opened,
+    push: (text: string) => stream!.enqueue(new TextEncoder().encode(text)),
+    end: () => stream!.close(),
+  }
 }
 
 /** The local server marks its page with this tag. */

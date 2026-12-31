@@ -9,6 +9,7 @@ import {
   leavePersonalMode,
   openRow,
   personalMode,
+  stubFetch,
   type FakeDirect,
 } from './fixture'
 
@@ -50,7 +51,7 @@ beforeEach(() => {
   localStorage.clear()
   direct = fakeDirect()
   personalMode()
-  vi.stubGlobal('fetch', http)
+  stubFetch(http)
 })
 afterEach(() => {
   leave()

@@ -1,4 +1,5 @@
 export * from './kinds'
 export * from './ui'
+export * from './board'
 export * from './message'
 export * from './profile'

@@ -4,6 +4,8 @@ import {
   chatInviteLink,
   consentRequest,
   createIdentity,
+  finalizeEvent,
+  importIdentity,
   openMailbox,
   parseChatInvite,
   readAnswer,
@@ -204,7 +206,10 @@ it('does not reconnect after unmount and can mount again on the same instance', 
   await first
   expect(listener).not.toHaveBeenCalled()
   await alice.start(listener)
-  await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ connected: true, peers: [] }))
+  const board = { data: {}, cards: [] }
+  await vi.waitFor(() =>
+    expect(listener).toHaveBeenCalledWith({ connected: true, peers: [], board }),
+  )
   alice.stop()
   await vi.waitFor(() => expect(relay.connections).toBe(0))
 })
@@ -341,3 +346,83 @@ it('meets other people at the relay that the server names', async () => {
   await vi.waitFor(() => expect(state.connected).toBe(true))
   expect(querySelector).toHaveBeenCalledWith('meta[name="friday-relay"]')
 })
+
+it('shows a public board to contacts and a separate encrypted one in a single conversation', async () => {
+  const [alice, bob, eve] = [device(), device(), device()]
+  const states = new Map<Direct, DirectState>()
+  await expect(alice.show({ data: {}, cards: [] })).rejects.toThrow('not running')
+  for (const client of [alice, bob, eve])
+    await client.start((state) => {
+      states.set(client, state)
+    })
+  const seen = (viewer: Direct, author: Direct) =>
+    states.get(viewer)?.peers.find((peer) => peer.pubkey === author.identity.pubkey)?.boards
+  const a = alice.identity.pubkey
+  const b = bob.identity.pubkey
+  const card = {
+    slot: 'composer.top' as const,
+    ui: { type: 'text' as const, text: '{{session.memo}}' },
+  }
+  const open = { data: { status: 'at work' }, cards: [] }
+  const secret = { data: { memo: 'only for Bob' }, cards: [card] }
+  await alice.show(open)
+  await bob.add(alice.invite())
+  await eve.add(alice.invite())
+  await alice.add(bob.invite())
+  await alice.show(secret, b)
+  // The public board was stored before Bob knew Alice. The session board arrives live.
+  await vi.waitFor(() => {
+    expect(seen(bob, alice)).toEqual({
+      public: open,
+      session: secret,
+      mine: { data: {}, cards: [] },
+    })
+    expect(seen(eve, alice)).toMatchObject({ public: open, session: { data: {}, cards: [] } })
+    expect(states.get(alice)?.board).toEqual(open)
+    expect(seen(alice, bob)?.mine).toEqual(secret)
+  })
+  // Updates within one second replace each other, and the relay keeps only the last.
+  for (const status of ['1', '2', '3']) await alice.show({ ...open, data: { status } })
+  await vi.waitFor(() => expect(seen(bob, alice)?.public.data).toEqual({ status: '3' }))
+  expect(seen(bob, alice)?.session).toEqual(secret)
+  const stored = await records.query([{ kinds: [30078] }], 100)
+  expect(stored).toHaveLength(2)
+  expect(JSON.stringify(stored)).not.toContain('only for Bob')
+  expect(JSON.stringify(stored)).not.toContain(b)
+
+  // Contacts choose what they send. Unreadable boards change nothing.
+  await expect(alice.show({ data: {}, cards: [{ bad: true }] } as never)).rejects.toThrow('Invalid')
+  const forged = createIdentity().identity
+  const later = Math.floor(Date.now() / 1000) + 30
+  const secretKey = importIdentity(alice.backup()).secretKey
+  for (const [content, tag] of [
+    ['{', 'friday.board.v1'],
+    ['{"data":1}', 'friday.board.v1'],
+    ['{"data":{},"cards":[]}', 'other'],
+  ])
+    await publishRaw(
+      finalizeEvent(
+        { kind: 30078, created_at: later, content: content!, tags: [['d', tag!]] },
+        secretKey,
+      ),
+    )
+  await publishRaw(
+    finalizeEvent({ kind: 30078, created_at: later, content: '{}', tags: [] }, forged.secretKey),
+  )
+  await alice.send(b, 'after')
+  await vi.waitFor(() => expect(states.get(bob)?.peers[0]?.messages).toHaveLength(1))
+  expect(seen(bob, alice)?.public.data).toEqual({ status: '3' })
+  await relay.close()
+  await expect(alice.show(open)).rejects.toThrow('not accepted')
+  relay = await startRelay({ host: '127.0.0.1', port: 0, store: records })
+}, 30_000)
+
+async function publishRaw(event: object) {
+  const { WebSocket } = await import('ws')
+  const socket = new WebSocket(relay.url + '/relay')
+  await new Promise((resolve) => socket.once('open', resolve))
+  socket.send(JSON.stringify(['EVENT', event]))
+  await vi.waitFor(async () => expect(socket.bufferedAmount).toBe(0))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  socket.close()
+}

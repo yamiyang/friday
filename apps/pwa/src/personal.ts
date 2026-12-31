@@ -75,6 +75,19 @@ export function postPersonal(action: string, body: object, signal: AbortSignal, 
   })
 }
 
+/** An open stream from the host, for as long as the page follows it. */
+export function readPersonal(action: string, signal: AbortSignal) {
+  return fetch('/local/v1/' + action, {
+    mode: 'same-origin',
+    referrerPolicy: 'same-origin',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + token() },
+    signal,
+  })
+}
+
 export async function request(action: string, input: object, ticket?: string): Promise<unknown> {
   const response = await postPersonal(action, input, AbortSignal.timeout(12000), ticket)
   if (!response.ok) throw new Error('Local settings unavailable')

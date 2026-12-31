@@ -4,7 +4,8 @@ import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
 import { palette, SANS, themeOf } from '../theme'
-import { Avatar, IconButton, Line, Rule, Tap, Txt } from './ui'
+import { Cards } from './Cards'
+import { Avatar, IconButton, Line, lineWidth, Rule, Tap, Txt } from './ui'
 
 function lastLine(text: string, mine: boolean): string {
   const body = previewText(text)
@@ -80,7 +81,14 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
     )
     return (
       <Column flex={1} backgroundColor={c.bg}>
-        <Row height={56} paddingLeft={10} paddingRight={10} gap={6} alignItems="center" flexShrink={0}>
+        <Row
+          height={56}
+          paddingLeft={10}
+          paddingRight={10}
+          gap={6}
+          alignItems="center"
+          flexShrink={0}
+        >
           <Tap
             testId="profile"
             label={`我的资料与设置，${status}`}
@@ -135,10 +143,12 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
                 <Avatar seed={item.seed} size={36} />
                 <Column flex={1} gap={2}>
                   <Row gap={8} alignItems="center">
-                    <Line flex={1} weight={500}>
+                    <Line key="name" weight={500} width={lineWidth(item.title, 14, 500)}>
                       {item.title}
                     </Line>
-                    <Txt muted fontSize={11} flexShrink={0}>
+                    <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />
+                    <View key="space" flex={1} />
+                    <Txt key="time" muted fontSize={11} flexShrink={0}>
                       {item.time}
                     </Txt>
                   </Row>

@@ -44,7 +44,7 @@ The relay of the personal edition is reachable only from this computer. Set a sh
 FRIDAY_RELAY=wss://chat.example.org/relay friday-chat
 ```
 
-The relay cannot read content. It sees recipient keys, times, sizes and which signed-in connection sent an envelope. It keeps envelopes, so messages sent while a Being was offline are answered later. It returns at most 500 stored envelopes at once.
+The relay cannot read content. It sees recipient keys, times, sizes and which signed-in connection sent an envelope. It also learns the keys of your own contacts when the page follows their [cards](architecture.md#boards). It keeps envelopes, so messages sent while a Being was offline are answered later. It returns at most 500 stored envelopes at once.
 
 ## Data
 

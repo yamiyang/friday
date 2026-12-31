@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
 import { atomic } from './atomic'
+import { publicState } from './being-board'
+import { createBoards } from './boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
 import { changeBook, connectOptions, contactBook, publicBook } from './contacts'
 import { transcripts } from './transcripts'
@@ -158,6 +160,20 @@ export function createPersonal(
   const database = openAgentStore(dirname(launch.db))
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
+  const boards = createBoards(database.db, (store, id) => {
+    const known = lookup((store as BrowserStore).load(), id)!
+    const identity = library()
+      .list()
+      .find((being) => being.name === known.name)
+    // Opening a Being creates it, so a page that only looks must not.
+    return publicState(
+      identity ?? known,
+      identity &&
+        library()
+          .open({ ...known, ...identity })
+          .inspect('inspection'),
+    )
+  })
   const cache = new Map<string, Entry>()
   const retiring = new Set<Promise<void>>()
 
@@ -203,6 +219,7 @@ export function createPersonal(
       if (!log.remove(session)) return false
       const person = entry?.person ?? library().open(selected)
       person.endSession(session)
+      boards.remove(store, agent, session)
       return true
     })
     if (!removed) return reply(res, 404, { error: 'NOT_FOUND' })
@@ -337,6 +354,25 @@ export function createPersonal(
     })
   }
 
+  function board(
+    res: ServerResponse,
+    store: BrowserStore,
+    profile: Profile,
+    body: Record<string, unknown>,
+  ) {
+    const { agent, session, board: input } = body
+    try {
+      fields(body, ['agent', 'session', 'board'])
+      check(session === undefined || uuid(session))
+      const id = agentId(agent)
+      if (!lookup(profile, id)) return reply(res, 404, { error: 'NOT_FOUND' })
+      check(boards.save(store, id, session as string | undefined, input))
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    return reply(res, 200, { ok: true })
+  }
+
   function evict(key: string, entry: Entry) {
     cache.delete(key)
     for (const res of entry.live) res.destroy()
@@ -351,6 +387,7 @@ export function createPersonal(
     for (const [key, entry] of cache) {
       if (entry.owner !== bound) evict(key, entry)
     }
+    boards.close(bound)
     return bound === owner
   }
   function invalidate(before: Profile, after: Profile) {
@@ -388,7 +425,18 @@ export function createPersonal(
           : {}),
       })
       const bridge = createBridge({
-        send: person.send,
+        send: (session, message, emit, signal) =>
+          boards.turn(store, id, session, (note) =>
+            person.send(
+              session,
+              message,
+              (event) => {
+                note(event)
+                emit(event)
+              },
+              signal,
+            ),
+          ),
         history: archive(store, id),
         token,
         apiKey: model.apiKey,
@@ -455,11 +503,20 @@ export function createPersonal(
       return reply(res, 401, { error: 'UNAUTHORIZED' })
 
     const proxy = /^\/local\/([^/]+)\/v1\/(info|run|approve)$/.exec(req.url!)
+    if (req.url === '/local/v1/boards' && req.method === 'GET') {
+      const store = database.browser(token)
+      if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+      return boards.stream(
+        store,
+        store.load().agents.map(({ id }) => id),
+        res,
+      )
+    }
     if (proxy?.[2] === 'info' && req.method === 'GET') return route(res, token, proxy[1]!)
     const run = proxy?.[2] === 'run'
     const approval = proxy?.[2] === 'approve'
     const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|being|body|contacts)$/.exec(
+      /^\/local\/v1\/(state|model|agents|reset|inherit|history|being|body|boards|contacts)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !run && !approval) || req.method !== 'POST')
@@ -506,6 +563,7 @@ export function createPersonal(
     if (action === 'being') return insight(res, previous, body)
     if (action === 'body') return workspace(res, previous, body)
     if (action === 'contacts') return contacts(res, store, previous, body, token)
+    if (action === 'boards') return board(res, store, previous, body)
     const available = agent
     const roster = previous.agents.map((ref) => ({ ...ref }))
     for (const identity of library().list()) {
@@ -541,6 +599,7 @@ export function createPersonal(
         ],
       })
       invalidate(previous, next)
+      for (const { id } of next.agents.slice(previous.agents.length)) boards.announce(store, id)
     }
     const heads: Record<string, unknown> = {}
     for (const { id } of next.agents) {
@@ -561,6 +620,7 @@ export function createPersonal(
     },
     async close() {
       for (const [key, entry] of cache) evict(key, entry)
+      boards.close()
       await Promise.all(retiring)
       database.close()
       native?.close()
