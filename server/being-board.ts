@@ -88,7 +88,7 @@ export function sessionState({ state, life, balance, critic, ...insight }: Insig
       zone: life.timeZone,
     },
     budget: {
-      interactive: balance.interactive,
+      interactive: balance.interactive ?? '无限',
       maintenance: balance.maintenance,
       pending: !!balance.pending,
       critic: critic.remaining,

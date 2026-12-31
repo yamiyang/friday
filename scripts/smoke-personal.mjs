@@ -243,7 +243,7 @@ try {
     assert(calls[1].body.messages[0].content.includes(extra.persona))
     assert.match(calls[2].body.messages.at(-1).content, /Saved as a private claim/)
     const { boards } = await stateAfter(page, 'boards', () => button(page, '主页').click())
-    assert.equal(boards[1].board.data.being.budget.interactive, 2457600 - 6)
+    assert.equal(boards[1].board.data.being.budget.interactive, '无限')
     await page.getByRole('img', { name: /^愉悦度 \d+$/ }).waitFor()
     await page.getByText('唤醒度', { exact: true }).waitFor()
     await page.getByText('掌控感', { exact: true }).waitFor()

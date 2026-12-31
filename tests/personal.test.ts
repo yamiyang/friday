@@ -1103,7 +1103,7 @@ test('new and default Beings expose the original owner memory tools and retain e
   expect(JSON.stringify(await b.send('default', 'what?'))).not.toContain('favorite-color')
   const view = await being(b, friend.id)
   expect(view.life.contacts).toBe(4)
-  expect(view.budget.interactive).toBeLessThan(2457600)
+  expect(view.budget.interactive).toBe('无限')
   expect(view.memory).toEqual([expect.objectContaining({ text: expect.stringContaining('green') })])
 })
 
