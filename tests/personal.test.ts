@@ -820,37 +820,42 @@ test('deleting a conversation erases the native record even when no connection i
   }
   expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
 })
-test('a full context is condensed in the same turn and the agent says so in a system message', async () => {
+test('a long conversation is condensed in the background without a blocking notice', async () => {
   const f = await fixture(undefined, 64, undefined, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
   await f.save()
   const notes: string[] = []
+  const main = (init?: RequestInit) => {
+    const { messages } = JSON.parse(String(init!.body))
+    return !messages[0].content.startsWith('Condense the supplied messages')
+  }
   f.transport.mockImplementation(async (_url, init) => {
     const { messages } = JSON.parse(String(init!.body))
-    const note = messages[0].content.startsWith('Condense the supplied messages')
+    const note = !main(init)
     if (note) notes.push(messages.at(-1).content)
     return answer(note ? 'Handover note' : 'x'.repeat(2500))
   })
   const streams: string[] = []
-  for (const text of ['first topic', 'second', 'third', 'fourth', 'fifth'])
+  for (const text of ['first topic', 'second', 'third', 'fourth'])
     streams.push(await (await f.run('default', text)).text())
+  await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0))
+  streams.push(await (await f.run('default', 'fifth')).text())
   for (const stream of streams) expect(stream).toContain('"type":"done"')
   const notice = 'This conversation is long. Condensing older content…'
-  expect(streams.join('')).toContain(JSON.stringify({ type: 'system', text: notice }))
+  expect(streams.join('')).not.toContain(JSON.stringify({ type: 'system', text: notice }))
   expect(notes[0]).toContain('first topic')
   expect(streams.join('')).not.toContain('Handover note')
-  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Handover note')
+  const lastMain = [...f.transport.mock.calls].reverse().find(([, init]) => main(init))!
+  expect(String(lastMain[1]!.body)).toContain('Handover note')
   const saved = await (await f.post(historyPath, read)).json()
   expect(saved.turns).toHaveLength(5)
-  const condensed = saved.turns.find((turn: { parts: { type: string }[] }) =>
-    turn.parts.some((part) => part.type === 'system'),
-  )
-  expect(condensed.parts).toEqual([
-    { type: 'system', text: notice },
-    { type: 'text', text: 'x'.repeat(2500) },
-  ])
+  expect(
+    saved.turns.some((turn: { parts: { type: string }[] }) =>
+      turn.parts.some((part) => part.type === 'system'),
+    ),
+  ).toBe(false)
   expect(JSON.stringify(saved)).not.toContain('Handover note')
-  // The notice is for the reader. It never becomes model context.
-  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain(notice)
+  // The summary is model context, never a message shown to the reader.
+  expect(String(lastMain[1]!.body)).not.toContain(notice)
 })
 test('explains the bare error codes of older transcripts without changing them', async () => {
   const f = await fixture()
