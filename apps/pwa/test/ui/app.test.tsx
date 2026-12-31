@@ -279,9 +279,7 @@ it('pages recent messages, then copies, quotes and replies to the right one', as
   await see('已复制')
   await last('回复')
   await send('quoted')
-  await vi.waitFor(() =>
-    expect(direct.send).toHaveBeenCalledWith(peer.pubkey, 'quoted', 'id52'),
-  )
+  await vi.waitFor(() => expect(direct.send).toHaveBeenCalledWith(peer.pubkey, 'quoted', 'id52'))
   await gone('回复 我：m52')
   await gone('已复制')
 })
@@ -298,6 +296,31 @@ it('shows one pane at a time on a phone and both on a desktop', async () => {
   await click('返回')
   await shown('textbox', '搜索会话')
   await absent('heading', 'Friday')
+})
+
+it('frames the main pane with a top line and a rounded corner beside the sidebar only', async () => {
+  app(direct)
+  const at = (x: number, y: number) =>
+    [...canvasOf('stage').getContext('2d')!.getImageData(x, y, 1, 1).data.slice(0, 3)].join()
+  const { bg, line, surface } = { bg: '247,245,239', line: '230,226,216', surface: '253,252,248' }
+  for (const open of [false, true]) {
+    if (open) await openRow('Friday')
+    await shown('heading', open ? 'Friday' : '选择一个会话开始聊天')
+    // Outside the arc, both lines next to it, and the pane inside.
+    expect([at(300, 0), at(312, 0), at(900, 0), at(300, 12), at(300, 600), at(310, 10)]).toEqual([
+      bg,
+      line,
+      line,
+      line,
+      line,
+      surface,
+    ])
+  }
+  // The lines below both headers continue each other.
+  expect([at(150, 56), at(700, 56)]).toEqual([line, line])
+  await page.viewport(390, 844)
+  await absent('textbox', '搜索会话')
+  await expect.poll(() => [at(0, 0), at(200, 0)]).toEqual([surface, surface])
 })
 
 it('follows the colour scheme of the system without a reload', async () => {

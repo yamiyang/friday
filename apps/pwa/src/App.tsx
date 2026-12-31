@@ -1,11 +1,11 @@
-import { Column, mot, Row, View } from 'motmot'
+import { Column, mot, Paint, Row, View } from 'motmot'
 import { CardEditor } from './components/CardEditor'
 import { CardPanel } from './components/CardPanel'
 import { ChatView } from './components/ChatView'
 import { Dialog } from './components/Dialog'
 import { HistoryDialog } from './components/HistoryDialog'
 import { Sidebar } from './components/Sidebar'
-import { Button, CopyButton, Heading, Txt } from './components/ui'
+import { Button, CopyButton, Heading, Rule, Txt } from './components/ui'
 import { Add, Connect, Invite, Profile } from './Dialogs'
 import { ContactPanel } from './ContactPanel'
 import type { Chat, Shell } from './model'
@@ -44,6 +44,39 @@ const Loading = mot<{ shell: Shell }>(() => ({ shell }) => (
   </Column>
 ))
 
+const SIDEBAR = 300
+const RADIUS = 12
+/** Motmot styles have neither borders nor single rounded corners. This covers the square corner
+ *  of the main pane and joins its left and top lines with an arc. */
+function Corner() {
+  const c = palette.value
+  return (
+    <Paint
+      key="corner"
+      position="absolute"
+      left={SIDEBAR}
+      top={0}
+      width={RADIUS}
+      height={RADIUS}
+      render={({ ctx, width, height }) => {
+        ctx.fillStyle = c.bg
+        ctx.fillRect(0, 0, width, height)
+        ctx.beginPath()
+        ctx.moveTo(width, height)
+        ctx.arc(width, height, width - 0.5, Math.PI, Math.PI * 1.5)
+        ctx.closePath()
+        ctx.fillStyle = c.surface
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(width, height, width - 0.5, Math.PI, Math.PI * 1.5)
+        ctx.strokeStyle = c.line
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }}
+    />
+  )
+}
+
 const Workspace = mot<Props>(() => ({ chat }) => {
   const c = palette.value
   const selected = chat.selected.value
@@ -52,17 +85,18 @@ const Workspace = mot<Props>(() => ({ chat }) => {
   return (
     <Row flex={1}>
       {(!compact || !selected) && (
-        <View key="sidebar" width={compact ? '100%' : 300} flexShrink={0}>
+        <View key="sidebar" width={compact ? '100%' : SIDEBAR} flexShrink={0}>
           <Sidebar chat={chat} />
         </View>
       )}
       {!compact && <View key="edge" width={1} flexShrink={0} backgroundColor={c.line} />}
       {(!compact || selected) && (
         <Column key="main" flex={1}>
+          {!compact && <Rule key="top" />}
           {selected && known ? (
             <ChatView key={selected} chat={chat} id={selected} />
           ) : (
-            <Column flex={1} gap={12} alignItems="center" justifyContent="center">
+            <Column key="none" flex={1} gap={12} alignItems="center" justifyContent="center">
               <Heading fontSize={18}>选择一个会话开始聊天</Heading>
               <Txt muted>或者把你的邀请链接发给朋友，让对方添加你。</Txt>
               <Row gap={8} marginTop={8}>
@@ -77,6 +111,7 @@ const Workspace = mot<Props>(() => ({ chat }) => {
           )}
         </Column>
       )}
+      {!compact && <Corner />}
       <Toast key="toast" chat={chat} />
     </Row>
   )

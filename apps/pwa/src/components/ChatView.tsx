@@ -342,7 +342,8 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     return (
       <Column flex={1} backgroundColor={c.surface}>
         <Row
-          height={56}
+          // With the line on top of the pane, the header ends level with that of the sidebar.
+          height={narrow.value ? 56 : 55}
           paddingLeft={narrow.value ? 8 : 20}
           paddingRight={narrow.value ? 8 : 20}
           gap={8}
