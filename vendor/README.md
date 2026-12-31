@@ -21,4 +21,6 @@ The interface uses Motmot packages that are not on npm yet. They were built from
 | `motmot-text-2.0.0-dev.0.tgz` | `1fb2656d0c80051077df29b0a2c36520079d3ef9cbf1d73e94e0c40e4d8f0e31` |
 | `motmot-ui-2.0.0-dev.1.tgz` | `ac219bbed0f1c7051dbbcc5303ae6f755c02e1e03521636480b66a5a8a387c73` |
 
+`patches/motmot-layout.patch` rounds every box to whole pixels. Motmot copies each box as a bitmap, and a fractional width resamples it and blurs the text. pnpm applies the patch on install. Drop it, and its entry in `pnpm-workspace.yaml`, once Motmot does this itself.
+
 Once the packages are published, replace the four `file:` references in `apps/pwa/package.json` with exact versions, delete the archives and the `.gitignore` exception, then run `pnpm install`. Run the type checks, coverage and both browser suites.
