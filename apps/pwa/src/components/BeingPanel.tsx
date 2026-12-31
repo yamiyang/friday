@@ -27,8 +27,17 @@ const snapshot = z.object({
   links: z.array(z.object({ a: z.string(), b: z.string() })),
   recent: z.array(z.object({ finished: n, outcome, strategy })),
   state: z.object({
-    emotion: z.enum(['calm', 'satisfaction', 'relief', 'frustration', 'disappointment']),
+    emotion: z.enum([
+      'calm',
+      'satisfaction',
+      'relief',
+      'frustration',
+      'disappointment',
+      'excitement',
+    ]),
     pleasure: n,
+    affect: z.object({ valence: n, arousal: n, control: n, relief: n, disappointment: n }),
+    reasoningEffort: z.enum(['low', 'medium', 'high']),
     valence: n,
     mood: n,
     fatigue: n,
@@ -36,7 +45,7 @@ const snapshot = z.object({
     reliability: n,
     strategy,
     lastTurn: z.union([outcome, z.literal('none')]),
-    drives: z.object({ rest: n, curiosity: n, conservation: n, achievement: n, affiliation: n }),
+    drives: z.object({ curiosity: n, conservation: n, achievement: n, affiliation: n }),
     signals: z.object({
       progress: n,
       reward: n,
@@ -50,16 +59,24 @@ const snapshot = z.object({
     tendencies: weights,
     alternatives: z.array(z.object({ strategy, score: n })),
   }),
-  dreams: z.array(z.object({ id: n, at: n })),
+  dreams: z.array(z.object({ id: n, at: n, kind: z.enum(['sleep', 'dream']) })),
 })
 type View = z.infer<typeof snapshot>
 const feelings = {
+  excitement: '兴奋',
   calm: '平静',
   satisfaction: '满足',
   frustration: '受挫',
   relief: '释然',
   disappointment: '失落',
 }
+const effort = { low: '低', medium: '中', high: '高' }
+const axes = {
+  arousal: '唤醒度',
+  control: '掌控感',
+  relief: '释然感',
+  disappointment: '失落感',
+} as const
 const strategies = { direct: '直接回答', verify: '核实证据', explore: '探索可能' }
 const results = {
   none: '还没有互动',
@@ -74,7 +91,7 @@ const names = {
   pressure: '资源压力',
   curiosity: '好奇',
   conservation: '节约',
-  rest: '休息',
+
   achievement: '成就',
   affiliation: '联结',
   progress: '进展',
@@ -124,14 +141,26 @@ function Overview({ view }: { view: View }) {
         <div className="bp-mood">
           <h3>{feelings[s.emotion]}</h3>
           <p>当前倾向 · {strategies[s.strategy]}</p>
+          <p>目标推理强度 · {effort[s.reasoningEffort]}</p>
           <div className="bp-line">
-            疲劳度 <b>{pct(s.fatigue)}</b>
+            做梦需求 <b>{pct(s.fatigue)}</b>
           </div>
           <div className="bp-track">
             <i style={{ width: pct(s.fatigue) }} />
           </div>
         </div>
       </section>
+      <div className="bp-metrics bp-axes">
+        {(Object.keys(axes) as (keyof typeof axes)[]).map((key) => (
+          <div key={key}>
+            <span>{axes[key]}</span>
+            <b>{pct(s.affect[key])}</b>
+            <div className="bp-track">
+              <i style={{ width: pct(s.affect[key]) }} />
+            </div>
+          </div>
+        ))}
+      </div>
       <div className="bp-line">
         <h4>近期互动 · {recent.length} 轮</h4>
         <span>{results[s.lastTurn]}</span>
@@ -151,7 +180,7 @@ function Overview({ view }: { view: View }) {
       )}
       <Metrics
         items={{
-          valence: s.valence,
+          valence: s.affect.valence,
           mood: s.mood,
           reliability: s.reliability,
           pressure: s.pressure,
@@ -244,15 +273,15 @@ function Dreams({ view }: { view: View }) {
           </p>
         </div>
       </div>
-      <p>最近 50 次休息记录属于这个 Being，跨会话共享。</p>
+      <p>最近 50 次睡眠与做梦记录，跨会话共享。后台做梦时可以继续聊天。</p>
       {view.dreams.length ? (
         view.dreams.map((d) => (
           <div className="bp-note" key={d.id}>
-            {stamp(d.at)} · 休息
+            {stamp(d.at)} · {d.kind === 'dream' ? '后台做梦' : '休息'}
           </div>
         ))
       ) : (
-        <p>暂无休息记录</p>
+        <p>暂无睡眠或做梦记录</p>
       )}
       <h4>当前记忆关联 · {view.links.length}</h4>
       {view.links.map(({ a, b }, i) => (

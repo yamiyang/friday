@@ -245,10 +245,15 @@ try {
     )
     assert.equal(state.balance.interactive, 65536 - 6)
     await page.getByText('愉悦度', { exact: true }).waitFor()
+    await page.getByText('唤醒度', { exact: true }).waitFor()
+    await page.getByText('掌控感', { exact: true }).waitFor()
+    await page.getByText('目标推理强度 · 中', { exact: true }).waitFor()
+    assert.equal(calls[1].body.reasoning_effort, 'medium')
+    assert.equal(calls[2].body.reasoning_effort, 'medium')
     await page.getByRole('button', { name: '记忆', exact: true }).click()
     await page.getByText('Train to Suzhou', { exact: true }).waitFor()
     await page.getByRole('button', { name: '梦境', exact: true }).click()
-    await page.getByText('暂无休息记录').waitFor()
+    await page.getByText('暂无睡眠或做梦记录').waitFor()
     const guest = await fetch(origin + '/local/v1/state', {
       method: 'POST',
       headers: {
@@ -341,6 +346,10 @@ try {
         assert.equal(calls.length, 15)
       }
     }
+    await page.getByRole('button', { name: 'Being 状态' }).click()
+    await page.getByRole('button', { name: '梦境', exact: true }).click()
+    await page.getByText(/· 后台做梦$/).waitFor()
+    assert.equal(calls.length, 15)
     await page.reload()
     await page.getByTestId('agent').first().click()
     await page.getByText('调用失败', { exact: true }).waitFor()

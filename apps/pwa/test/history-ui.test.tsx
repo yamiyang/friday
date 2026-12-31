@@ -489,6 +489,8 @@ const drives = { curiosity: 0.2, rest: 0.3, achievement: 0, conservation: 0, aff
 const weights = { direct: 0, verify: 0, explore: 0 }
 const mind = {
   pleasure: 62,
+  affect: { valence: 0.24, arousal: 0.35, control: 0.55, relief: 0.1, disappointment: 0 },
+  reasoningEffort: 'medium',
   emotion: 'satisfaction',
   lastTurn: 'delivered',
   reliability: 0.94,
@@ -523,7 +525,10 @@ const insight = {
   balance: { interactive: 600, maintenance: 0, pending: null },
   critic: { dailyTokens: 800, remaining: 750 },
   learned: [{ id: '1', label: '爱好', text: '夜跑', status: 'claim' }],
-  dreams: [{ id: 1, at: 1700000000000 }],
+  dreams: [
+    { id: 1, at: 1700000000000, kind: 'sleep' },
+    { id: 2, at: 1700010000000, kind: 'dream' },
+  ],
   links: [{ a: '爱好', b: '运动' }],
 }
 it('shows native memories and individual sleep events without writing anything', async () => {
@@ -535,12 +540,18 @@ it('shows native memories and individual sleep events without writing anything',
   reply(insight)
   click('Being 状态')
   await s.findByText('满足')
+  expect(s.getByText('唤醒度')).toBeTruthy()
+  expect(s.getByText('掌控感')).toBeTruthy()
+  expect(s.getByText('55%')).toBeTruthy()
+  expect(s.getByText(/推理强度 · 中/)).toBeTruthy()
+  expect(s.getByText(/做梦需求/)).toBeTruthy()
   expect(payload()).toEqual({ agent: 'default', op: 'inspect', session: latest.session })
   expect(s.getByText('124')).toBeTruthy()
   expect(s.getByText('好奇')).toBeTruthy()
   click('记忆')
   expect(s.getByText('夜跑')).toBeTruthy()
   click('梦境')
+  expect(s.getByText(/· 后台做梦$/)).toBeTruthy()
   expect(s.getByText('运动')).toBeTruthy()
   expect(s.getByText(/UTC/)).toBeTruthy()
   expect(s.queryByText('立即整理本会话')).toBeNull()

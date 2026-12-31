@@ -50,9 +50,9 @@ Try asking River to remember a travel preference. Look for `memory.remember` and
 
 Open the pulse icon beside the conversation title. Refresh to read the current state without a model request.
 
-- **State** shows mood, fatigue, interaction outcomes, reward signals, strategies, balances and the Critic budget.
+- **State** shows affect dimensions, target reasoning effort, dream pressure, interaction outcomes, reward signals, strategies, balances and the Critic budget.
 - **Memory** shows up to twelve entries from the current owner directory. The visible directory can change with the query.
-- **Dreams** shows up to fifty native sleep events and the current associations. Being records sleep for the individual. It does not attach each event to a Chat thread or save a historical graph for every sleep.
+- **Dreams** shows up to fifty sleep and background dream events and the current associations. Being records sleep for the individual. It does not attach each event to a Chat thread or save a historical graph for every sleep.
 
 The CLI controls lifecycle scheduling. Chat never starts a second clock or triggers sleep on page load. The native Critic can review eligible turns asynchronously using its own budget. The CLI and Chat draw from the same Being balances. Launch Chat with the same `FRIDAY_BEING_*` environment options as the CLI when using custom settings.
 

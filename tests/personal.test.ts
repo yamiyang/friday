@@ -814,7 +814,10 @@ test('a failed exchange affects Being across sessions without carrying the faile
     message: 'How are you?',
   })
   const events = await result.text()
-  expect(events).toContain('Uneasy. Well rested.')
+  expect(events).toContain('Uneasy.')
+  expect(
+    f.transport.mock.calls.map(([, i]) => JSON.parse(String(i!.body)).reasoning_effort),
+  ).toEqual(['medium', 'high', 'high'])
   expect(events).not.toContain('approval')
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
 })
