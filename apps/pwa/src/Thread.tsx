@@ -1,24 +1,72 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, mot, Row, ScrollView, signal } from 'motmot'
 import { Spinner } from 'motmot-ui'
 import { Control } from 'motmot'
-import { CircleAlert, ShieldAlert, Sparkles, Terminal } from 'lucide'
+import { CircleAlert, Info, ShieldAlert, Sparkles, Terminal } from 'lucide'
 import { agentErrorCode } from './agent'
 import { Markdown } from './components/Markdown'
 import { Alert, Button, Card, CopyButton, Disclosure, Icon, Txt } from './components/ui'
+import { recall, type Memory } from './lib/memory'
 import type { OptionsReplyHandler } from './lib/options'
 import { palette, themeOf } from './theme'
 import type { Tool, Turn } from './timeline'
 
 type Vote = (id: string, allow: boolean) => Promise<void>
 
-const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) => {
-  const choice = signal<boolean | undefined>(undefined)
-  const failed = signal('')
-  return ({ tool, active, vote }) => {
+/** Long output scrolls in its own box. One bubble around all of it would exceed the largest canvas. */
+const LONG = 200
+const CHUNK = 100
+function Output({ text }: { text: string }) {
+  const lines = text.split('\n')
+  if (lines.length <= LONG)
+    return (
+      <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
+        {text}
+      </Txt>
+    )
+  return (
+    <ScrollView height={480} semantics={{ name: '完整输出' }}>
+      {Array.from({ length: Math.ceil(lines.length / CHUNK) }, (_, i) => (
+        <Txt key={i} mono selectable fontSize={12} semantics={{ role: 'code' }}>
+          {lines.slice(i * CHUNK, (i + 1) * CHUNK).join('\n')}
+        </Txt>
+      ))}
+    </ScrollView>
+  )
+}
+
+/** A component of its own, so a closed card never builds or lays out its output. */
+const ToolDetail = mot<{ tool: Tool }>(() => ({ tool }) => (
+  <Column gap={6} padding={6} paddingTop={0}>
+    {Object.keys(tool.args).length > 0 && (
+      <>
+        <Txt muted fontSize={12}>
+          调用参数
+        </Txt>
+        <Output text={JSON.stringify(tool.args, null, 2)} />
+      </>
+    )}
+    {tool.status === 'done' && (
+      <>
+        <Row alignItems="center" justifyContent="space-between">
+          <Txt muted fontSize={12}>
+            执行结果
+          </Txt>
+          <CopyButton value={tool.result!} />
+        </Row>
+        <Output text={tool.result || '（无输出）'} />
+      </>
+    )}
+  </Column>
+))
+
+const undecided = () => ({ choice: signal<boolean | undefined>(undefined), failed: signal('') })
+
+const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote; memory: Memory }>(() => {
+  return ({ tool, active, vote, memory }) => {
+    const { choice, failed } = recall(memory, 'vote', undecided)
     const c = palette.value
     const waiting = tool.status === 'approval' && active
     const done = tool.status === 'done'
-    const feeling = tool.name === 'introspect' && !waiting && Object.keys(tool.args).length === 0
     const status = done
       ? tool.failed
         ? '调用失败'
@@ -45,43 +93,20 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) =
     return (
       <Card color={waiting ? c.warn : c.line} padding={6}>
         <Disclosure
-          open={waiting || done}
-          title={feeling ? '内省' : tool.name}
-          icon={waiting ? ShieldAlert : feeling ? Sparkles : Terminal}
+          open={waiting}
+          title={tool.title ?? tool.name}
+          icon={waiting ? ShieldAlert : Terminal}
           status={status}
           statusColor={tool.failed ? c.err : done ? c.ok : c.muted}
+          memory={memory}
         >
-          <Column gap={6} padding={6} paddingTop={0}>
-            {!feeling && (
-              <>
-                <Txt muted fontSize={12}>
-                  调用参数
-                </Txt>
-                <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
-                  {JSON.stringify(tool.args, null, 2)}
-                </Txt>
-              </>
-            )}
-            {done && (
-              <>
-                <Row alignItems="center" justifyContent="space-between">
-                  <Txt muted fontSize={12}>
-                    执行结果
-                  </Txt>
-                  <CopyButton value={tool.result!} />
-                </Row>
-                <Txt mono selectable fontSize={12} semantics={{ role: 'code' }}>
-                  {tool.result || '（无输出）'}
-                </Txt>
-              </>
-            )}
-          </Column>
+          <ToolDetail tool={tool} />
         </Disclosure>
         {waiting && choice.value === undefined && (
           <Column gap={8} padding={6} paddingTop={0}>
-            {tool.name === 'sandbox.exec' && (
+            {tool.note && (
               <Txt fontSize={12} color={c.warn}>
-                本机终端，命令可访问工作区之外的文件
+                {tool.note}
               </Txt>
             )}
             {failed.value && <Alert key="alert" text={failed.value} />}
@@ -100,9 +125,9 @@ const ToolCard = mot<{ tool: Tool; active: boolean; vote: Vote }>(({ signal }) =
   }
 })
 
+// Only failures of this app and its connection. The agent explains its own.
 const errors = new Map(
   Object.entries({
-    DENIED: '已拒绝此操作',
     TIMEOUT: '本轮对话超时，请缩短输入或稍后重试。',
     OUTPUT_LIMIT: '输出超过限制',
     STOP: '已停止生成',
@@ -111,12 +136,8 @@ const errors = new Map(
     STREAM_IDLE: '模型长时间未响应，已停止等待。',
     STREAM_IDLE_TOOL: '模型长时间未响应，已停止等待。',
     HISTORY_UNAVAILABLE: '无法保存历史消息。请检查本机存储和已执行的操作。',
-    BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
-    STEP_LIMIT_REACHED: '本轮达到步数上限，回答在完成前停止。',
-    BUDGET_EXHAUSTED: '本轮输出 token 预算已用完，回答在完成前停止。',
     RUN_FAILED: '本轮执行失败。',
-    BODY_UNAVAILABLE: '无法打开本机工作区，请检查 Being 资料中的「Body 权限」和服务启动目录。',
-    MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
+    EMPTY_RESPONSE: '没有收到可显示的回复，请重试。',
     INVALID_ENDPOINT: 'Being 地址无效，请使用 HTTPS 或本机地址。',
     INVALID_REQUEST: '消息为空或过长，本机 Being 每次最多接收 4096 个字符。',
     INVALID_RESPONSE: 'Being 返回的数据格式无效，请检查网关地址和版本。',
@@ -127,12 +148,6 @@ const errors = new Map(
     INVALID_APPROVAL: '授权请求无效，请重新发送消息。',
     APPROVAL_EXPIRED: '授权请求已过期，请重新发送消息。',
     HTTP_ERROR: 'Being 服务请求失败，请检查服务状态后重试。',
-    PROVIDER_AUTH: '模型服务认证失败，请检查 API Key 和模型访问权限。',
-    PROVIDER_RATE_LIMIT: '模型服务已限流或额度不足，请检查用量并稍后重试。',
-    PROVIDER_UNAVAILABLE: '模型服务暂时不可用，请稍后重试。',
-    PROVIDER_RESPONSE: '模型服务返回了无法解析的内容，请检查接口是否兼容 OpenAI 协议。',
-    PROVIDER_REQUEST: '模型服务拒绝了请求，请检查 Base URL、模型名称和输入内容。',
-    PROVIDER_NETWORK: 'Being 无法连接模型服务，请检查 Base URL 和 Being 所在机器的网络。',
   }),
 )
 
@@ -178,25 +193,28 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
   }
 })
 
-function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () => void }) {
-  // Older personal transcripts recorded a missing memory ref as RUN_FAILED.
-  const tools = turn.parts.filter((part) => part.type === 'tool')
-  const lookupStopped =
-    error === 'RUN_FAILED' && tools.length > 0 && tools.every((tool) => tool.name === 'memory.read')
+function Failure({
+  key,
+  turn,
+  error,
+  retry,
+}: {
+  key?: string
+  turn: Turn
+  error: string
+  retry: () => void
+}) {
+  // The agent knows what ran. Without its word, any tool call may have changed something.
+  const explained = turn.errorText !== undefined
   const risk =
-    error === 'INTERRUPTED_TOOL' ||
-    error === 'STREAM_IDLE_TOOL' ||
-    (error !== 'DENIED' && tools.length > 0 && !lookupStopped)
-  const code = lookupStopped
-    ? 'MEMORY_LOOKUP_STOPPED'
-    : error === 'INTERRUPTED' && risk
-      ? 'INTERRUPTED_TOOL'
-      : error
+    !explained && (error.endsWith('_TOOL') || turn.parts.some((part) => part.type === 'tool'))
+  const again = explained ? turn.retry : !risk && error !== 'HISTORY_UNAVAILABLE'
+  const code = error === 'INTERRUPTED' && risk ? 'INTERRUPTED_TOOL' : error
   const c = palette.value
   const color = code === 'INTERRUPTED' ? c.muted : c.err
-  const text = errors.get(code) ?? '连接中断，请检查 Being'
+  const text = turn.errorText ?? errors.get(code) ?? '连接中断，请检查 Being'
   return (
-    <Column gap={6} alignItems="start">
+    <Column key={key} gap={6} alignItems="start">
       <Row gap={8}>
         <Icon icon={CircleAlert} color={color} />
         <Txt fontSize={13} color={color} flexShrink={1}>
@@ -204,7 +222,7 @@ function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () 
           {risk && '操作可能已执行。请先检查结果。'}
         </Txt>
       </Row>
-      {!risk && code !== 'HISTORY_UNAVAILABLE' && (
+      {again && (
         <Button small onClick={retry}>
           重试
         </Button>
@@ -213,47 +231,70 @@ function Failure({ turn, error, retry }: { turn: Turn; error: string; retry: () 
   )
 }
 
-export function AgentTurn({
+/** One part of an answer. The last one also carries the state of the turn. */
+export function AgentPart({
   turn,
+  index,
+  memory,
   vote,
   reuse,
   stop,
   reply,
 }: {
   turn: Turn
+  index: number
+  memory: Memory
   vote: Vote
   reuse: (s: string) => void
   stop?: () => void
   reply?: OptionsReplyHandler
 }) {
   const active = !turn.error && !turn.usage
+  const part = turn.parts[index]
+  const last = index >= turn.parts.length - 1
   return (
     <Column gap={8}>
-      {turn.parts.map((p, i) => {
-        if (p.type === 'tool')
-          return <ToolCard key={'tool:' + p.id} tool={p} active={active} vote={vote} />
-        if (p.type === 'reasoning')
-          return (
-            <Disclosure
-              key={'part:' + i}
-              title="思考过程"
-              icon={Sparkles}
-              open={active && i === turn.parts.length - 1}
-            >
-              <Txt muted selectable fontSize={13}>
-                {p.text}
-              </Txt>
-            </Disclosure>
-          )
-        return <Markdown key={'part:' + i} text={p.text} onOptionsReply={turn.usage && reply} />
-      })}
-      {turn.thinking && <Waiting key="waiting" stop={stop} />}
-      {turn.usage && (
+      {part?.type === 'tool' && (
+        <ToolCard key="tool" tool={part} active={active} vote={vote} memory={memory} />
+      )}
+      {part?.type === 'system' && (
+        <Row key="system" gap={8} alignItems="center">
+          <Icon icon={Info} color={palette.value.muted} />
+          <Txt muted fontSize={12} flexShrink={1}>
+            {part.text}
+          </Txt>
+        </Row>
+      )}
+      {part?.type === 'reasoning' && (
+        <Disclosure
+          key="reasoning"
+          title="思考过程"
+          icon={Sparkles}
+          open={active && last}
+          memory={memory}
+        >
+          <Txt muted selectable fontSize={13}>
+            {part.text}
+          </Txt>
+        </Disclosure>
+      )}
+      {part?.type === 'text' && (
+        <Markdown
+          key="text"
+          text={part.text}
+          onOptionsReply={turn.usage && reply}
+          memory={memory}
+        />
+      )}
+      {last && turn.thinking && <Waiting key="waiting" stop={stop} />}
+      {last && turn.usage && (
         <Txt key="usage" muted fontSize={11}>
           {turn.usage.steps} 步 · {turn.usage.used} tokens
         </Txt>
       )}
-      {turn.error && <Failure turn={turn} error={turn.error} retry={() => reuse(turn.message)} />}
+      {last && turn.error && (
+        <Failure key="failure" turn={turn} error={turn.error} retry={() => reuse(turn.message)} />
+      )}
     </Column>
   )
 }

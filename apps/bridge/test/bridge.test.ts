@@ -34,6 +34,7 @@ test('only relays the original user message and runtime events, with an inert re
     emit({ type: 'reasoning', text: 'private' })
     emit(tool)
     emit({ type: 'result', id: tool.id, name: tool.name, result: apiKey })
+    emit({ type: 'system', text: 'condensing ' + apiKey })
     emit({ type: 'text', text: '<thi' })
     emit({ type: 'text', text: 'nk>secret</think>ok' })
     return result
@@ -45,6 +46,7 @@ test('only relays the original user message and runtime events, with an inert re
   expect(f.event.mock.calls.map(([e]) => e)).toEqual([
     { ...tool, args: { value: '[redacted]' } },
     { type: 'result', id: tool.id, name: tool.name, result: '[redacted]' },
+    { type: 'system', text: 'condensing [redacted]' },
     { type: 'text', text: 'ok' },
   ])
   expect(f.finish).toHaveBeenCalledWith(done, 'ok')
@@ -63,10 +65,11 @@ test('protects short credential tokens and filters incomplete or nested reasonin
   expect(f.finish).toHaveBeenCalledWith(done, 'before [redacted] keyring')
 })
 test('passes failure codes through and never forwards exception bodies', async () => {
-  const error = { type: 'error' as const, code: 'PROVIDER_AUTH' }
+  const error = { type: 'error' as const, code: 'PROVIDER_AUTH', text: 'Check the key.' }
   const a = fixture(async () => error)
   await a.run()
   expect(a.lines()).toEqual([error])
+  expect(a.finish).toHaveBeenCalledWith(error, undefined)
   const b = fixture(async () => {
     throw Error('secret')
   })
@@ -74,7 +77,7 @@ test('passes failure codes through and never forwards exception bodies', async (
   expect(b.lines()).toEqual([{ type: 'error', code: 'RUN_FAILED' }])
   const c = fixture(async () => ({ ...result, output: '<think>only' }))
   await c.run()
-  expect(c.lines().at(-1).code).toBe('PROVIDER_RESPONSE')
+  expect(c.lines().at(-1).code).toBe('EMPTY_RESPONSE')
 })
 test('failed history start never dispatches the message', async () => {
   const send = vi.fn(async () => result)

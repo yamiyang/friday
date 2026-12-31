@@ -1,4 +1,4 @@
-import { Column, Input, mot, Row, ScrollView, View } from 'motmot'
+import { Column, Input, mot, Row, View } from 'motmot'
 import { Activity, ArrowLeft, History, Settings, SquarePen, Users } from 'lucide'
 import type { DirectState } from '../direct'
 import { dayLabel, shortNpub } from '../lib/format'
@@ -6,11 +6,12 @@ import type { LocalDraft } from '../lib/drafts'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
 import { narrow, palette, themeOf } from '../theme'
-import { AgentTurn } from '../Thread'
-import type { Turn } from '../timeline'
+import { AgentPart } from '../Thread'
+import type { Part, Turn } from '../timeline'
 import { Composer } from './Composer'
 import { ConsentCard } from './ConsentCard'
 import { MessageItem } from './MessageItem'
+import { MessageList, type Item } from './MessageList'
 import { Alert, Avatar, Button, IconButton, Line, Rule, Txt } from './ui'
 
 export const PAGE_SIZE = 50
@@ -27,12 +28,18 @@ function keyed(turns: Turn[]) {
   })
 }
 
-/** Key it by the message below. A key made from the date would survive at the top of an older
- *  page, and the list would hold that row in place instead of the text being read. */
-function Day({ key, label }: { key: string; label: string }) {
+/** Rough heights for rows that were never laid out. A real height replaces them on sight. */
+const textHeight = (text: string) =>
+  22 * text.split('\n').reduce((n, s) => n + 1 + s.length / 50, 0)
+/** Tool cards and reasoning are closed until the reader opens them. */
+const partText = (part: Part) => (part.type === 'text' || part.type === 'system' ? part.text : '')
+
+/** Key its row by the message below. A key made from the date would survive at the top of an
+ *  older page, and the list would hold that row in place instead of the text being read. */
+function Day({ label }: { label: string }) {
   const line = palette.value.line
   return (
-    <Row key={key} gap={12} alignItems="center" marginTop={8}>
+    <Row gap={12} alignItems="center" marginTop={8}>
       <View flex={1} height={1} backgroundColor={line} />
       <Txt muted fontSize={11.5}>
         {label}
@@ -48,13 +55,17 @@ const Request = mot<{ add: (name?: string) => void }>(({ signal }) => {
     const c = palette.value
     return (
       <Column flexShrink={0}>
-        <Column padding={12} paddingLeft={20} paddingRight={20} gap={8} backgroundColor={c.warnSoft}>
+        <Column
+          padding={12}
+          paddingLeft={20}
+          paddingRight={20}
+          gap={8}
+          backgroundColor={c.warnSoft}
+        >
           <Txt fontSize={13} fontWeight={600}>
             对方不在你的联系人中。
           </Txt>
-          <Txt fontSize={13}>
-            确认认识对方后再添加；不要打开可疑链接，也不要透露密钥或助记词。
-          </Txt>
+          <Txt fontSize={13}>确认认识对方后再添加；不要打开可疑链接，也不要透露密钥或助记词。</Txt>
           <Row gap={8} alignItems="center">
             <Input
               label="备注名"
@@ -146,7 +157,185 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
       }
     }
     const reply = replyTo.value
-    const more = peer ? peer.messages.length > limit.value : history?.before !== undefined && !history.read
+    const more = peer
+      ? peer.messages.length > limit.value
+      : history?.before !== undefined && !history.read
+
+    const row = (key: string, render: Item['render'], more?: Partial<Item>): Item => ({
+      key,
+      render,
+      estimate: () => 32,
+      ...more,
+    })
+    const items: Item[] = []
+    if (history?.read === 'loading')
+      items.push(
+        // As tall as the button it replaces, so the text below does not move.
+        row('loading', () => (
+          <Txt muted lineHeight={32} alignSelf="center">
+            正在读取历史消息…
+          </Txt>
+        )),
+      )
+    if (history?.read === 'failed')
+      items.push(
+        row('failed', () => (
+          <Row gap={10} alignItems="center" alignSelf="center">
+            <Alert text="无法读取历史消息。" />
+            <Button small disabled={!!stop} onClick={history.older}>
+              重试
+            </Button>
+          </Row>
+        )),
+      )
+    if (more)
+      items.push(
+        row('more', () => (
+          <Button
+            small
+            tone="ghost"
+            alignSelf="center"
+            disabled={!!stop}
+            onClick={() => (peer ? limit.update((n) => n + PAGE_SIZE) : history!.older())}
+          >
+            加载更早的消息
+          </Button>
+        )),
+      )
+    if (peer && !messages.length)
+      items.push(
+        row('empty', () => (
+          <Column padding={24} gap={4} alignItems="center">
+            <Txt muted>消息经过端到端加密，只有会话成员可以阅读。</Txt>
+            <Txt muted>发一句问候开始聊天吧。</Txt>
+          </Column>
+        )),
+      )
+    messages.forEach((m, i) => {
+      const day = dayLabel(m.time / 1000, now)
+      const previous = messages[i - 1]
+      if (!previous || dayLabel(previous.time / 1000, now) !== day)
+        items.push(row('day:' + m.id, () => <Day label={day} />))
+      items.push(
+        row(
+          m.id,
+          (memory) => {
+            const replied = m.replyTo ? byId.get(m.replyTo) : undefined
+            return (
+              <MessageItem
+                message={{ ...m, createdAt: m.time / 1000 }}
+                mine={m.mine}
+                pending={m.pending}
+                replied={replied && { name: nameOf(replied.mine), text: replied.text }}
+                onReply={() => {
+                  replyTo.value = m
+                }}
+                onCopy={() => copy(m.text)}
+                memory={memory}
+              >
+                {m.consent ? (
+                  <ConsentCard
+                    request={m.consent}
+                    from={title}
+                    known={!peer!.request}
+                    decide={(allow) => direct.decide(id, m.id, allow)}
+                  />
+                ) : undefined}
+              </MessageItem>
+            )
+          },
+          { estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)) },
+        ),
+      )
+    })
+    if (!restoring && !peer && !turns.length)
+      items.push(
+        row('empty', () => (
+          <Column padding={24} gap={12} alignItems="center">
+            <Txt muted>
+              {link
+                ? `已连接 ${link.info.name}，发一条消息开始对话。`
+                : profile
+                  ? `配置模型后即可与 ${title} 对话。`
+                  : '连接自己的 Friday Being，开始对话。'}
+            </Txt>
+            {!link && (
+              <Button
+                small
+                tone="primary"
+                testId="connect"
+                onClick={() => (profile ? chat.preferences('model') : chat.settings())}
+              >
+                {profile ? '配置模型' : '连接 Being'}
+              </Button>
+            )}
+          </Column>
+        )),
+      )
+    keyed(turns).forEach(({ turn, key }, i) => {
+      const day = dayLabel(turn.createdAt, now)
+      if (!i || dayLabel(turns[i - 1]!.createdAt, now) !== day)
+        items.push(row('day:' + key, () => <Day label={day} />))
+      items.push(
+        row(
+          'prompt:' + key,
+          () => (
+            <MessageItem
+              mine
+              message={{ id: key, createdAt: turn.createdAt, text: turn.message }}
+              onCopy={() => copy(turn.message)}
+            />
+          ),
+          { estimate: () => 60 + textHeight(turn.message) },
+        ),
+      )
+      // Each part is its own row. A single bubble around a long turn exceeds the largest canvas.
+      const count = Math.max(1, turn.parts.length)
+      for (let n = 0; n < count; n++) {
+        const last = n === count - 1
+        items.push(
+          row(
+            `answer:${key}:${n}`,
+            (memory) => {
+              const answer = turn.parts
+                .flatMap((p) => (p.type === 'text' ? [p.text] : []))
+                .join('\n')
+              return (
+                <MessageItem
+                  mine={false}
+                  first={!n}
+                  last={last}
+                  message={{ id: key, createdAt: turn.createdAt, text: answer }}
+                  onCopy={answer ? () => copy(answer) : undefined}
+                >
+                  <AgentPart
+                    turn={turn}
+                    index={n}
+                    memory={memory}
+                    vote={(action, allow) => conversations.vote(id, link!, action, allow)}
+                    reuse={(text) => void send(text)}
+                    stop={stop}
+                    reply={send}
+                  />
+                </MessageItem>
+              )
+            },
+            {
+              gap: n ? 0 : 10,
+              pinned: last && turn.thinking,
+              estimate: () =>
+                60 +
+                textHeight(
+                  turn.parts
+                    .slice(n, n + 1)
+                    .map(partText)
+                    .join(''),
+                ),
+            },
+          ),
+        )
+      }
+    })
 
     return (
       <Column flex={1} backgroundColor={c.surface}>
@@ -158,7 +347,9 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
           alignItems="center"
           flexShrink={0}
         >
-          {narrow.value && <IconButton key="back" icon={ArrowLeft} label="返回" onClick={() => chat.open()} />}
+          {narrow.value && (
+            <IconButton key="back" icon={ArrowLeft} label="返回" onClick={() => chat.open()} />
+          )}
           <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} />
           <Column key="title" flex={1}>
             <Line size={16} weight={600} role="heading">
@@ -184,7 +375,12 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
               />
             )}
             {history && (
-              <IconButton key="status" icon={Activity} label="Being 状态" onClick={() => chat.show('Being 状态')} />
+              <IconButton
+                key="status"
+                icon={Activity}
+                label="Being 状态"
+                onClick={() => chat.show('Being 状态')}
+              />
             )}
             {history && (
               <IconButton
@@ -196,7 +392,12 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
               />
             )}
             {!peer && link && (
-              <IconButton key="new" icon={SquarePen} label="新对话" onClick={() => conversations.reset(id)} />
+              <IconButton
+                key="new"
+                icon={SquarePen}
+                label="新对话"
+                onClick={() => conversations.reset(id)}
+              />
             )}
             <IconButton
               key="settings"
@@ -208,131 +409,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
         </Row>
         <Rule />
         {peer?.request && <Request add={(name) => void accept(name)} />}
-        <ScrollView
-          key={'messages:' + (history?.session ?? '')}
-          ref={list}
-          flex={1}
-          padding={20}
-          paddingTop={16}
-          gap={10}
-          maintainVisibleContentPosition
-          followEnd={64}
-          semantics={{ name: '消息列表' }}
-        >
-          {history?.read === 'loading' && (
-            // As tall as the button it replaces, so the text below does not move.
-            <Txt key="loading" muted lineHeight={32} alignSelf="center">
-              正在读取历史消息…
-            </Txt>
-          )}
-          {history?.read === 'failed' && (
-            <Row key="failed" gap={10} alignItems="center" alignSelf="center">
-              <Alert text="无法读取历史消息。" />
-              <Button small disabled={!!stop} onClick={history.older}>
-                重试
-              </Button>
-            </Row>
-          )}
-          {more && (
-            <Button
-              key="more"
-              small
-              tone="ghost"
-              alignSelf="center"
-              disabled={!!stop}
-              onClick={() => (peer ? limit.update((n) => n + PAGE_SIZE) : history!.older())}
-            >
-              加载更早的消息
-            </Button>
-          )}
-          {peer && !messages.length && (
-            <Column key="empty" padding={24} gap={4} alignItems="center">
-              <Txt muted>消息经过端到端加密，只有会话成员可以阅读。</Txt>
-              <Txt muted>发一句问候开始聊天吧。</Txt>
-            </Column>
-          )}
-          {messages.flatMap((m, i) => {
-            const day = dayLabel(m.time / 1000, now)
-            const previous = messages[i - 1]
-            const replied = m.replyTo ? byId.get(m.replyTo) : undefined
-            return [
-              (!previous || dayLabel(previous.time / 1000, now) !== day) && (
-                <Day key={'day:' + m.id} label={day} />
-              ),
-              <MessageItem
-                key={m.id}
-                message={{ ...m, createdAt: m.time / 1000 }}
-                mine={m.mine}
-                pending={m.pending}
-                replied={replied && { name: nameOf(replied.mine), text: replied.text }}
-                onReply={() => {
-                  replyTo.value = m
-                }}
-                onCopy={() => copy(m.text)}
-              >
-                {m.consent && (
-                  <ConsentCard
-                    key="consent"
-                    request={m.consent}
-                    from={title}
-                    known={!peer!.request}
-                    decide={(allow) => direct.decide(id, m.id, allow)}
-                  />
-                )}
-              </MessageItem>,
-            ]
-          })}
-          {!restoring && !peer && !turns.length && (
-            <Column key="empty" padding={24} gap={12} alignItems="center">
-              <Txt muted>
-                {link
-                  ? `已连接 ${link.info.name}，发一条消息开始对话。`
-                  : profile
-                    ? `配置模型后即可与 ${title} 对话。`
-                    : '连接自己的 Friday Being，开始对话。'}
-              </Txt>
-              {!link && (
-                <Button
-                  small
-                  tone="primary"
-                  testId="connect"
-                  onClick={() => (profile ? chat.preferences('model') : chat.settings())}
-                >
-                  {profile ? '配置模型' : '连接 Being'}
-                </Button>
-              )}
-            </Column>
-          )}
-          {keyed(turns).flatMap(({ turn, key }, i) => {
-            const day = dayLabel(turn.createdAt, now)
-            const answer = turn.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-            return [
-              (!i || dayLabel(turns[i - 1]!.createdAt, now) !== day) && (
-                <Day key={'day:' + key} label={day} />
-              ),
-              <MessageItem
-                key={'prompt:' + key}
-                mine
-                message={{ id: key, createdAt: turn.createdAt, text: turn.message }}
-                onCopy={() => copy(turn.message)}
-              />,
-              <MessageItem
-                key={'answer:' + key}
-                mine={false}
-                message={{ id: key, createdAt: turn.createdAt, text: answer }}
-                onCopy={answer ? () => copy(answer) : undefined}
-              >
-                <AgentTurn
-                  turn={turn}
-                  vote={(action, allow) => conversations.vote(id, link!, action, allow)}
-                  reuse={(text) => void send(text)}
-                  stop={stop}
-                  reply={send}
-                />
-              </MessageItem>,
-            ]
-          })}
-        </ScrollView>
+        <MessageList key={'messages:' + (history?.session ?? '')} list={list} items={items} />
         {!restoring && !peer?.request && (
           <Composer
             key={draft.key}

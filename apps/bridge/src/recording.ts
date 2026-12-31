@@ -12,7 +12,15 @@ export type StreamEvent =
   | { type: 'thinking' }
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
-  | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
+  | { type: 'system'; text: string }
+  | {
+      type: 'tool' | 'approval'
+      id: string
+      name: string
+      args: Record<string, string>
+      title?: string
+      note?: string
+    }
   | { type: 'result'; id: string; name: string; result: string; failed?: true }
 
 // Local providers can use a short placeholder key. Avoid corrupting ordinary words.
@@ -69,7 +77,9 @@ export function beginRecording(
         return
       }
       flush()
-      if (event.type === 'result') {
+      if (event.type === 'system') {
+        turn.event({ ...event, text: redact(event.text) })
+      } else if (event.type === 'result') {
         turn.event({ ...event, result: redact(event.result) })
       } else {
         const args = Object.fromEntries(

@@ -63,9 +63,17 @@ FRIDAY_BEING_NAME=River friday-being status
 FRIDAY_BEING_NAME=River friday-being
 ```
 
-Refresh the page to discover Beings created in the terminal. Existing identities are read-only in Chat. Friday is the initial entry. Each name has its own long-term memories, Psyche, sleep events and budget. A new thread starts a new conversation. Separate processes do not share a live context window.
+Refresh the page to discover Beings created in the terminal. Existing identities are read-only in Chat. Friday is the initial entry. Each name has its own long-term memories, Psyche, sleep events and budget. A new thread starts a new conversation.
 
 Try asking River to remember a travel preference. Look for `memory.remember` and its result in the timeline. Start a new conversation and ask about that preference. Being selects directory entries and the model can request details with `memory.read`. A model may decide to skip a tool. [Native capabilities](capabilities.md)
+
+## Long conversations
+
+Being saves each conversation, so you can continue it after a restart or a model change. When the context fills, Being condenses older content in levels and carries on with the task. The agent says so in a system message, shown apart from its answer. The full transcript stays in Chat, and the model can read any original message back.
+
+The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Being says so. Shorten the message or start a new conversation.
+
+A turn must finish within three minutes, including any condensing.
 
 ## Inspect a Being
 
@@ -83,12 +91,12 @@ A Being can talk to people, other Beings and third-party agents after you bring 
 
 ## Data and upgrades
 
-| Location                        | Contents                                                                |
-| ------------------------------- | ----------------------------------------------------------------------- |
-| `~/.friday/being/memory.sqlite` | Native identity, private memories, lifecycle, Psyche and accounts       |
-| `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts |
-| `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                             |
+| Location                        | Contents                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------ |
+| `~/.friday/being/memory.sqlite` | Native identity, memories, conversations, lifecycle, Psyche and accounts |
+| `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts  |
+| `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                              |
 
 `FRIDAY_CHAT_HOME` relocates Chat data only. The portable Mac launcher uses its own `.data` folder for Chat by default. Protect both directories and the browser profile. The native SQLite file uses the same filesystem protections as the CLI and contains readable private data.
 
-On upgrade, existing Chat conversations remain available to their paired browser. A matching native identity takes precedence. A legacy Chat name with no native identity can initialize one from its identity fields on first access. Old Chat notes, inferred facts, journals and grants stay out of the native store and model requests. Deleting a conversation removes its Chat transcript. It cannot erase facts Being already remembered.
+On upgrade, existing Chat conversations remain available to their paired browser. A matching native identity takes precedence. A legacy Chat name with no native identity can initialize one from its identity fields on first access. Old Chat notes, inferred facts, journals and grants stay out of the native store and model requests. Deleting a conversation removes its Chat transcript and the record Being keeps of it. It cannot erase facts Being already remembered.

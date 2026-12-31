@@ -1,12 +1,21 @@
 export type AgentConfig = { url: string; token: string; personal?: true }
 export type AgentInfo = { name: string; model: string; tools: string[] }
+// Messages differ by kind, never by what the agent was doing. Names, notes and
+// explanations arrive with the message and are shown as they are.
 export type AgentEvent =
   | { type: 'thinking' }
-  | { type: 'reasoning' | 'text'; text: string }
-  | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
+  | { type: 'reasoning' | 'text' | 'system'; text: string }
+  | {
+      type: 'tool' | 'approval'
+      id: string
+      name: string
+      args: Record<string, string>
+      title?: string
+      note?: string
+    }
   | { type: 'result'; id: string; name: string; result: string; failed?: true }
   | { type: 'done'; used: number; steps: number }
-  | { type: 'error'; code: string }
+  | { type: 'error'; code: string; text?: string; retry?: true }
 
 // Local failures never include response bodies, exception strings or credentials.
 const failures = {
@@ -36,27 +45,6 @@ class AgentError extends Error {
 export function agentErrorCode(error: unknown) {
   return error instanceof AgentError ? error.code : 'NETWORK'
 }
-
-// Only the bridge may send these terminal error codes.
-const bridgeErrors = new Set([
-  'DENIED',
-  'TIMEOUT',
-  'STREAM_IDLE',
-  'STREAM_IDLE_TOOL',
-  'RUN_FAILED',
-  'BODY_UNAVAILABLE',
-  'BEING_BUDGET',
-  'STEP_LIMIT_REACHED',
-  'BUDGET_EXHAUSTED',
-  'HISTORY_UNAVAILABLE',
-  'OUTPUT_LIMIT',
-  'PROVIDER_AUTH',
-  'PROVIDER_RATE_LIMIT',
-  'PROVIDER_UNAVAILABLE',
-  'PROVIDER_RESPONSE',
-  'PROVIDER_REQUEST',
-  'PROVIDER_NETWORK',
-])
 
 function invalid(): never {
   throw new AgentError('INVALID_RESPONSE')
@@ -239,12 +227,13 @@ function count(value: unknown): value is number {
 function eventFrom(line: string): AgentEvent | undefined {
   const data = parse(line)
   if (!object(data)) invalid()
-  const { type, id, name, args, text, result, used, steps, code } = data
+  const { type, id, name, args, text, result, used, steps, code, title, note } = data
   switch (type) {
     case 'thinking':
       return { type }
     case 'text':
     case 'reasoning':
+    case 'system':
       if (typeof text !== 'string') invalid()
       // Some compatible providers emit empty role or finish deltas. Spaces still carry content.
       return text === '' ? undefined : { type, text }
@@ -258,13 +247,25 @@ function eventFrom(line: string): AgentEvent | undefined {
       }
       if (!object(args) || !Object.values(args).every((value) => typeof value === 'string'))
         invalid()
-      return { type, id, name, args: args as Record<string, string> }
+      return {
+        type,
+        id,
+        name,
+        args: args as Record<string, string>,
+        ...(label(title) && { title }),
+        ...(label(note) && { note }),
+      }
     case 'done':
       if (!count(used) || !count(steps)) invalid()
       return { type, used, steps }
     case 'error':
-      if (typeof code !== 'string' || !bridgeErrors.has(code)) invalid()
-      return { type, code }
+      if (typeof code !== 'string' || !/^[A-Z][A-Z_]{0,63}$/.test(code)) invalid()
+      return {
+        type,
+        code,
+        ...(label(text) && { text }),
+        ...(data.retry === true && { retry: true as const }),
+      }
     default:
       invalid()
   }
@@ -289,7 +290,7 @@ export async function runAgent(
     if ('id' in event) tool = true
     if (event.type === 'tool' || event.type === 'approval') {
       clearTimeout(timer)
-    } else if (event.type === 'result' || ('text' in event && event.text.trim())) {
+    } else if (event.type === 'result' || ('text' in event && event.text?.trim())) {
       clearTimeout(timer)
       timer = setTimeout(stop, 60_000)
     }

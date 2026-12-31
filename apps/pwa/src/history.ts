@@ -9,11 +9,12 @@ const storedTurn = z.object({
   thinking: z.literal(false),
   parts: z.array(
     z.discriminatedUnion('type', [
-      z.object({ type: z.literal('text'), text: z.string() }),
+      z.object({ type: z.enum(['text', 'system']), text: z.string() }),
       z.object({
         type: z.literal('tool'),
         id: z.string(),
         name: z.string(),
+        title: z.string().optional(),
         args: z.record(z.string(), z.string()),
         status: z.literal('done'),
         result: z.string(),
@@ -22,6 +23,8 @@ const storedTurn = z.object({
     ]),
   ),
   error: z.string().optional(),
+  errorText: z.string().optional(),
+  retry: z.literal(true).optional(),
   usage: z.object({ used: count, steps: count }).optional(),
 })
 const before = count.optional()

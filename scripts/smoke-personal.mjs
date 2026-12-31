@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { button, fill, fillAfter, message, row, submit } from './canvas.mjs'
+import { button, fill, fillAfter, message, mirror, row, submit } from './canvas.mjs'
 
 const tarball = fileURLToPath(new URL('../.release/friday-chat.tgz', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'friday-personal-'))
@@ -31,6 +31,10 @@ const commands = new Map([
   ['Show the working directory', 'pwd'],
   ['Print a test message', 'printf approved'],
 ])
+
+// Written by Being in the language of the request.
+const terminalNote = 'Terminal on this computer. Commands can reach files outside the workspace'
+const declined = 'The action was declined.'
 
 const provider = createServer(async (req, res) => {
   let body = ''
@@ -112,6 +116,7 @@ function install() {
 
 async function openProfile(browser, origin, entry = origin, storageState) {
   const context = await browser.newContext({ serviceWorkers: 'block', storageState })
+  await mirror(context)
   await context.route('**/*', (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -328,14 +333,14 @@ try {
     await failed(page).waitFor()
     for (const allow of [true, false]) {
       await submit(page, '消息', 'Print a test message')
-      await message(page, '本机终端，命令可访问工作区之外的文件').waitFor()
+      await message(page, terminalNote).waitFor()
       assert.equal(calls.length, allow ? 13 : 15)
       await button(page, allow ? '允许一次' : '拒绝').click()
       if (allow) {
         await message(page, 'Local answer 14').waitFor()
         assert.match(calls[13].body.messages.at(-1).content, /approved/)
       } else {
-        await message(page, '已拒绝此操作').waitFor()
+        await message(page, declined).waitFor()
         assert.equal(calls.length, 15)
       }
     }
@@ -362,10 +367,10 @@ try {
     assert.equal(sessions.length, runs)
     await page.reload()
     await row(page, 'Friday').click()
-    await message(page, '已拒绝此操作').waitFor()
-    // Only messages on screen are mirrored, so scroll back to the earlier failure.
+    await message(page, declined).waitFor()
+    // Only messages on screen are mirrored, so scroll back a little to the earlier failure.
     await page.mouse.move(700, 350)
-    await page.mouse.wheel(0, -600)
+    await page.mouse.wheel(0, -200)
     await failed(page).waitFor()
     await message(page, 'Local answer 12').waitFor()
   })

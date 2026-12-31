@@ -49,3 +49,26 @@ it('keeps the waiting indicator until actual content arrives and preserves leadi
   expect(turn.thinking).toBe(false)
   expect(turn.parts).toEqual([{ type: 'text', text: ' hello ' }])
 })
+
+it('keeps system messages apart from the answer and still waits after one', () => {
+  let turn = beginTurn('hello')
+  for (const text of ['Condensing', '…']) turn = progress(turn, { type: 'system', text })
+  expect(turn.thinking).toBe(true)
+  turn = progress(turn, { type: 'text', text: 'Hi' })
+  expect(turn.thinking).toBe(false)
+  expect(turn.parts).toEqual([
+    { type: 'system', text: 'Condensing…' },
+    { type: 'text', text: 'Hi' },
+  ])
+})
+
+it('keeps the title of a call through its result, and the explanation of a failure', () => {
+  const call = { id: 'a', name: 'look', args: {} }
+  let turn = progress(beginTurn('hi'), { type: 'tool', ...call, title: 'Look' })
+  turn = progress(turn, { type: 'approval', ...call, note: 'Careful' })
+  expect(turn.parts[0]).toMatchObject({ title: 'Look', note: 'Careful' })
+  turn = progress(turn, { type: 'result', id: 'a', name: 'look', result: 'ok' })
+  expect(turn.parts[0]).toMatchObject({ title: 'Look', status: 'done' })
+  turn = progress(turn, { type: 'error', code: 'X', text: 'Try later.', retry: true })
+  expect(turn).toMatchObject({ error: 'X', errorText: 'Try later.', retry: true })
+})

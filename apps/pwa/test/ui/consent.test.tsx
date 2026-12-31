@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DirectState } from '../../src/direct'
-import { absent, click, close, count, see } from './canvas'
+import { absent, click, close, count, gone, see, wheel } from './canvas'
 import { app, fakeDirect, leave, openRow, publish, type FakeDirect } from './fixture'
 
 type Message = DirectState['peers'][number]['messages'][number]
@@ -90,4 +90,29 @@ it('cannot decide after the deadline or for a stranger', async () => {
   show(message(), true)
   await see('添加为联系人后才能处理。')
   await count('button', '允许这一次', 0)
+})
+
+it('keeps an older request reachable above a long conversation', async () => {
+  const later = Array.from({ length: 40 }, (_, i) => ({
+    id: 'later' + i,
+    text: 'later ' + i,
+    mine: false,
+    time: Date.now(),
+  }))
+  app(direct)
+  await vi.waitFor(() => expect(direct.start).toHaveBeenCalled())
+  publish(direct, [
+    { pubkey: river, name: 'River', request: false, unread: 0, messages: [message(), ...later] },
+  ])
+  await openRow('River')
+  await see('later 39')
+  await gone('fs.write')
+  await expect
+    .poll(() => {
+      wheel(-2000)
+      return document.body.textContent!.includes('fs.write')
+    })
+    .toBe(true)
+  await click('允许这一次')
+  expect(direct.decide).toHaveBeenCalledExactlyOnceWith(river, 'm1', true)
 })

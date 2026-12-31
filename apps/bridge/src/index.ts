@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { beginRecording, type History, type StreamEvent } from './recording'
 
-type Failure = { type: 'error'; code: string }
+// The sender explains its own failures. A code without text comes from this connection.
+type Failure = { type: 'error'; code: string; text?: string; retry?: true }
 type Success = { type: 'done'; steps: number; used: number }
 export type Sender = (
   session: string,
@@ -84,7 +85,7 @@ export function createBridge({
         answer = log.visible(response.output)
         terminal = answer.trim()
           ? { type: 'done', used: response.used, steps: response.steps }
-          : { type: 'error', code: 'PROVIDER_RESPONSE' }
+          : { type: 'error', code: 'EMPTY_RESPONSE' }
       }
     } catch {
       // Never expose exception bodies or credentials.

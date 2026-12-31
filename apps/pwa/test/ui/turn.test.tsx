@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AgentTurn } from '../../src/Thread'
 import type { Tool, Turn } from '../../src/timeline'
 import { absent, announced, click, close, gone, see, shown } from './canvas'
-import { live } from './fixture'
+import { AgentTurn, live } from './fixture'
 
 const turn: Turn = { createdAt: 1234, message: 'help', parts: [], thinking: false }
 const tool: Tool = {
@@ -63,8 +62,16 @@ it('asks again after a failed approval and shows results, including empty output
   await click('允许一次')
   await shown('button', /，已允许$/)
   await gone('授权失败，请重试')
+  const stringify = vi.spyOn(JSON, 'stringify')
   update({ parts: [{ ...tool, status: 'done', result: '' }] })
+  // A finished call closes, and its content is not even built.
+  await shown('button', '展开fs.write，已完成')
+  await gone('调用参数')
+  await gone('（无输出）')
+  expect(stringify).not.toHaveBeenCalledWith(tool.args, null, 2)
+  await click('展开fs.write，已完成')
   await see('（无输出）')
+  expect(stringify).toHaveBeenCalledWith(tool.args, null, 2)
   update({ parts: [{ ...tool, status: 'done', result: 'written' }] })
   await see('written')
   await shown('button', /，已完成$/)
@@ -80,22 +87,36 @@ it('sends one vote for repeated clicks, locks it and lets the user retry the pro
   expect(vote).toHaveBeenCalledExactlyOnceWith('call', false)
   await shown('button', /，已拒绝$/)
   await absent('button', '允许一次')
-  update({ parts: [tool], error: 'DENIED' })
+  update({ parts: [tool], error: 'DENIED', errorText: 'Declined by you', retry: true })
   await shown('button', /，已结束$/)
-  await see('已拒绝此操作')
+  await see('Declined by you')
   await click('重试')
   expect(reuse).toHaveBeenCalledWith('help')
   update({ error: 'unknown' })
   await see('连接中断，请检查 Being')
 })
 
-it('warns before an unsandboxed terminal command', async () => {
-  const shell = { ...tool, name: 'sandbox.exec', args: { command: 'pwd' } }
-  const { update } = view({ parts: [shell] })
-  await see('本机终端，命令可访问工作区之外的文件')
+it('shows the note of the agent beside an approval', async () => {
+  const { update } = view({ parts: [{ ...tool, note: 'Leaves the workspace' }] })
+  await see('Leaves the workspace')
   await shown('button', '允许一次')
   update({ parts: [tool] })
-  await gone(/本机终端/)
+  await gone('Leaves the workspace')
+})
+
+it('sets a system message apart from the answer around it', async () => {
+  const text = 'Condensing older content…'
+  const { update } = view({ thinking: true, parts: [{ type: 'system', text }] })
+  await see(text)
+  await see('等待模型响应…')
+  update({
+    parts: [
+      { type: 'system', text },
+      { type: 'text', text: '**Done** now' },
+    ],
+  })
+  await see(text)
+  await see('Done now')
 })
 
 it('offers to stop after ten seconds without a reply', async () => {
@@ -134,36 +155,40 @@ it.each([
   expect(reuse).toHaveBeenCalledWith('help')
 })
 
-it.each([
-  'INTERRUPTED',
-  'INTERRUPTED_TOOL',
-  'STREAM_IDLE_TOOL',
-  'STREAM_IDLE',
-  'TIMEOUT',
-  'STOP',
-])('warns about possible side effects on %s and offers no rerun', async (error) => {
-  view({ error, parts: error.endsWith('_TOOL') ? [] : [tool] })
-  await see(/操作可能已执行/)
-  await absent('button', '重试')
-})
+it.each(['INTERRUPTED', 'INTERRUPTED_TOOL', 'STREAM_IDLE_TOOL', 'STREAM_IDLE', 'TIMEOUT', 'STOP'])(
+  'warns about possible side effects on %s and offers no rerun',
+  async (error) => {
+    view({ error, parts: error.endsWith('_TOOL') ? [] : [tool] })
+    await see(/操作可能已执行/)
+    await absent('button', '重试')
+  },
+)
 
-it('labels self-observation and keeps its approval explicit', async () => {
-  const look = { ...tool, name: 'introspect', args: {} }
+it('uses the title the agent gives a tool and keeps its approval explicit', async () => {
+  const look = { ...tool, title: '内省', args: {} }
   const { update } = view({ parts: [{ ...look, status: 'done', result: 'Well rested.' }] })
-  await shown('button', '收起内省，已完成')
+  await click('展开内省，已完成')
   await see('Well rested.')
   await gone('调用参数')
   update({ parts: [look] })
   await shown('button', /，需要授权$/)
-  await see('调用参数')
 })
 
-it('allows a retry after an interrupted memory lookup but not after a possible write', async () => {
-  const lookup: Tool = { ...tool, id: 'lookup', name: 'memory.read', status: 'running' }
-  const { update } = view({ error: 'RUN_FAILED', parts: [lookup] })
-  await see('查询记忆时未收到回复。')
+it('trusts the agent on whether a failed turn can run again', async () => {
+  const lookup: Tool = { ...tool, status: 'running' }
+  const { update } = view({
+    error: 'RUN_FAILED',
+    errorText: 'Lookup failed.',
+    retry: true,
+    parts: [lookup],
+  })
+  await see('Lookup failed.')
   await shown('button', '重试')
-  update({ error: 'RUN_FAILED', parts: [tool, lookup] })
+  update({ error: 'RUN_FAILED', errorText: 'Check the result first.', parts: [lookup] })
+  await see('Check the result first.')
+  await gone(/操作可能已执行/)
+  await absent('button', '重试')
+  update({ error: 'RUN_FAILED', parts: [lookup] })
   await see(/操作可能已执行/)
   await absent('button', '重试')
 })
@@ -176,7 +201,16 @@ it('separates a failed call from a failed conversation', async () => {
     ],
     usage: { used: 3, steps: 2 },
   })
-  await shown('button', /，调用失败$/)
+  await shown('button', '展开fs.write，调用失败')
+  await gone('CONFLICT')
   await see('No change')
   await absent('button', /，已完成$/)
+})
+
+it('scrolls very long output in its own box', async () => {
+  const result = Array.from({ length: 2400 }, (_, i) => 'line ' + i).join('\n')
+  view({ parts: [{ ...tool, status: 'done', result }], usage: { used: 1, steps: 1 } })
+  await click('展开fs.write，已完成')
+  await see(/^line 0\s+line 1\s/)
+  await gone(/line 2399$/)
 })

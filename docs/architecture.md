@@ -1,6 +1,6 @@
 # Architecture
 
-The PWA uses one presentation layer and two distinct transports. The interface is drawn on canvas with [Motmot](../vendor/README.md): the sidebar, chat header, messages, Markdown renderer and composer share one stage, and dialogs use a second canvas above it. Motmot mirrors the drawn controls into the page for assistive technology. Drafts keep the original encrypted storage. The adapters keep Being data out of the human relay and private messages out of provider requests.
+The PWA uses one presentation layer and two distinct transports. The interface is drawn on canvas with [Motmot](../vendor/README.md): the sidebar, chat header, messages, Markdown renderer and composer share one stage, and dialogs use a second canvas above it. Motmot's companion DOM is off, so the page holds no copy of the drawn text or controls and assistive technology cannot read the canvas. Tests set `window.fridaySemantics` before the page loads to turn it on. The message list mounts only the rows within about one screen of the viewport and keeps a box of the same height for the others. Drafts keep the original encrypted storage. The adapters keep Being data out of the human relay and private messages out of provider requests.
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
 
 The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
-Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat records display events, forwards cancellation and drains outstanding work on shutdown. A transcript remains readable after a restart. Chat never sends it back as model context.
+Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat records display events, forwards cancellation and drains outstanding work on shutdown. A transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
 
@@ -39,7 +39,7 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | POST /local/v1/state | Redeem a launch ticket or read the roster, model metadata and recent transcript previews |
 | POST /local/v1/agents | Create a named Being using identity fields only |
 | POST /local/v1/being | Inspect an owned Being with the read-only inspect operation |
-| POST /local/v1/history | List, read or delete a Chat transcript |
+| POST /local/v1/history | List, read or delete a Chat transcript. Deleting also ends the conversation in Being |
 | POST /local/v1/model | Save a Chat provider override |
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |
@@ -73,7 +73,23 @@ The browser sends a bearer token to the chosen service. Each conversation has a 
 | POST /v1/run | Send `session` and `message` and receive newline-delimited JSON events |
 | POST /v1/approve | Forward a user's decision to the service that requested it |
 
-The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. Human review suspends the stream idle timer while the overall turn deadline remains in force. The UI renders text, tool activity, results and terminal events. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+The personal route rejects extra run fields. An approval contains only `session`, `id` and `allow`. The server forwards it to the paired connection. Being validates and consumes the decision once. Human review suspends the stream idle timer while the overall turn deadline remains in force. Chat never executes tools. External operators handle their own access controls, approvals and runtime settings.
+
+Each event has a `type`, and the UI picks its layout from the type alone.
+
+| Type | Fields | Shown as |
+| --- | --- | --- |
+| `thinking` | None | Waiting indicator |
+| `reasoning` | `text` | Collapsible reasoning |
+| `text` | `text` | The agent's answer |
+| `system` | `text` | A muted line with an info icon, apart from the answer |
+| `tool` | `id`, `name`, `args`, optional `title` | Tool card |
+| `approval` | Same as `tool`, optional `note` | Tool card with the note and a decision |
+| `result` | `id`, `name`, `result`, optional `failed` | Output inside the tool card |
+| `done` | `used`, `steps` | Usage |
+| `error` | `code`, optional `text` and `retry` | The agent's explanation, with a retry button when `retry` is true |
+
+The agent supplies the wording in `text`, `title` and `note`, and Chat shows it unchanged. Chat words only its own failures, such as a lost connection, a timeout or a transcript that cannot be saved. A new tool or agent error therefore needs no change in Chat.
 
 ## Direct conversation
 

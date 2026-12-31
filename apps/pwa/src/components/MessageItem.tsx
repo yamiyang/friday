@@ -1,5 +1,6 @@
 import { Column, Row, View, type Children } from 'motmot'
 import type { ChatMessage } from '@friday/core'
+import type { Memory } from '../lib/memory'
 import { Copy, Reply } from 'lucide'
 import { clock, previewText } from '../lib/format'
 import { palette } from '../theme'
@@ -15,6 +16,10 @@ export interface MessageItemProps {
   replied?: { name: string; text: string }
   onReply?(): void
   onCopy?(): void
+  memory?: Memory
+  /** A long answer spans several rows. Together they look like one bubble. */
+  first?: boolean
+  last?: boolean
 }
 
 export function MessageItem({
@@ -26,42 +31,65 @@ export function MessageItem({
   onCopy,
   pending,
   children,
+  memory,
+  first = true,
+  last = true,
 }: MessageItemProps) {
   const c = palette.value
+  const fill = mine ? c.mine : c.bg
+  const whole = first && last
   const bubble = (
     <Column
       key="bubble"
-      backgroundColor={mine ? c.mine : c.bg}
-      borderRadius={12}
+      flex={whole ? undefined : 1}
+      backgroundColor={fill}
+      borderRadius={first || last ? 12 : 0}
       padding={9}
+      paddingTop={first ? 9 : 8}
+      paddingBottom={last ? 9 : 0}
       paddingLeft={12}
       paddingRight={12}
       gap={6}
     >
+      {/* Square off the corners that touch the next or previous row. Offsets start inside the padding. */}
+      {!whole && (first || last) && (
+        <View
+          key="square"
+          position="absolute"
+          left={-12}
+          right={-12}
+          top={first ? undefined : -8}
+          bottom={first ? 0 : undefined}
+          height={12}
+          backgroundColor={fill}
+        />
+      )}
       {message.replyTo && (
-        <Row gap={8}>
+        <Row key="quote" gap={8}>
           <View width={2} flexShrink={0} backgroundColor={c.lineStrong} />
           <Txt muted fontSize={12} flexShrink={1}>
             {replied ? `${replied.name} ${previewText(replied.text, 60)}` : '回复了一条较早的消息'}
           </Txt>
         </Row>
       )}
-      {children || <Markdown text={message.text} />}
+      <View key="body">{children ?? <Markdown text={message.text} memory={memory} />}</View>
     </Column>
   )
   const actions = (
-    <Row key="actions" flexShrink={0}>
-      {onReply && <IconButton icon={Reply} size={14} label="回复" onClick={onReply} />}
-      {onCopy && <IconButton icon={Copy} size={14} label="复制" onClick={onCopy} />}
+    <Row key="actions" flexShrink={0} width={whole ? undefined : 32}>
+      {last && onReply && <IconButton icon={Reply} size={14} label="回复" onClick={onReply} />}
+      {last && onCopy && <IconButton icon={Copy} size={14} label="复制" onClick={onCopy} />}
     </Row>
   )
   return (
     <Column key={key} alignItems={mine ? 'end' : 'start'} gap={3}>
-      <Txt muted fontSize={11} marginLeft={4} marginRight={4}>
-        {clock(message.createdAt)}
-        {pending && ' · 等待发送'}
-      </Txt>
-      <Row maxWidth="92%" gap={4} alignItems="end">
+      {first && (
+        <Txt key="time" muted fontSize={11} marginLeft={4} marginRight={4}>
+          {clock(message.createdAt)}
+          {pending && ' · 等待发送'}
+        </Txt>
+      )}
+      <Row key="row" width={whole ? undefined : '92%'} maxWidth="92%" gap={4} alignItems="end">
         {mine ? [actions, bubble] : [bubble, actions]}
       </Row>
     </Column>

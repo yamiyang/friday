@@ -1,6 +1,7 @@
 import { Column, Control, mot, Row, View, type Node } from 'motmot'
 import { Link } from 'motmot-ui'
 import { parseMarkdown, safeLink, type Block } from '../lib/markdown'
+import type { Memory } from '../lib/memory'
 import type { OptionsReplyHandler } from '../lib/options'
 import { palette, themeOf } from '../theme'
 import { OptionsForm } from './OptionsForm'
@@ -31,7 +32,9 @@ function links(runs: readonly Run[]) {
 }
 
 function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
-  const plain = runs.every((run) => Object.keys(run).every((key) => key === 'text' || !run[key as keyof Run]))
+  const plain = runs.every((run) =>
+    Object.keys(run).every((key) => key === 'text' || !run[key as keyof Run]),
+  )
   const size = heading === 1 ? 16 : heading === 2 ? 15 : 14
   const weight = heading ? 600 : 400
   const role = heading ? 'heading' : 'text'
@@ -53,10 +56,14 @@ function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
   )
 }
 
-export const Markdown = mot<{ text: string; onOptionsReply?: OptionsReplyHandler }>(() => {
+export const Markdown = mot<{
+  text: string
+  onOptionsReply?: OptionsReplyHandler
+  memory?: Memory
+}>(() => {
   let source: string | undefined
   let parsed: Block[] = []
-  return ({ text, onOptionsReply }) => {
+  return ({ text, onOptionsReply, memory }) => {
     if (text !== source) {
       parsed = parseMarkdown(text)
       source = text
@@ -68,7 +75,12 @@ export const Markdown = mot<{ text: string; onOptionsReply?: OptionsReplyHandler
           return <Paragraph key={i} {...block} />
         case 'code':
           return block.options && onOptionsReply ? (
-            <OptionsForm key={block.text} options={block.options} onOptionsReply={onOptionsReply} />
+            <OptionsForm
+              key={block.text}
+              options={block.options}
+              onOptionsReply={onOptionsReply}
+              memory={memory}
+            />
           ) : (
             <View key={i} backgroundColor={c.code} borderRadius={8} padding={10}>
               <Txt selectable mono fontSize={12.5} semantics={{ role: 'code' }}>

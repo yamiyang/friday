@@ -461,6 +461,20 @@ test('changes to the model reconnect a Being and a new pairing takes it offline'
   expect(host.transport).toHaveBeenCalledOnce()
 })
 
+test('deleting the open conversation does not take a Being offline', async () => {
+  const host = await start()
+  await host.setup(river)
+  const boss = human(host)
+  const { self } = await enable(host, boss.identity)
+  const session = randomUUID()
+  const run = await host.post(`/local/${river.id}/v1/run`, { session, message: 'x' })
+  await run.text()
+  await host.ask('history', { agent: river.id, op: 'delete', session })
+  await soon(async () => expect((await host.contacts({ op: 'read' })).online).toBe(true))
+  await boss.box.send(self, { text: 'still there?' }).sent
+  await soon(() => expect(boss.texts()).toEqual(['hello']))
+})
+
 test('an online Being stays open when the desktop needs room for another', async () => {
   const host = await start({ maxBridges: 1 })
   await host.setup(river, ivy)

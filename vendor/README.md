@@ -6,7 +6,7 @@ The personal build imports `friday-being/client` from the same distribution as t
 
 | Archive | SHA-256 |
 | --- | --- |
-| `friday-being-0.9.0-alpha.0.tgz` | `91a0b66dd3446d151f043ab397fa9004c967fcbb8f076d0a1360885798ba7993` |
+| `friday-being-0.9.0-alpha.1.tgz` | `b8fc19bf5b4cb0d5e089e2147a271d21d91b1873ff951a0a39a33ebee95dec57` |
 
 Build the distribution with `pnpm pack:cli` in Friday Being. Update the archive, package reference, ignore exception, lockfile and digest together. Run Chat's type checks, coverage and both browser suites. With the same CLI on PATH, `CHECK_BEING_CLI=1 pnpm smoke:personal` compares complete provider requests in a temporary home against a local model double.
 
@@ -20,5 +20,7 @@ The interface uses Motmot packages that are not on npm yet. They were built from
 | `motmot-layout-2.0.0-dev.0.tgz` | `2b4a3e5e75efcd1a5b8faa83f559e46a229577c40714e28b9fb96213bd0745eb` |
 | `motmot-text-2.0.0-dev.0.tgz` | `1fb2656d0c80051077df29b0a2c36520079d3ef9cbf1d73e94e0c40e4d8f0e31` |
 | `motmot-ui-2.0.0-dev.1.tgz` | `ac219bbed0f1c7051dbbcc5303ae6f755c02e1e03521636480b66a5a8a387c73` |
+
+`patches/motmot-layout.patch` rounds every box to whole pixels. Motmot copies each box as a bitmap, and a fractional width resamples it and blurs the text. pnpm applies the patch on install. Drop it, and its entry in `pnpm-workspace.yaml`, once Motmot does this itself.
 
 Once the packages are published, replace the four `file:` references in `apps/pwa/package.json` with exact versions, delete the archives and the `.gitignore` exception, then run `pnpm install`. Run the type checks, coverage and both browser suites.

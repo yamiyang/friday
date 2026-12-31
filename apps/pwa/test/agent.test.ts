@@ -157,6 +157,7 @@ const events: AgentEvent[] = [
   { type: 'tool', ...call },
   { type: 'approval', ...call },
   { type: 'result', id, name: call.name, result: '', failed: true },
+  { type: 'system', text: 'Condensing…' },
   { type: 'text', text: 'OK 👩🏻‍🚀' },
   done,
 ]
@@ -202,6 +203,7 @@ test.each([
   'BODY_UNAVAILABLE',
   'STEP_LIMIT_REACHED',
   'BUDGET_EXHAUSTED',
+  'CONTEXT_LIMIT',
   'OUTPUT_LIMIT',
   'PROVIDER_AUTH',
   'PROVIDER_RATE_LIMIT',
@@ -240,7 +242,8 @@ test.each([
   { type: 'text', text: null },
   { type: 'reasoning' },
   { type: 'error', code: 123 },
-  { type: 'error', code: 'NETWORK' },
+  { type: 'error', code: '' },
+  { type: 'system', text: 1 },
   { type: 'approval', ...call, id: 'not UUID' },
   { type: 'tool', ...call, name: ' ' },
   { type: 'tool', ...call, args: true },
@@ -267,6 +270,19 @@ test.each([
 ])('reject broken or incomplete streams %#', async (data) => {
   respond(stream(data))
   await expect(run()).rejects.toThrow('Invalid agent response')
+})
+test('keeps the optional wording of the agent and drops it when malformed', async () => {
+  const note = { type: 'approval', ...call, title: 'Shell', note: 'Leaves the workspace' }
+  const error = { type: 'error', code: 'NEW_CODE', text: 'Try later.', retry: true }
+  respond(
+    stream([note, { ...note, title: 1, note: '' }, error].map((e) => JSON.stringify(e)).join('\n')),
+  )
+  const received: AgentEvent[] = []
+  await run((event) => received.push(event))
+  expect(received).toEqual([note, { type: 'approval', ...call }, error])
+  respond(stream(JSON.stringify({ ...error, text: {}, retry: 'yes' })))
+  await run((event) => received.push(event))
+  expect(received.at(-1)).toEqual({ type: 'error', code: 'NEW_CODE' })
 })
 test('terminal events release open readers without waiting for a network close', async () => {
   const cancel = vi.fn()

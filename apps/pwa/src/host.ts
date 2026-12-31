@@ -24,6 +24,10 @@ export function announce(text: string) {
   element('live').textContent = text
 }
 
+let selected: () => string
+/** Whether text on the main canvas is selected. */
+export const selecting = () => selected() !== ''
+
 /** One application per canvas. Both share the same signals. */
 export function mountCanvases(main: Child, layer: Child) {
   const scheme = matchMedia('(prefers-color-scheme: dark)')
@@ -36,12 +40,15 @@ export function mountCanvases(main: Child, layer: Child) {
     if (old.width !== width || old.height !== height) viewport.value = { width, height }
   }
   measure()
+  // Motmot can mirror the drawn controls into the page. Only tests ask for it.
+  const semantics = 'fridaySemantics' in window
   const apps = [main, layer].map((root, i) => {
     const canvas = element(i ? 'layer' : 'stage').querySelector('canvas')!
-    const app = createApp(canvas, { ...viewport.value, pixelRatio: devicePixelRatio })
+    const app = createApp(canvas, { ...viewport.value, pixelRatio: devicePixelRatio, semantics })
     app.render(root)
     return app
   })
+  selected = apps[0]!.selectedText
   function resize() {
     measure()
     const { width, height } = viewport.value

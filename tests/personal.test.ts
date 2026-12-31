@@ -17,7 +17,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
+import { openAgentStore } from '../server/agent-store'
 import type { PersonalOptions } from '../server/personal'
+import { transcripts } from '../server/transcripts'
 
 const owner = randomUUID()
 const other = randomUUID()
@@ -374,7 +376,8 @@ test('the least recently used idle agent is evicted while an active stream retai
   await create(friend)
   await send()
   await send(friend.id)
-  expect((await send()).messages).toHaveLength(3)
+  // Being keeps the conversation, so an evicted connection continues where it stopped.
+  expect((await send('default', 'again')).messages[1].content).toBe('test')
   transport.mockImplementationOnce(
     (_url, init) =>
       new Promise((_, reject) =>
@@ -482,7 +485,7 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect((await unlinked.post(home + 'inherit')).status).toBe(404)
 })
 
-test('manual override, reset and reconnect keep a separate key and invalidate obsolete sessions', async () => {
+test('manual override, reset and reconnect keep a separate key and replace obsolete connections', async () => {
   const agent = mockAgent()
   const f = await fixture(undefined, 64, agent)
   await f.send('default', 'inherited')
@@ -492,15 +495,15 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
     ...heads('inherited'),
     agent: 'available',
   })
-  expect((await f.send('default', 'custom')).messages).toHaveLength(3)
+  expect((await f.send('default', 'custom')).messages[1].content).toBe('inherited')
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + custom.apiKey,
   )
   expect((await f.save(inherited)).status).toBe(200)
-  expect((await f.send()).messages[1].content).toBe('custom')
+  expect((await f.send()).messages[3].content).toBe('custom')
   expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
-  expect((await f.send()).messages).toHaveLength(3)
+  expect((await f.send()).messages[1].content).toBe('inherited')
   expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
     'Bearer ' + agent.apiKey,
   )
@@ -511,7 +514,7 @@ test('manual override, reset and reconnect keep a separate key and invalidate ob
   })
   expect((await f.info()).status).toBe(409)
   expect(await (await f.post(home + 'inherit')).json()).toEqual({ ...linkedState, ...heads() })
-  expect((await f.send()).messages).toHaveLength(3)
+  expect((await f.send()).messages[1].content).toBe('inherited')
   await f.post(home + 'reset')
   await f.stop()
   const restarted = await fixture(f.files, 64, agent)
@@ -661,7 +664,7 @@ const historyPath = home + 'history'
 const list = { op: 'list', agent: 'default' }
 const read = { op: 'read', agent: 'default', session }
 const forget = { ...read, op: 'delete' }
-test('history is available after restart, does not inject Chat context, and isolates agents, owners and new sessions', async () => {
+test('history and the native conversation survive a restart, end together, and isolate agents, owners and new sessions', async () => {
   const f = await fixture()
   await f.save()
   await f.create(friend)
@@ -692,7 +695,7 @@ test('history is available after restart, does not inject Chat context, and isol
     parts: [{ type: 'text', text: 'hello' }],
   })
   expect(g.transport).not.toHaveBeenCalled()
-  expect(JSON.stringify((await g.send('default', 'next')).messages)).not.toContain('remember this')
+  expect((await g.send('default', 'next')).messages[1].content).toBe('remember this')
   const nextSession = randomUUID()
   await (
     await g.post('/local/default/v1/run', { session: nextSession, message: 'a new thread' })
@@ -705,7 +708,9 @@ test('history is available after restart, does not inject Chat context, and isol
   expect((await g.post(historyPath, read)).status).toBe(404)
   expect((await g.post(historyPath, forget)).status).toBe(404)
   expect((await g.send()).messages).toHaveLength(3)
-  expect(JSON.stringify((await g.send(friend.id)).messages)).not.toContain('a different topic')
+  const kept = JSON.stringify((await g.send(friend.id)).messages)
+  expect(kept).toContain('a different topic')
+  expect(kept).not.toContain('a new thread')
   expect((await g.post(historyPath, { ...read, agent: friend.id })).status).toBe(200)
   const db = new DatabaseSync(join(g.files.root, 'data', 'agent.db'), { readOnly: true })
   try {
@@ -714,6 +719,92 @@ test('history is available after restart, does not inject Chat context, and isol
     ).toBeUndefined()
   } finally {
     db.close()
+  }
+})
+test('deleting a conversation erases the native record even when no connection is open', async () => {
+  const f = await fixture()
+  await f.save()
+  await f.send('default', 'erase me')
+  await f.stop()
+  const g = await fixture(f.files)
+  await g.post(home + 'state')
+  const db = new DatabaseSync(join(g.files.root, '.friday', 'being', 'memory.sqlite'))
+  const stored = () => db.prepare("SELECT 1 FROM message_v1 WHERE content='erase me'").all().length
+  try {
+    expect(stored()).toBe(1)
+    // A native failure keeps the visible transcript, so the owner can retry.
+    db.exec(
+      "CREATE TRIGGER keep BEFORE DELETE ON window_v1 BEGIN SELECT RAISE(ABORT,'locked'); END",
+    )
+    expect((await g.post(historyPath, forget)).status).toBe(503)
+    expect((await g.post(historyPath, read)).status).toBe(200)
+    expect(stored()).toBe(1)
+    db.exec('DROP TRIGGER keep')
+    expect(await (await g.post(historyPath, forget)).json()).toEqual({ ok: true })
+    expect((await g.post(historyPath, read)).status).toBe(404)
+    expect(stored()).toBe(0)
+  } finally {
+    db.close()
+  }
+  expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
+})
+test('a full context is condensed in the same turn and the agent says so in a system message', async () => {
+  const f = await fixture(undefined, 64, undefined, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
+  await f.save()
+  const notes: string[] = []
+  f.transport.mockImplementation(async (_url, init) => {
+    const { messages } = JSON.parse(String(init!.body))
+    const note = messages[0].content.startsWith('Condense the supplied messages')
+    if (note) notes.push(messages.at(-1).content)
+    return answer(note ? 'Handover note' : 'x'.repeat(2500))
+  })
+  const streams: string[] = []
+  for (const text of ['first topic', 'second', 'third', 'fourth', 'fifth'])
+    streams.push(await (await f.run('default', text)).text())
+  for (const stream of streams) expect(stream).toContain('"type":"done"')
+  const notice = 'This conversation is long. Condensing older content…'
+  expect(streams.join('')).toContain(JSON.stringify({ type: 'system', text: notice }))
+  expect(notes[0]).toContain('first topic')
+  expect(streams.join('')).not.toContain('Handover note')
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('Handover note')
+  const saved = await (await f.post(historyPath, read)).json()
+  expect(saved.turns).toHaveLength(5)
+  const condensed = saved.turns.find((turn: { parts: { type: string }[] }) =>
+    turn.parts.some((part) => part.type === 'system'),
+  )
+  expect(condensed.parts).toEqual([
+    { type: 'system', text: notice },
+    { type: 'text', text: 'x'.repeat(2500) },
+  ])
+  expect(JSON.stringify(saved)).not.toContain('Handover note')
+  // The notice is for the reader. It never becomes model context.
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain(notice)
+})
+test('explains the bare error codes of older transcripts without changing them', async () => {
+  const f = await fixture()
+  await f.save()
+  const database = openAgentStore(join(f.files.root, 'data'))
+  try {
+    const store = database.browser(owner)
+    const log = transcripts(database.db, store.owner, 'default', store.codec)
+    log.begin(session, 'hello').finish({ type: 'error', code: 'PROVIDER_AUTH' })
+    const acted = log.begin(session, '你好')
+    acted.event({ type: 'tool', id: 'a', name: 'fs.write', args: {} })
+    acted.event({ type: 'result', id: 'a', name: 'fs.write', result: 'ok' })
+    acted.finish({ type: 'error', code: 'PROVIDER_AUTH' })
+    log.begin(session, 'hello').finish({ type: 'error', code: 'TIMEOUT' })
+    const { turns } = await (await f.post(historyPath, read)).json()
+    expect(turns[0]).toMatchObject({
+      errorText: expect.stringContaining('rejected the credentials'),
+      retry: true,
+    })
+    expect(turns[1].errorText).toContain('操作可能已执行')
+    expect(turns[1]).not.toHaveProperty('retry')
+    // The connection failed here, so the browser has the words for it.
+    expect(turns[2]).not.toHaveProperty('errorText')
+    expect(log.read(session)!.turns[0]).not.toHaveProperty('errorText')
+  } finally {
+    database.close()
   }
 })
 test('history controls require an owned Agent, valid request fields, and an idle conversation for deletion', async () => {
@@ -1091,7 +1182,8 @@ test('only a paired live conversation can answer an exact review once', async ()
     .trim()
     .split('\n')
     .map((row) => JSON.parse(row))
-  const { id } = events.find((e) => e.type === 'approval')
+  const { id, note } = events.find((e) => e.type === 'approval')
+  expect(note).toContain('outside the workspace')
   expect(events).toContainEqual({ type: 'tool', id, name: 'sandbox.exec', args })
   const yes = { session, id, allow: true }
   expect((await f.post(path, yes, other)).status).toBe(403)

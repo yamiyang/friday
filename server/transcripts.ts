@@ -31,11 +31,12 @@ export type Codec = {
   seal(label: string, value: unknown): Uint8Array
   open<T>(label: string, data: Uint8Array): T
 }
-type Text = { type: 'text'; text: string }
+type Text = { type: 'text' | 'system'; text: string }
 type Tool = {
   type: 'tool'
   id: string
   name: string
+  title?: string
   args: Record<string, string>
   status: 'done'
   result: string
@@ -48,8 +49,11 @@ type Turn = {
   parts: (Text | Tool)[]
   usage?: { steps: number; used: number }
   error?: string
+  /** The sender's explanation of the error. */
+  errorText?: string
+  retry?: true
 }
-type Stored = { message: string; parts: Text[]; usage?: Turn['usage']; error?: string }
+type Stored = Omit<Turn, 'createdAt' | 'thinking' | 'parts'> & { parts: Text[] }
 type Event = Record<string, unknown>
 type Header = { session: string; title: string; preview: string; updatedAt: number }
 type Page<T> = { before?: number } & T
@@ -110,11 +114,11 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
       db.prepare('UPDATE conversations SET latest=? WHERE ' + where).run(seq, ...ids)
       return seq
     })
-    const commands = new Map<string, { name: string; args: Record<string, string> }>()
+    const commands = new Map<string, Pick<Tool, 'name' | 'title' | 'args'>>()
     let chars = 0,
       tools = 0
-    let fresh = true,
-      closed = false
+    let open: Text['type'] | undefined
+    let closed = false
 
     // Message rows are immutable after completion. Never let a late stream
     // recreate a deleted session or overwrite the transcript after a newer request.
@@ -130,11 +134,11 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
     }
     function event(e: Event) {
       if (closed) throw Error('STALE_TURN')
-      if (e.type === 'text') {
+      if (e.type === 'text' || e.type === 'system') {
         const value = e.text as string
-        if (fresh) body.parts.push({ type: 'text', text: value })
-        else body.parts.at(-1)!.text += value
-        fresh = false
+        if (open === e.type) body.parts.at(-1)!.text += value
+        else body.parts.push({ type: e.type, text: value })
+        open = e.type
         chars += value.length
         if (chars >= checkpoint) persist()
       }
@@ -142,6 +146,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
         body.error = 'INTERRUPTED_TOOL'
         commands.set(e.id as string, {
           name: e.name as string,
+          ...(typeof e.title === 'string' && { title: e.title }),
           args: e.args as Record<string, string>,
         })
         persist()
@@ -169,7 +174,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
         })
         commands.delete(id)
         tools++
-        fresh = true
+        open = undefined
       }
     }
     function finish(e: Event, answer?: string) {
@@ -178,7 +183,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
       atomic(db, () => {
         const delivered = e.type === 'done' && answer?.trim()
         if (delivered && answer) {
-          if (fresh) body.parts.push({ type: 'text', text: answer })
+          if (open !== 'text') body.parts.push({ type: 'text', text: answer })
           delete body.error
           body.usage = { steps: e.steps as number, used: e.used as number }
           persist()
@@ -187,8 +192,11 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
             e.type === 'error' &&
             e.code !== 'DISCONNECTED' &&
             !(e.code === 'TIMEOUT' && body.error === 'INTERRUPTED_TOOL')
-          )
+          ) {
             body.error = e.code as string
+            if (typeof e.text === 'string') body.errorText = e.text
+            if (e.retry === true) body.retry = true
+          }
           persist()
         }
       })

@@ -2,8 +2,8 @@ import { Column, mot } from 'motmot'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Button } from '../../src/components/ui'
 import { createConversations } from '../../src/conversations'
-import { AgentTurn } from '../../src/Thread'
-import { click, close, exposed, mount, see } from './canvas'
+import { click, close, exposed, mount, see, shown } from './canvas'
+import { AgentTurn } from './fixture'
 
 const secret = 'test-only-private-material'
 const link = {
@@ -15,18 +15,13 @@ const stream = (body: BodyInit) =>
   new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })
 const Chat = mot(() => {
   const { send, vote, threads } = createConversations()
+  const allow = (id: string, yes: boolean) => vote('agent', link, id, yes)
   return () => {
     const turn = threads.value.agent?.turns[0]
     return (
       <Column>
         <Button onClick={() => void send('agent', link, 'hello')}>send</Button>
-        {turn && (
-          <AgentTurn
-            turn={turn}
-            vote={(id, allow) => vote('agent', link, id, allow)}
-            reuse={vi.fn()}
-          />
-        )}
+        {turn && <AgentTurn turn={turn} vote={allow} reuse={vi.fn()} />}
       </Column>
     )
   }
@@ -55,25 +50,24 @@ it.each([
   expect(exposed()).not.toContain(secret)
 })
 
-it.each([
-  ['PROVIDER_AUTH', /请检查 API Key/],
-  ['PROVIDER_RATE_LIMIT', /限流/],
-  ['PROVIDER_UNAVAILABLE', /模型服务暂时不可用/],
-  ['PROVIDER_RESPONSE', /模型服务返回了无法解析/],
-  ['PROVIDER_REQUEST', /模型服务拒绝了请求/],
-  ['PROVIDER_NETWORK', /Being 无法连接模型服务/],
-  ['TIMEOUT', /本轮对话超时/],
-  ['STEP_LIMIT_REACHED', /达到步数上限/],
-  ['BUDGET_EXHAUSTED', /输出 token 预算已用完/],
-  ['BODY_UNAVAILABLE', /Body 权限/],
-] as const)('renders provider code %s using a fixed actionable label', async (code, notice) => {
-  http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code, details: secret })))
+it('shows the explanation of the agent as it is, even for a code it has never seen', async () => {
+  const text = 'The model service is unavailable.'
+  const error = { type: 'error', code: 'SOMETHING_NEW', text, details: secret }
+  http.mockResolvedValueOnce(stream(JSON.stringify({ ...error, retry: true })))
   await start()
-  await see(notice)
+  await see(text)
+  await shown('button', '重试')
   expect(exposed()).not.toContain(secret)
 })
 
-it('rejects unknown wire errors without showing their payload or reporting an outage', async () => {
+it('keeps its own label for a failure of the connection', async () => {
+  http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code: 'TIMEOUT' })))
+  await start()
+  await see(/本轮对话超时/)
+  await shown('button', '重试')
+})
+
+it('rejects malformed error codes without showing their payload or reporting an outage', async () => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code: secret })))
   await start()
   await see(/Being 返回的数据格式无效/)

@@ -5,7 +5,10 @@ import { page, userEvent } from 'vitest/browser'
 import index from '../../index.html?raw'
 import { mountCanvases } from '../../src/host'
 
-/** Tests use the shipped page, real canvases, real input and the accessibility mirror. */
+// The app draws without a companion DOM. Tests ask for it to find controls by name.
+Object.assign(window, { fridaySemantics: true })
+
+/** Tests use the shipped page, real canvases, real input and Motmot's semantic mirror. */
 let unmount: (() => void) | undefined
 export function close() {
   unmount?.()

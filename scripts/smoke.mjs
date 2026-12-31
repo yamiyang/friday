@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { button, fill, fillAfter, message, read, row, submit } from './canvas.mjs'
+import { button, fill, fillAfter, message, mirror, read, row, submit } from './canvas.mjs'
 
 const entry = fileURLToPath(new URL('../dist/chat.mjs', import.meta.url))
 await access(entry)
@@ -74,6 +74,7 @@ async function waitForChat(child, origin) {
 
 async function openDevice(browser, origin, url, viewport) {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport })
+  await mirror(context)
   await context.route('**/*', (route) => {
     const request = route.request()
     const wire = [decodeURI(request.url()), request.postData() ?? ''].join(' ')
@@ -178,8 +179,13 @@ async function exercise(browser, origin) {
   await button(alice, '验证并连接').click()
   await alice.locator('#layer').waitFor({ state: 'hidden' })
   await send(alice, prompt)
-  await message(alice, 'Found Paris').waitFor()
   await message(alice, 'Local reply').waitFor()
+  // A finished call is closed. Its output appears only after the reader opens it.
+  const finished = alice.getByRole('button', { name: /^展开.*，已完成$/ })
+  await finished.waitFor()
+  assert.equal(await message(alice, 'Found Paris').count(), 0)
+  await finished.click()
+  await message(alice, 'Found Paris').waitFor()
   const persisted = await alice.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   for (const secret of [token, key, prompt]) assert(!persisted.includes(secret))
   await alice.reload()
