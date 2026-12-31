@@ -152,6 +152,7 @@ test('reports stale approval', async () => {
 const call = { id, name: 'fs.write', args: { path: 'test.txt', text: '你好' } }
 const done = { type: 'done', used: 12, steps: 2 } as const
 const events: AgentEvent[] = [
+  { type: 'compacting' },
   { type: 'thinking' },
   { type: 'reasoning', text: '考える' },
   { type: 'tool', ...call },
@@ -202,6 +203,7 @@ test.each([
   'BODY_UNAVAILABLE',
   'STEP_LIMIT_REACHED',
   'BUDGET_EXHAUSTED',
+  'CONTEXT_LIMIT',
   'OUTPUT_LIMIT',
   'PROVIDER_AUTH',
   'PROVIDER_RATE_LIMIT',
@@ -418,6 +420,19 @@ test('empty and thinking events do not keep a blocked response alive', async () 
   expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE' }))
   expect(cancel).toHaveBeenCalledOnce()
   expect(body.locked).toBe(false)
+})
+
+test('compaction notices renew the idle timer without marking a possible side effect', async () => {
+  const { push, receive, failure } = pendingStream()
+  for (let i = 0; i < 3; i++) {
+    await vi.advanceTimersByTimeAsync(50_000)
+    push({ type: 'compacting' })
+  }
+  await vi.advanceTimersByTimeAsync(59_000)
+  expect(receive).toHaveBeenCalledTimes(3)
+  expect(failure).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ code: 'STREAM_IDLE' }))
 })
 
 test('visible reasoning and answer deltas renew the idle timer until completion', async () => {

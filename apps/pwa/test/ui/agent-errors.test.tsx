@@ -65,6 +65,7 @@ it.each([
   ['TIMEOUT', /本轮对话超时/],
   ['STEP_LIMIT_REACHED', /达到步数上限/],
   ['BUDGET_EXHAUSTED', /输出 token 预算已用完/],
+  ['CONTEXT_LIMIT', /上下文已满/],
   ['BODY_UNAVAILABLE', /Body 权限/],
 ] as const)('renders provider code %s using a fixed actionable label', async (code, notice) => {
   http.mockResolvedValueOnce(stream(JSON.stringify({ type: 'error', code, details: secret })))

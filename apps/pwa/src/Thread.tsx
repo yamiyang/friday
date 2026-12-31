@@ -114,6 +114,7 @@ const errors = new Map(
     BEING_BUDGET: 'Being 对话额度不足，请在终端检查余额。',
     STEP_LIMIT_REACHED: '本轮达到步数上限，回答在完成前停止。',
     BUDGET_EXHAUSTED: '本轮输出 token 预算已用完，回答在完成前停止。',
+    CONTEXT_LIMIT: '上下文已满，本轮已停止。请缩短消息或新建对话。',
     RUN_FAILED: '本轮执行失败。',
     BODY_UNAVAILABLE: '无法打开本机工作区，请检查 Being 资料中的「Body 权限」和服务启动目录。',
     MEMORY_LOOKUP_STOPPED: '查询记忆时未收到回复。',
@@ -136,7 +137,7 @@ const errors = new Map(
   }),
 )
 
-const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
+const Waiting = mot<{ compacting: boolean; stop?: () => void }>(({ signal, onMount }) => {
   const seconds = signal(0)
   onMount(() => {
     const start = Date.now()
@@ -145,7 +146,7 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
     }, 1000)
     return () => clearInterval(timer)
   })
-  return ({ stop }) => {
+  return ({ compacting, stop }) => {
     const slow = seconds.value >= 10
     return (
       <Column gap={6}>
@@ -158,7 +159,7 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
             flexShrink={0}
           />
           <Txt muted fontSize={13}>
-            等待模型响应…
+            {compacting ? '对话较长，正在压缩较早的内容…' : '等待模型响应…'}
           </Txt>
         </Row>
         {slow && (
@@ -247,7 +248,9 @@ export function AgentTurn({
           )
         return <Markdown key={'part:' + i} text={p.text} onOptionsReply={turn.usage && reply} />
       })}
-      {turn.thinking && <Waiting key="waiting" stop={stop} />}
+      {turn.thinking && (
+        <Waiting key="waiting" compacting={turn.thinking === 'compacting'} stop={stop} />
+      )}
       {turn.usage && (
         <Txt key="usage" muted fontSize={11}>
           {turn.usage.steps} 步 · {turn.usage.used} tokens

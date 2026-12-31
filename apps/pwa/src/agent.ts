@@ -2,6 +2,7 @@ export type AgentConfig = { url: string; token: string; personal?: true }
 export type AgentInfo = { name: string; model: string; tools: string[] }
 export type AgentEvent =
   | { type: 'thinking' }
+  | { type: 'compacting' }
   | { type: 'reasoning' | 'text'; text: string }
   | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
   | { type: 'result'; id: string; name: string; result: string; failed?: true }
@@ -48,6 +49,7 @@ const bridgeErrors = new Set([
   'BEING_BUDGET',
   'STEP_LIMIT_REACHED',
   'BUDGET_EXHAUSTED',
+  'CONTEXT_LIMIT',
   'HISTORY_UNAVAILABLE',
   'OUTPUT_LIMIT',
   'PROVIDER_AUTH',
@@ -242,6 +244,7 @@ function eventFrom(line: string): AgentEvent | undefined {
   const { type, id, name, args, text, result, used, steps, code } = data
   switch (type) {
     case 'thinking':
+    case 'compacting':
       return { type }
     case 'text':
     case 'reasoning':
@@ -289,7 +292,11 @@ export async function runAgent(
     if ('id' in event) tool = true
     if (event.type === 'tool' || event.type === 'approval') {
       clearTimeout(timer)
-    } else if (event.type === 'result' || ('text' in event && event.text.trim())) {
+    } else if (
+      event.type === 'result' ||
+      event.type === 'compacting' ||
+      ('text' in event && event.text.trim())
+    ) {
       clearTimeout(timer)
       timer = setTimeout(stop, 60_000)
     }

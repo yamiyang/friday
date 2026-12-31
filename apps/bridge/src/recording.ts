@@ -10,6 +10,7 @@ export type History = {
 
 export type StreamEvent =
   | { type: 'thinking' }
+  | { type: 'compacting' }
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'tool' | 'approval'; id: string; name: string; args: Record<string, string> }
@@ -63,7 +64,8 @@ export function beginRecording(
     visible,
     flush,
     event(event: StreamEvent) {
-      if (event.type === 'thinking' || event.type === 'reasoning') return
+      if (event.type === 'thinking' || event.type === 'compacting' || event.type === 'reasoning')
+        return
       if (event.type === 'text') {
         pending += event.text
         return

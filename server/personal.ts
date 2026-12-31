@@ -3,6 +3,7 @@ import { openLibrary, validateProvider } from 'friday-being/client'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
+import { atomic } from './atomic'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
 import { transcripts } from './transcripts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -173,7 +174,8 @@ export function createPersonal(
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     const { agent, op, before, session } = request
-    if (!lookup(profile, agent)) return reply(res, 404, { error: 'NOT_FOUND' })
+    const selected = lookup(profile, agent)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     const log = archive(store, agent)
     if (op === 'list') return reply(res, 200, log.list(before))
     if (op === 'read') {
@@ -183,7 +185,15 @@ export function createPersonal(
     const key = store.owner + ':' + agent
     const entry = cache.get(key)
     if (entry?.bridge.busySession(session)) return reply(res, 409, { error: 'SESSION_BUSY' })
-    if (!log.remove(session)) return reply(res, 404, { error: 'NOT_FOUND' })
+    // Being keeps its own record of the conversation, with or without a live connection.
+    // If it cannot erase that record, the transcript stays so the owner can try again.
+    const removed = atomic(database.db, () => {
+      if (!log.remove(session)) return false
+      const person = entry?.person ?? library().open(selected)
+      person.endSession(session)
+      return true
+    })
+    if (!removed) return reply(res, 404, { error: 'NOT_FOUND' })
     if (entry?.person.viewing(session)) evict(key, entry)
     return reply(res, 200, { ok: true })
   }

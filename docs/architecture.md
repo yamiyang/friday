@@ -24,7 +24,7 @@ flowchart LR
 
 The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
-Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat records display events, forwards cancellation and drains outstanding work on shutdown. A transcript remains readable after a restart. Chat never sends it back as model context.
+Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat records display events, forwards cancellation and drains outstanding work on shutdown. A transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills. Chat only displays that this is happening.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
 
@@ -37,7 +37,7 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | POST /local/v1/state | Redeem a launch ticket or read the roster, model metadata and recent transcript previews |
 | POST /local/v1/agents | Create a named Being using identity fields only |
 | POST /local/v1/being | Inspect an owned Being with the read-only inspect operation |
-| POST /local/v1/history | List, read or delete a Chat transcript |
+| POST /local/v1/history | List, read or delete a Chat transcript. Deleting also ends the conversation in Being |
 | POST /local/v1/model | Save a Chat provider override |
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |
