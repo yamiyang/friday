@@ -632,7 +632,8 @@ test('only an authenticated empty state POST can present a single binding ticket
   await live.body!.cancel().catch(() => undefined)
   expect((await f.info()).status).toBe(403)
   expect((await f.post(home + 'state')).status).toBe(403)
-  expect((await f.send('default', 'new browser', other)).messages).toHaveLength(3)
+  const { messages } = await f.send('default', 'new browser', other)
+  expect(messages.at(-1)).toEqual({ role: 'user', content: 'new browser' })
 })
 
 test('a misconfigured Agent cannot expose a secret through public model metadata', async () => {
@@ -855,7 +856,12 @@ test('history controls require an owned Agent, valid request fields, and an idle
   await vi.waitFor(async () =>
     expect((await (await f.post(historyPath, read)).json()).turns[0].error).toBe('INTERRUPTED'),
   )
-  expect((await f.send()).messages).toHaveLength(3)
+  // The next message can continue from the interrupted one.
+  const { messages } = await f.send()
+  expect(messages).toHaveLength(5)
+  expect(messages[2].content).toContain(
+    'This turn stopped before an answer. Reason: The turn was cancelled.',
+  )
 })
 test('personal history and the encrypted relay must never share the same SQLite path or sidecars', async () => {
   const files = await prepare()
