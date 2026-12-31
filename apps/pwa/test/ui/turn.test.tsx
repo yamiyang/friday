@@ -62,8 +62,16 @@ it('asks again after a failed approval and shows results, including empty output
   await click('允许一次')
   await shown('button', /，已允许$/)
   await gone('授权失败，请重试')
+  const stringify = vi.spyOn(JSON, 'stringify')
   update({ parts: [{ ...tool, status: 'done', result: '' }] })
+  // A finished call closes, and its content is not even built.
+  await shown('button', '展开fs.write，已完成')
+  await gone('调用参数')
+  await gone('（无输出）')
+  expect(stringify).not.toHaveBeenCalledWith(tool.args, null, 2)
+  await click('展开fs.write，已完成')
   await see('（无输出）')
+  expect(stringify).toHaveBeenCalledWith(tool.args, null, 2)
   update({ parts: [{ ...tool, status: 'done', result: 'written' }] })
   await see('written')
   await shown('button', /，已完成$/)
@@ -145,7 +153,7 @@ it.each(['INTERRUPTED', 'INTERRUPTED_TOOL', 'STREAM_IDLE_TOOL', 'STREAM_IDLE', '
 it('labels self-observation and keeps its approval explicit', async () => {
   const look = { ...tool, name: 'introspect', args: {} }
   const { update } = view({ parts: [{ ...look, status: 'done', result: 'Well rested.' }] })
-  await shown('button', '收起内省，已完成')
+  await click('展开内省，已完成')
   await see('Well rested.')
   await gone('调用参数')
   update({ parts: [look] })
@@ -171,7 +179,8 @@ it('separates a failed call from a failed conversation', async () => {
     ],
     usage: { used: 3, steps: 2 },
   })
-  await shown('button', /，调用失败$/)
+  await shown('button', '展开fs.write，调用失败')
+  await gone('CONFLICT')
   await see('No change')
   await absent('button', /，已完成$/)
 })
@@ -179,6 +188,7 @@ it('separates a failed call from a failed conversation', async () => {
 it('scrolls very long output in its own box', async () => {
   const result = Array.from({ length: 2400 }, (_, i) => 'line ' + i).join('\n')
   view({ parts: [{ ...tool, status: 'done', result }], usage: { used: 1, steps: 1 } })
+  await click('展开fs.write，已完成')
   await see(/^line 0\s+line 1\s/)
   await gone(/line 2399$/)
 })

@@ -150,6 +150,7 @@ it('restores a saved conversation once and keeps its session for new and older t
   expect(vi.mocked(runAgent).mock.calls[0]![1]).toBe(latest.session)
   reply({ turns: [{ ...turn, message: 'previous question', parts: [tool] }] })
   await click('加载更早的消息')
+  await click('展开fs.read，已完成')
   await see('saved result')
   expect(payload()).toEqual({ agent: 'default', op: 'read', session: latest.session, before: 27 })
   const top = (value: string) =>
@@ -216,6 +217,8 @@ it('rejects saved approvals, retries failed reads and never offers to rerun a to
   reply({ turns: [interrupted], before: 18 })
   await click('重试')
   await see(/本轮对话已中断/)
+  await gone('saved result')
+  await click('展开fs.read，已完成')
   await see('saved result')
   await absent('button', '允许一次')
   await absent('button', '重试')

@@ -30,7 +30,8 @@ function keyed(turns: Turn[]) {
 /** Rough heights for rows that were never laid out. A real height replaces them on sight. */
 const textHeight = (text: string) =>
   22 * text.split('\n').reduce((n, s) => n + 1 + s.length / 50, 0)
-const partText = (part: Part) => (part.type === 'tool' ? (part.result ?? '') : part.text)
+/** Tool cards and reasoning are closed until the reader opens them. */
+const partText = (part: Part) => (part.type === 'text' ? part.text : '')
 
 /** Key its row by the message below. A key made from the date would survive at the top of an
  *  older page, and the list would hold that row in place instead of the text being read. */

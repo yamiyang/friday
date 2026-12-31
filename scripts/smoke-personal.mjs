@@ -347,9 +347,9 @@ try {
     await page.reload()
     await row(page, 'Friday').click()
     await message(page, '已拒绝此操作').waitFor()
-    // Only messages on screen are mirrored, so scroll back to the earlier failure.
+    // Only messages on screen are mirrored, so scroll back a little to the earlier failure.
     await page.mouse.move(700, 350)
-    await page.mouse.wheel(0, -600)
+    await page.mouse.wheel(0, -200)
     await failed(page).waitFor()
     await message(page, 'Local answer 12').waitFor()
   })

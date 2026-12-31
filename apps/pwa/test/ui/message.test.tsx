@@ -106,17 +106,20 @@ describe('sharpness', () => {
     const tool = { type: 'tool' as const, id: 'a', name: 'sandbox.exec', args: { command: 'date' } }
     const parts = [0, 1].map(() => ({ ...tool, status: 'done' as const, result: 'exit=0' }))
     const turn = { createdAt: 1, message: '', thinking: false, parts, usage: { used: 1, steps: 1 } }
+    const memories = [new Map(), new Map()]
     const item = { message: { id: '1', createdAt: 1800000000, text: '正文' }, onCopy: vi.fn() }
     mount(
       <Column>
         <MessageItem {...item} mine />
         {parts.map((_, i) => (
           <MessageItem {...item} mine={false} first={!i} last={!!i}>
-            <AgentPart turn={turn} index={i} memory={new Map()} vote={vi.fn()} reuse={vi.fn()} />
+            <AgentPart turn={turn} index={i} memory={memories[i]!} vote={vi.fn()} reuse={vi.fn()} />
           </MessageItem>
         ))}
       </Column>,
     )
+    await click('展开sandbox.exec，已完成')
+    await click('展开sandbox.exec，已完成')
     await count('button', '收起sandbox.exec，已完成', 2)
     await count('button', '复制', 4)
     expect(CanvasRenderingContext2D.prototype.drawImage).toHaveBeenCalled()
