@@ -122,7 +122,7 @@ test('a Being shows its state on its own and follows each turn live', async () =
   })
   // The details of a Being, such as its memories and budget, belong to the conversation.
   await vi.waitFor(() => expect(page.latest('default', session)!.data.being.at).toBeTruthy())
-  expect(page.latest('default', session)!.data.being.budget.interactive).toBe(819193)
+  expect(page.latest('default', session)!.data.being.budget.interactive).toBe(2457593)
   // A page that opens later sees the finished turn, too.
   const second = await f.follow()
   await vi.waitFor(() => expect(second.latest('default', session)!.data.being.tokens).toBe(7))
