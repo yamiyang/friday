@@ -1,4 +1,4 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, component, Row } from '@kinyo/ui'
 import { Trash2 } from 'lucide'
 import { deleteHistory, HistoryBusy, listHistory, type HistoryItem } from './history'
 import { listTime, previewText } from '../lib/format'
@@ -7,7 +7,7 @@ import { palette } from '../theme'
 import { Dialog } from '../components/Dialog'
 import { Alert, Button, IconButton, Line, Tap, Txt } from '../components/ui'
 
-export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
+export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
   const items = signal<HistoryItem[]>([])
   const before = signal<number | undefined>(undefined)
   const status = signal<'loading' | 'ready' | 'failed' | 'deleting'>('loading')

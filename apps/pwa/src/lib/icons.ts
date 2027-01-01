@@ -4,7 +4,7 @@ const paths = new Map<IconNode, string>()
 const circle = (x: number, y: number, r: number) =>
   `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 
-/** Motmot's Icon draws one SVG path. Lucide icons can also contain basic shapes. */
+/** Kinyo's Icon draws one SVG path. Lucide icons can also contain basic shapes. */
 export function iconPath(icon: IconNode): string {
   let path = paths.get(icon)
   if (path !== undefined) return path

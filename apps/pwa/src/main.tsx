@@ -1,4 +1,4 @@
-import { Column } from 'motmot'
+import { Column } from '@kinyo/ui'
 import { Dialogs, Main } from './App'
 import { Alert } from './components/ui'
 import { createDirect } from './direct'

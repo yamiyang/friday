@@ -1,4 +1,4 @@
-import { Column, mot, Row, ScrollView, Text, View, Input } from 'motmot'
+import { Column, component, Row, ScrollView, Text, View, Input } from '@kinyo/ui'
 import { Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
@@ -69,7 +69,7 @@ function Badge({ label }: { label: string }) {
   )
 }
 
-export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
+export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
   const query = signal('')
   return ({ chat }) => {
     const c = palette.value

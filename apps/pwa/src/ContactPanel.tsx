@@ -1,5 +1,5 @@
 import { chatInviteLink } from '@friday/core'
-import { Column, mot, Row } from 'motmot'
+import { Column, component, Row } from '@kinyo/ui'
 import {
   changeContacts,
   type BeingContact,
@@ -36,7 +36,7 @@ function security({ owner, kind, channel }: BeingContact) {
   return (owner ? '主人 · ' : kind === 'agent' ? 'Being · ' : '') + '端到端加密'
 }
 
-const AddContact = mot<{ busy: boolean; submit: Submit }>(({ signal }) => {
+const AddContact = component<{ busy: boolean; submit: Submit }>(({ signal }) => {
   const channel = signal<'chat' | 'web'>('chat')
   const id = signal('')
   const name = signal('')
@@ -160,7 +160,7 @@ const AddContact = mot<{ busy: boolean; submit: Submit }>(({ signal }) => {
   }
 })
 
-const Rights = mot<{ contact: BeingContact; book: Enabled; busy: boolean; submit: Submit }>(
+const Rights = component<{ contact: BeingContact; book: Enabled; busy: boolean; submit: Submit }>(
   ({ signal }) => {
     const open = signal(false)
     return ({ contact, book, busy, submit }) => {
@@ -314,7 +314,7 @@ const Open = ({
 }
 
 /** Who a Being may talk to. It stays silent until its owner brings it online. */
-export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ signal, onMount }) => {
+export const ContactPanel = component<{ agent: AgentProfile; direct: Direct }>(({ signal, onMount }) => {
   const book = signal<ContactBook | undefined>(undefined)
   const problem = signal<'' | 'read' | 'save'>('')
   const busy = signal(false)

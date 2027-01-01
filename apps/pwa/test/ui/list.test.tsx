@@ -1,4 +1,4 @@
-import { Column, mot, signal, type Handle } from 'motmot'
+import { Column, component, signal, type Handle } from '@kinyo/ui'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Disclosure, Txt } from '../../src/components/ui'
@@ -25,7 +25,7 @@ afterEach(() => {
 
 const TOTAL = 400
 const live = new Set<string>()
-const Row = mot<{ name: string; height: number }>(({ onMount }) => {
+const Row = component<{ name: string; height: number }>(({ onMount }) => {
   let id = ''
   onMount(() => {
     live.add(id)
@@ -51,7 +51,7 @@ const range = (from: number, to: number, height?: number) =>
 function list(first: Item[]) {
   live.clear()
   const items = signal(first)
-  const Host = mot(({ ref }) => {
+  const Host = component(({ ref }) => {
     const target = ref<Handle>()
     return () => <MessageList items={items.value} list={target} />
   })

@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  motmot-ui@2.0.0-dev.1: e65edc1727c6a41fdb04d0f28185c0fdf960059a55b05c11fd3bd4b46af9e437
+  '@kinyo/ui@2.0.0-dev.11': 121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27
 
 importers:
 
@@ -68,24 +68,15 @@ importers:
       '@friday/store-idb':
         specifier: workspace:*
         version: link:../../packages/store-idb
+      '@kinyo/ui':
+        specifier: 2.0.0-dev.11
+        version: 2.0.0-dev.11(patch_hash=121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27)(react@19.3.1)
       dexie:
         specifier: ^4.4.7
         version: 4.4.7
       lucide:
         specifier: ^1.96.0
         version: 1.96.0
-      motmot:
-        specifier: file:../../vendor/motmot-2.0.0-dev.8-2392ba9.tgz
-        version: file:vendor/motmot-2.0.0-dev.8-2392ba9.tgz(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot-ui@2.0.0-dev.1)(react@19.3.1)
-      motmot-layout:
-        specifier: file:../../vendor/motmot-layout-2.0.0-dev.0.tgz
-        version: file:vendor/motmot-layout-2.0.0-dev.0.tgz
-      motmot-text:
-        specifier: file:../../vendor/motmot-text-2.0.0-dev.0.tgz
-        version: file:vendor/motmot-text-2.0.0-dev.0.tgz
-      motmot-ui:
-        specifier: file:../../vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz
-        version: file:vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz(patch_hash=e65edc1727c6a41fdb04d0f28185c0fdf960059a55b05c11fd3bd4b46af9e437)(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot@2.0.0-dev.8)
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -961,6 +952,17 @@ packages:
     hasBin: true
     bundledDependencies:
       - '@kinyo/harness'
+
+  '@kinyo/ui@2.0.0-dev.11':
+    resolution: {integrity: sha512-walb0JlCmLpO28CSfR4oiS1lmOa1eA4PsNuNN2gF9SmwqTvV656RiHKCauNfhmphCjOu9byEwznD/xsgx0HyWA==}
+    peerDependencies:
+      react: ^19.3.0
+      react-reconciler: 0.34.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-reconciler:
+        optional: true
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
@@ -2301,37 +2303,6 @@ packages:
 
   mlly@1.8.2:
     resolution: {integrity: sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==}
-
-  motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz:
-    resolution: {integrity: sha512-K0X0B1ltTOZ+QxqFjJ3veuOnudOv6oShV71N3sjVv+407r8HFykTPPrxmLaG0ZIbKBTHFOK+KXaMvDYpKoFJOg==, tarball: file:vendor/motmot-layout-2.0.0-dev.0.tgz}
-    version: 2.0.0-dev.0
-
-  motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz:
-    resolution: {integrity: sha512-wN4YxiQB3hvcoSJ+ZjLuOz61ZjzrW08CR4BtCnSPP3F75E8O0epllLF+IyUr3xiRA7J/p8CHq88ms/yqic5tvQ==, tarball: file:vendor/motmot-text-2.0.0-dev.0.tgz}
-    version: 2.0.0-dev.0
-
-  motmot-ui@file:vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz:
-    resolution: {integrity: sha512-8oX577Jzy34e3tzBIlqdexT5FGjIzoLKpILCrNxkxIPJMV39eygn+us0KSwP1BzgdKICTWbtREzqUhhN81CCsg==, tarball: file:vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz}
-    version: 2.0.0-dev.1
-    peerDependencies:
-      motmot: ^2.0.0-dev.0
-      motmot-layout: ^2.0.0-dev.0
-      motmot-text: ^2.0.0-dev.0
-
-  motmot@file:vendor/motmot-2.0.0-dev.8-2392ba9.tgz:
-    resolution: {integrity: sha512-UIUhenvrfyTpxPeoZd/32vVQa4KeCxrLkreQQJX97NOvbWbcPNbygoQEQCgwZsUN34xUm5n+ETlTCfkyuUtTxg==, tarball: file:vendor/motmot-2.0.0-dev.8-2392ba9.tgz}
-    version: 2.0.0-dev.8
-    peerDependencies:
-      motmot-layout: ^2.0.0-dev.0
-      motmot-react: ^2.0.0-dev.1
-      motmot-text: ^2.0.0-dev.0
-      motmot-ui: ^2.0.0-dev.1
-      react: ^19.3.0
-    peerDependenciesMeta:
-      motmot-react:
-        optional: true
-      react:
-        optional: true
 
   mrmime@2.0.1:
     resolution: {integrity: sha512-Y3wQdFg2Va6etvQ5I82yUhGdsKrcYox6p7FfL1LbK2J4V01F9TGlepTIhnK24t7koZibmg82KGglhA1XK5IsLQ==}
@@ -3962,6 +3933,10 @@ snapshots:
 
   '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.5.tgz': {}
 
+  '@kinyo/ui@2.0.0-dev.11(patch_hash=121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27)(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
@@ -5426,24 +5401,6 @@ snapshots:
       pathe: 2.0.3
       pkg-types: 1.3.1
       ufo: 1.6.4
-
-  motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz: {}
-
-  motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz: {}
-
-  motmot-ui@file:vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz(patch_hash=e65edc1727c6a41fdb04d0f28185c0fdf960059a55b05c11fd3bd4b46af9e437)(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot@2.0.0-dev.8):
-    dependencies:
-      motmot: file:vendor/motmot-2.0.0-dev.8-2392ba9.tgz(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot-ui@2.0.0-dev.1)(react@19.3.1)
-      motmot-layout: file:vendor/motmot-layout-2.0.0-dev.0.tgz
-      motmot-text: file:vendor/motmot-text-2.0.0-dev.0.tgz
-
-  motmot@file:vendor/motmot-2.0.0-dev.8-2392ba9.tgz(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot-ui@2.0.0-dev.1)(react@19.3.1):
-    dependencies:
-      motmot-layout: file:vendor/motmot-layout-2.0.0-dev.0.tgz
-      motmot-text: file:vendor/motmot-text-2.0.0-dev.0.tgz
-      motmot-ui: file:vendor/motmot-ui-2.0.0-dev.1-ddefc4c.tgz(patch_hash=e65edc1727c6a41fdb04d0f28185c0fdf960059a55b05c11fd3bd4b46af9e437)(motmot-layout@file:vendor/motmot-layout-2.0.0-dev.0.tgz)(motmot-text@file:vendor/motmot-text-2.0.0-dev.0.tgz)(motmot@2.0.0-dev.8)
-    optionalDependencies:
-      react: 19.3.1
 
   mrmime@2.0.1: {}
 

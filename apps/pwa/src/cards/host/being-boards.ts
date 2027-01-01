@@ -5,7 +5,7 @@ import {
   type Board,
   type Card,
 } from '@friday/schema'
-import { signal } from 'motmot'
+import { signal } from '@kinyo/ui'
 import { postPersonal, readPersonal } from '../../personal'
 
 type Boards = Record<string, Board>

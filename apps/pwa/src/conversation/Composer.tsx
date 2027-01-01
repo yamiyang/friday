@@ -1,4 +1,4 @@
-import { Column, mot, Row, Textarea, type Node } from 'motmot'
+import { Column, component, Row, Textarea, type Node } from '@kinyo/ui'
 import { X } from 'lucide'
 import type { Draft, LocalDraft } from '../lib/drafts'
 import { palette, themeOf } from '../theme'
@@ -15,8 +15,8 @@ export interface ComposerProps {
   maxLength?: number
 }
 
-/** Mount one instance per draft key. Motmot's editor already ignores Enter during IME input. */
-export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
+/** Mount one instance per draft key. Kinyo's editor already ignores Enter during IME input. */
+export const Composer = component<ComposerProps>(({ signal, onMount }) => {
   const text = signal('')
   const storageError = signal(false)
   const sending = signal(false)

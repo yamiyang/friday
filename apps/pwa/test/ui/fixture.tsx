@@ -1,6 +1,6 @@
 import { createIdentity } from '@friday/core'
 import type { Board } from '@friday/schema'
-import { mot, signal, type Child, type Node } from 'motmot'
+import { component, signal, type Child, type Node } from '@kinyo/ui'
 import { vi } from 'vitest'
 import { Dialogs, Main } from '../../src/App'
 import type { Direct, DirectState } from '../../src/direct'
@@ -99,7 +99,7 @@ export const openRow = (name: string) => click(row(name))
 /** Render from a signal so a test can change props in place. */
 export function live<T>(initial: T, view: (props: T) => Child) {
   const props = signal(initial)
-  const Host = mot(() => () => view(props.value) as Node)
+  const Host = component(() => () => view(props.value) as Node)
   mount(<Host />)
   return {
     set(next: Partial<T>) {

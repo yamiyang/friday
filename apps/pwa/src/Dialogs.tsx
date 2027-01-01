@@ -1,5 +1,4 @@
-import { Column, Control, mot, Row, View } from 'motmot'
-import { Image } from 'motmot-ui'
+import { Column, component, Image, Row, View } from '@kinyo/ui'
 import QRCode from 'qrcode'
 import { probe, type AgentConfig, type AgentInfo } from './conversation/agent'
 import { Alert, Avatar, Button, Choice, CopyButton, Disclosure, Field, Txt } from './components/ui'
@@ -16,7 +15,7 @@ const Hint = ({ children }: { children: string; key?: string }) => (
   </Txt>
 )
 
-export const Connect = mot<{ link?: Connection; onChange: (v?: Connection) => void }>(
+export const Connect = component<{ link?: Connection; onChange: (v?: Connection) => void }>(
   ({ signal, onCleanup }) => {
     const url = signal(location.origin + '/agent')
     const token = signal('')
@@ -92,7 +91,7 @@ export const Connect = mot<{ link?: Connection; onChange: (v?: Connection) => vo
   },
 )
 
-export const Invite = mot<{ link: string }>(({ signal, onMount }) => {
+export const Invite = component<{ link: string }>(({ signal, onMount }) => {
   const image = signal('')
   let target = ''
   onMount(() => {
@@ -109,10 +108,11 @@ export const Invite = mot<{ link: string }>(({ signal, onMount }) => {
       <Column className="gap-3">
         <Txt>分享给想聊天的人。对方打开链接后，确认添加即可开始加密私聊。</Txt>
         {image.value && (
-          <Control
+          <Image
             key="code"
-            component={Image}
-            props={{ src: image.value, radius: 8, fit: 'contain' }}
+            src={image.value}
+            radius={8}
+            fit="contain"
             semantics={{ role: 'img', name: '邀请二维码' }}
             className="w-[190px] h-[190px]"
             alignSelf="center"
@@ -127,7 +127,7 @@ export const Invite = mot<{ link: string }>(({ signal, onMount }) => {
   }
 })
 
-export const Add = mot<{ direct: Direct; invite: string; open: (id: string) => void }>(
+export const Add = component<{ direct: Direct; invite: string; open: (id: string) => void }>(
   ({ signal }) => {
     const typed = signal<string | undefined>(undefined)
     const alias = signal('')
@@ -182,7 +182,7 @@ export const Add = mot<{ direct: Direct; invite: string; open: (id: string) => v
   },
 )
 
-const Restore = mot<{ reload: () => void }>(({ signal }) => {
+const Restore = component<{ reload: () => void }>(({ signal }) => {
   const secret = signal('')
   const consent = signal(false)
   const failed = signal(false)
@@ -228,7 +228,7 @@ const Restore = mot<{ reload: () => void }>(({ signal }) => {
   }
 })
 
-export const Profile = mot<{ direct: Direct; close: () => void; reload: () => void }>(
+export const Profile = component<{ direct: Direct; close: () => void; reload: () => void }>(
   ({ signal }) => {
     const typed = signal<string | undefined>(undefined)
     const shown = signal(false)

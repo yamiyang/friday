@@ -1,5 +1,5 @@
 import { renderCard, type Card, type CardView, type Slot, type Tone } from '@friday/schema'
-import { Column, mot, Paint, Row, ScrollView, View, type Node } from 'motmot'
+import { Column, component, Paint, Row, ScrollView, View, type Node } from '@kinyo/ui'
 import type { BoardPair } from '../../direct'
 import { palette, SANS } from '../../theme'
 import { Markdown } from '../../components/Markdown'
@@ -49,7 +49,7 @@ function Gauge({ label, text, value }: { label: string; text: string; value: num
   )
 }
 
-/** Motmot lays out one line per row, so split the grid into lines. */
+/** Kinyo lays out one line per row, so split the grid into lines. */
 function lines(columns: number, cells: CardView[]) {
   const starts = cells.flatMap((_, i) => (i % columns ? [] : [i]))
   return starts.map((start) => (
@@ -187,7 +187,7 @@ const pageOf = (card: Card) => card.name ?? '主页'
 export const pagesOf = (boards?: BoardPair) => [...new Set(cardsIn(boards, 'panel').map(pageOf))]
 
 /** One page of the panel. */
-export const Page = mot<{ boards: BoardPair; name: string }>(() => ({ boards, name }) => {
+export const Page = component<{ boards: BoardPair; name: string }>(() => ({ boards, name }) => {
   const cards = cardsIn(boards, 'panel').filter((card) => pageOf(card) === name)
   const views = viewsOf(boards, cards)
   return (
@@ -208,7 +208,7 @@ export const Page = mot<{ boards: BoardPair; name: string }>(() => ({ boards, na
 })
 
 /** Cards of one person or agent. The slot, not the card, decides how much room there is. */
-export const Cards = mot<{ boards?: BoardPair; slot: 'name.right' | 'composer.top' }>(
+export const Cards = component<{ boards?: BoardPair; slot: 'name.right' | 'composer.top' }>(
   () =>
     ({ boards, slot }) => {
       const views = boards ? viewsOf(boards, cardsIn(boards, slot)) : []

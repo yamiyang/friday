@@ -9,7 +9,7 @@ import {
   type Card,
 } from '@friday/schema'
 import { Trash2 } from 'lucide'
-import { Column, mot, Row, Textarea } from 'motmot'
+import { Column, component, Row, Textarea } from '@kinyo/ui'
 import { templates, type Scope } from '../templates'
 import type { Chat } from '../../model'
 import { themeOf } from '../../theme'
@@ -24,7 +24,7 @@ const places: Record<Card['slot'], string> = {
 }
 
 /** Edits the boards behind the open conversation: my own, or those of a local Being. */
-export const CardEditor = mot<{ chat: Chat }>(({ signal }) => {
+export const CardEditor = component<{ chat: Chat }>(({ signal }) => {
   const scope = signal<Scope>('public')
   return ({ chat }) => {
     const target = chat.boardTarget()
@@ -50,7 +50,7 @@ export const CardEditor = mot<{ chat: Chat }>(({ signal }) => {
   }
 })
 
-const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
+const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
   const data = signal<string | undefined>(undefined)
   const cards = signal<string | undefined>(undefined)
   const problem = signal('')

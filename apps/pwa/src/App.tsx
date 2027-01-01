@@ -1,4 +1,4 @@
-import { Column, mot, Paint, Row, View } from 'motmot'
+import { Column, component, Paint, Row, View } from '@kinyo/ui'
 import { CardEditor } from './cards/host/CardEditor'
 import { CardPanel } from './cards/host/CardPanel'
 import { ChatView } from './conversation/ChatView'
@@ -14,7 +14,7 @@ import { narrow, palette } from './theme'
 
 type Props = { chat: Chat }
 
-export const Main = mot<{ shell: Shell }>(() => ({ shell }) => {
+export const Main = component<{ shell: Shell }>(() => ({ shell }) => {
   const c = palette.value
   const chat = shell.chat.value
   return (
@@ -24,7 +24,7 @@ export const Main = mot<{ shell: Shell }>(() => ({ shell }) => {
   )
 })
 
-const Loading = mot<{ shell: Shell }>(() => ({ shell }) => (
+const Loading = component<{ shell: Shell }>(() => ({ shell }) => (
   <Column className="p-6 flex-1 gap-4 items-center justify-center">
     {shell.failed.value ? (
       <>
@@ -46,8 +46,7 @@ const Loading = mot<{ shell: Shell }>(() => ({ shell }) => (
 
 const SIDEBAR = 300
 const RADIUS = 12
-/** Motmot styles have neither borders nor single rounded corners. This covers the square corner
- *  of the main pane and joins its left and top lines with an arc. */
+/** Join the main pane’s left and top rules with a single rounded corner. */
 function Corner() {
   const c = palette.value
   return (
@@ -76,7 +75,7 @@ function Corner() {
   )
 }
 
-const Workspace = mot<Props>(() => ({ chat }) => {
+const Workspace = component<Props>(() => ({ chat }) => {
   const c = palette.value
   const selected = chat.selected.value
   const known = !!chat.peerOf() || chat.agents().some((a) => a.id === selected)
@@ -116,7 +115,7 @@ const Workspace = mot<Props>(() => ({ chat }) => {
   )
 })
 
-const Toast = mot<Props>(() => ({ chat }) => {
+const Toast = component<Props>(() => ({ chat }) => {
   const c = palette.value
   if (!chat.toast.value) return null
   return (
@@ -130,7 +129,7 @@ const Toast = mot<Props>(() => ({ chat }) => {
   )
 })
 
-export const Dialogs = mot<{ shell: Shell }>(() => ({ shell }) => {
+export const Dialogs = component<{ shell: Shell }>(() => ({ shell }) => {
   const chat = shell.chat.value
   if (chat?.cardDialog.value) return chat.cardDialog.value
   const panel = chat?.panel.value
@@ -145,7 +144,7 @@ export const Dialogs = mot<{ shell: Shell }>(() => ({ shell }) => {
   )
 })
 
-const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
+const Body = component<Props & { close: () => void }>(() => ({ chat, close }) => {
   const share = () => chat.show('我的邀请链接')
   const personal = chat.personal.value
   switch (chat.panel.value) {

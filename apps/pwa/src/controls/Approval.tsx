@@ -1,11 +1,11 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, component, Row } from '@kinyo/ui'
 import { ShieldAlert } from 'lucide'
 import { Alert, Button, Card, Disclosure, Txt } from '../components/ui'
 import { agentErrorCode } from '../conversation/agent'
 import type { Approval } from '../conversation/timeline'
 import { visible } from './ConsentCard'
 export type Vote = (id: string, allow: boolean) => Promise<void>
-export const ApprovalControl = mot<{ request: Approval; vote: Vote }>(({ signal }) => {
+export const ApprovalControl = component<{ request: Approval; vote: Vote }>(({ signal }) => {
   const choice = signal<boolean | undefined>(undefined)
   const failed = signal('')
   return ({ request, vote }) => {

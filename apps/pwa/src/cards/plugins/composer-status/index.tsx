@@ -1,4 +1,4 @@
-import { mot, Paint, Row } from 'motmot'
+import { component, Paint, Row } from '@kinyo/ui'
 import { ChevronRight } from 'lucide'
 import { Icon, Line, TextTap } from '../../../components/ui'
 import { loadComposerState, type ComposerState } from '../../../personal'
@@ -46,7 +46,7 @@ function Ring({ context }: { context?: ComposerState['context'] }) {
   )
 }
 
-export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
+export const ComposerStatus = component<Props>(({ signal, onMount }) => {
   const status = signal<ComposerState | undefined>(undefined)
   let agent: string
   let session: string | undefined
@@ -81,7 +81,7 @@ export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
     const c = palette.value
     return (
       <Row
-        // Motmot's textarea places the first glyph 13 px from its edge.
+        // Kinyo's textarea places the first glyph 13 px from its edge.
         className="h-8 shrink-0 items-center gap-2.5 px-[13px]"
         semantics={{ role: 'group', name: '会话状态' }}
       >

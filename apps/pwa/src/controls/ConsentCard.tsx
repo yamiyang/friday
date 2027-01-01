@@ -1,4 +1,4 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, component, Row } from '@kinyo/ui'
 import { ShieldAlert } from 'lucide'
 import type { ConsentMessage } from '../direct'
 import { palette } from '../theme'
@@ -23,7 +23,7 @@ const Detail = ({ label, value }: { key?: string; label: string; value: string }
 )
 
 /** The owner of a Body decides here. Everything the signature covers and that matters is shown. */
-export const ConsentCard = mot<{
+export const ConsentCard = component<{
   request: ConsentMessage
   from: string
   known: boolean

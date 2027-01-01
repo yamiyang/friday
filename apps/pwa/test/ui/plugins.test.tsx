@@ -1,4 +1,4 @@
-import { Column } from 'motmot'
+import { Column } from '@kinyo/ui'
 import { page } from 'vitest/browser'
 import { Txt } from '../../src/components/ui'
 import { afterEach, expect, it, vi } from 'vitest'

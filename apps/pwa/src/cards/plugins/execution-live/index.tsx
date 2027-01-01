@@ -1,4 +1,4 @@
-import { mot, Row, ScrollView } from 'motmot'
+import { component, Row, ScrollView } from '@kinyo/ui'
 import { z } from 'zod'
 import type { MessagePlugin } from '../../host/message'
 import { Card, Line, Txt } from '../../../components/ui'
@@ -26,7 +26,7 @@ const projection = z.object({
 })
 type Snapshot = z.infer<typeof projection>['execution']
 
-const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
+const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
   const scroller = ref()
   const feed = createFeed()
   const rows = signal(feed.rows.slice())

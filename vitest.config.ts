@@ -27,14 +27,14 @@ export default defineConfig({
         },
       },
       {
-        // The interface is drawn by Motmot, so it needs a real canvas and real input events.
+        // The interface is drawn by Kinyo, so it needs a real canvas and real input events.
         root: 'apps/pwa',
         // Scan the app up front. A late discovery would reload the page during a test.
         optimizeDeps: {
           entries: ['src/main.tsx', 'test/ui/*.tsx'],
           // Bundle the core here. The node project already measures its coverage, and merging
           // a second source map of the same file reports covered statements as missed.
-          include: ['motmot/jsx-dev-runtime', '@friday/core'],
+          include: ['@kinyo/ui/jsx-dev-runtime', '@friday/core'],
           // Vite does not notice source changes in bundled workspace packages.
           force: true,
         },

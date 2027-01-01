@@ -246,14 +246,23 @@ it('limits text, shows the quoted message and prevents duplicate sends', async (
 it('lets the entire composer accept input and sends only on Enter', async () => {
   const { onSend } = await setup()
   const field = await one('textbox', '消息')
-  const { right, width } = field.element().getBoundingClientRect()
-  const canvas = canvasOf('stage').getBoundingClientRect()
-  expect(right).toBeCloseTo(canvas.right, 0)
+  const { right, width, top } = field.element().getBoundingClientRect()
+  const canvas = canvasOf('stage')
+  const bounds = canvas.getBoundingClientRect()
+  const ratio = canvas.width / bounds.width
+  const rgba = (x: number) => [
+    ...canvas
+      .getContext('2d')!
+      .getImageData(Math.round(x * ratio), Math.round((top - bounds.top + 64) * ratio), 1, 1).data,
+  ]
+  expect(right).toBeCloseTo(bounds.right, 0)
+  expect(rgba(width / 2)).toEqual([0, 0, 0, 0])
   await absent('button', '发送')
   await field.click({ position: { x: width - 6, y: 24 } })
   await expect.poll(() => editor().getAttribute('aria-label')).toBe('消息')
   await press('first{Shift>}{Enter}{/Shift}second')
   await holds('消息', 'first\nsecond')
+  expect(rgba(width - 1)).toEqual([0, 0, 0, 0])
   expect(onSend).not.toHaveBeenCalled()
   await enter()
   await holds('消息', '')

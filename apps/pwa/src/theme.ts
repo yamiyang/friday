@@ -1,5 +1,5 @@
-import { computed, signal } from 'motmot'
-import type { Theme } from 'motmot-ui'
+import { computed, signal } from '@kinyo/ui'
+import type { Theme } from '@kinyo/ui'
 
 const day = {
   bg: '#f7f5ef',
@@ -52,7 +52,7 @@ export const palette = computed(() => (dark.value ? night : day))
 export const narrow = computed(() => viewport.value.width <= 760)
 
 export type Tone = 'primary' | 'outline' | 'ghost' | 'danger'
-/** Motmot controls take their colours from a theme object. Reuse one object per tone. */
+/** Kinyo controls take their colours from a theme object. Reuse one object per tone. */
 const themes = computed(() => {
   const c = palette.value
   const outline: Partial<Theme> = {

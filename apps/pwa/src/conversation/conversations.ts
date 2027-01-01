@@ -1,4 +1,4 @@
-import { signal } from 'motmot'
+import { signal } from '@kinyo/ui'
 import type { ChatMessage, TurnIds } from '@friday/schema'
 import { readHistory } from './history'
 import {

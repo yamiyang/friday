@@ -1,28 +1,24 @@
 import {
   Button as NativeButton,
   Column,
-  Control,
+  component,
+  Icon as IconElement,
+  Image,
   Input,
+  Pressable,
   Row,
+  Select,
+  signal,
   Text,
+  Typography,
   View,
-  mot,
   type Children,
   type EditorProps,
   type Semantics,
   type Style,
-  signal,
-} from 'motmot'
-import type { Brush } from 'motmot/core'
-import {
-  Button as ButtonElement,
-  Checkbox,
-  Icon as IconElement,
-  Image,
-  Select,
-  Typography,
   type ToggleProps,
-} from 'motmot-ui'
+} from '@kinyo/ui'
+import { usePressable } from '@kinyo/ui/layers'
 import { ChevronRight, type IconNode } from 'lucide'
 import { announce } from '../host'
 import { avatarUrl } from '../lib/avatar'
@@ -75,15 +71,12 @@ export function Line({
 }) {
   const lineHeight = Math.round(size * 1.45)
   return (
-    <Control
-      component={Typography}
-      props={{
-        text: children,
-        font: `${weight} ${size}pr ${SANS}`,
-        color,
-        lineHeight,
-        maxLines: 1,
-      }}
+    <Typography
+      text={children}
+      font={`${weight} ${size}pr ${SANS}`}
+      color={color}
+      lineHeight={lineHeight}
+      maxLines={1}
       semantics={{ role, name: children }}
       height={lineHeight}
       {...style}
@@ -101,9 +94,10 @@ export function Icon({
   color?: string
 }) {
   return (
-    <Control
-      component={IconElement}
-      props={{ path: iconPath(icon), color, strokeWidth: 2 }}
+    <IconElement
+      path={iconPath(icon)}
+      color={color}
+      strokeWidth={2}
       width={size}
       height={size}
       className="shrink-0"
@@ -113,50 +107,16 @@ export function Icon({
 
 export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?: number }) {
   return (
-    <Control
-      component={Image}
-      props={{
-        src: avatarUrl(seed),
-        radius: size / 2,
-        alt: '',
-        theme: { soft: palette.value.hover, muted: 'transparent' },
-      }}
+    <Image
+      src={avatarUrl(seed)}
+      radius={size / 2}
+      alt=""
+      theme={{ soft: palette.value.hover, muted: 'transparent' }}
       width={size}
       height={size}
       className="shrink-0"
     />
   )
-}
-
-/** Retain Motmot's pointer, keyboard and semantic actions with a focus-only outline. */
-class TextHotspot extends ButtonElement {
-  protected paintFocus(b: Brush) {
-    if (!this.showFocus) return
-    const { width, height } = this.config
-    b.circleRect([1, 1, width - 2, height - 2, 7], {
-      strokeStyle: this.props.theme!.accent,
-      lineWidth: 1.5 * this.PR,
-    })
-  }
-
-  override render() {
-    return (b: Brush) => this.paintFocus(b)
-  }
-}
-
-class Hotspot extends TextHotspot {
-  override render() {
-    return (b: Brush) => {
-      const { width, height } = this.config
-      const active = !this.props.disabled && (this.state.hover || this.state.focused)
-      const heat = this.spring('hover', active ? 1 : 0, 40)
-      const fillStyle = this.props.theme!.accent
-      const box = [0, 0, width, height, 8]
-      if (heat) b.circleRect(box, { fillStyle, globalAlpha: 0.06 * heat })
-      if (this.held) b.circleRect(box, { fillStyle, globalAlpha: 0.08 })
-      this.paintFocus(b)
-    }
-  }
 }
 
 export type TapProps = Style & {
@@ -180,21 +140,23 @@ export function Tap({
   ...style
 }: TapProps & { variant?: 'surface' | 'text'; onHoverChange?: (hovered: boolean) => void }) {
   return (
-    <View key={key} style={style} onHoverChange={onHoverChange}>
-      <View semantics={{ private: true }} className="grow">
-        {children}
-      </View>
-      <Control
-        component={variant === 'text' ? TextHotspot : Hotspot}
-        testId={testId}
-        props={{ text: label, action: onClick, disabled, theme: themeOf('outline') }}
-        className="absolute left-0 top-0 right-0 bottom-0"
-      />
-    </View>
+    <Pressable
+      key={key}
+      label={label}
+      onClick={onClick}
+      disabled={disabled}
+      testId={testId}
+      theme={themeOf('outline')}
+      style={style}
+      className={variant === 'text' ? 'hover:bg-transparent active:bg-transparent' : undefined}
+      onHoverChange={onHoverChange}
+    >
+      {children}
+    </Pressable>
   )
 }
 
-export const TextTap = mot<
+export const TextTap = component<
   Omit<TapProps, 'children' | 'disabled'> & { renderLabel: (color: string) => Children }
 >(({ signal }) => {
   const hovered = signal(false)
@@ -280,7 +242,7 @@ export function Field({ label, ...props }: Style & EditorProps & { label: string
 }
 
 /** Speak the message when it appears. The text itself stays in the canvas semantics. */
-export const Alert = mot<{ text: string; color?: string }>(({ onMount }) => {
+export const Alert = component<{ text: string; color?: string }>(({ onMount }) => {
   let latest = ''
   onMount(() => announce(latest))
   return ({ text, color = palette.value.err }) => {
@@ -295,7 +257,7 @@ export const Alert = mot<{ text: string; color?: string }>(({ onMount }) => {
 
 export const Rule = () => <View className="h-[1px] shrink-0" backgroundColor={palette.value.line} />
 
-/** Motmot styles have no border. A one pixel inset draws it with the parent's background. */
+/** Inset the card contents by one pixel to reveal the border. */
 export function Card({
   children,
   color = palette.value.line,
@@ -313,7 +275,7 @@ export function Card({
 
 export function Track({ value, height = 5 }: { value: number; height?: number }) {
   const c = palette.value
-  // Motmot fails to draw a layer narrower than one pixel, so round like the label beside it.
+  // Keep the painted share consistent with the rounded value in the label.
   const share = Math.round(Math.max(0, Math.min(1, value)) * 100)
   return (
     <View height={height} borderRadius={height / 2} backgroundColor={c.line}>
@@ -331,7 +293,7 @@ export function Track({ value, height = 5 }: { value: number; height?: number })
 }
 
 /** Keep a manual toggle until the requested state itself changes. */
-export const Disclosure = mot<{
+export const Disclosure = component<{
   open?: boolean
   title: string
   detail?: string
@@ -384,38 +346,41 @@ const chevronDown: IconNode = [['path', { d: 'm6 9 6 6 6-6' }]]
 interface ChoiceProps extends ToggleProps {
   round?: boolean
 }
-/** Motmot's Checkbox with a full-row target. Radio groups reuse it with a round mark. */
-class ChoiceElement extends Checkbox {
-  declare readonly props: ChoiceProps
-  override render() {
-    return (b: Brush) => {
-      const { value, round, disabled } = this.props
-      const { height, width } = this.config
-      const t = this.props.theme!
+// Whole-row toggles use the same press and focus behavior as Kinyo's Checkbox.
+const ChoiceLayer = component<ChoiceProps>(
+  'layer',
+  (scope) => {
+    const ui = usePressable(scope)
+    ui.activate = () => ui.props.onChange(!ui.props.value)
+    return (b) => {
+      const { value, round, disabled } = ui.props
+      const { height, width } = ui.config
+      const t = ui.props.theme!
       const globalAlpha = disabled ? 0.5 : 1
       const y = height / 2 - 8
-      if (!disabled && (this.state.hover || this.state.focused))
+      if (!disabled && (ui.hovered || ui.focused))
         b.circleRect([0, 0, width, height, 8], { fillStyle: t.accent, globalAlpha: 0.06 })
       b.circleRect([8, y, 16, 16, round ? 8 : 4], {
         fillStyle: value ? t.accent : t.surface,
         strokeStyle: value ? t.accent : t.border,
-        lineWidth: 1.5 * this.PR,
+        lineWidth: 1.5 * ui.PR,
         globalAlpha,
       })
-      const pen = { strokeStyle: t.surface, lineWidth: 2 * this.PR, lineCap: 'round' as const }
+      const pen = { strokeStyle: t.surface, lineWidth: 2 * ui.PR, lineCap: 'round' as const }
       if (value && round) b.circle([16, height / 2, 3], { fillStyle: t.surface })
       else if (value) {
         b.line([12, y + 8, 15, y + 11], pen)
         b.line([15, y + 11, 20, y + 5], pen)
       }
-      if (this.showFocus)
+      if (ui.showFocus)
         b.circleRect([1, 1, width - 2, height - 2, 7], {
           strokeStyle: t.accent,
-          lineWidth: 1.5 * this.PR,
+          lineWidth: 1.5 * ui.PR,
         })
     }
-  }
-}
+  },
+  { focusable: true },
+)
 
 export function Choice({
   label,
@@ -440,12 +405,17 @@ export function Choice({
           )}
         </Column>
       </Row>
-      <Control
-        component={ChoiceElement}
+      <ChoiceLayer
+        {...props}
         testId={testId}
-        semantics={{ name: hint ? label + '，' + hint : label }}
-        props={{ ...props, theme: themeOf('field') }}
-        className="absolute left-0 top-0 right-0 bottom-0"
+        semantics={{
+          role: 'checkbox',
+          checked: props.value,
+          name: hint ? label + '，' + hint : label,
+        }}
+        theme={themeOf('field')}
+        position="absolute"
+        coverPadding
       />
     </View>
   )
@@ -468,10 +438,10 @@ export function Picker({
       <Txt fontSize={13} semantics={{ private: true }}>
         {label}
       </Txt>
-      <Control
-        component={Select}
+      <Select
+        {...props}
         semantics={{ name: label + '，' + current.label }}
-        props={{ ...props, theme: themeOf('field') }}
+        theme={themeOf('field')}
         height={40}
       />
     </Column>
@@ -517,7 +487,7 @@ export function TabBar<T extends string>({
   )
 }
 
-export const CopyButton = mot<{ value: string; label?: string }>(({ signal, onCleanup }) => {
+export const CopyButton = component<{ value: string; label?: string }>(({ signal, onCleanup }) => {
   const status = signal('')
   let timer: ReturnType<typeof setTimeout>
   onCleanup(() => clearTimeout(timer))

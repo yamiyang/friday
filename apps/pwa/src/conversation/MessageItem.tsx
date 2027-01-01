@@ -1,4 +1,4 @@
-import { Column, Row, View, type Children, type Node } from 'motmot'
+import { Column, Row, View, type Children, type Node } from '@kinyo/ui'
 import type { ChatMessage } from '@friday/core'
 import type { Memory } from '../lib/memory'
 import { Copy, Reply } from 'lucide'

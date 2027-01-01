@@ -1,0 +1,38 @@
+diff --git a/dist/vendor/controls/theme.d.ts b/dist/vendor/controls/theme.d.ts
+--- a/dist/vendor/controls/theme.d.ts
++++ b/dist/vendor/controls/theme.d.ts
+@@ -1,4 +1,6 @@
+ export interface Theme {
++    /** Set false to omit the editor background and outline. */
++    fieldChrome?: boolean;
+     /** Opt in to inset focus rings and elevated menus. Defaults to flat. */
+     appearance?: 'flat' | 'web';
+     accent: string;
+diff --git a/dist/vendor/controls/input.js b/dist/vendor/controls/input.js
+--- a/dist/vendor/controls/input.js
++++ b/dist/vendor/controls/input.js
+@@ -259,14 +259,16 @@
+         ui.shift = Math.max(0, Math.min(dx, Math.max(ui.shift, dx - contentWidth + 3)));
+         const visible = ui.multiline ? Math.max(1, Math.floor((h - top - bottom + 4) / lineHeight)) : 1;
+         ui.top = Math.max(0, Math.min(row, Math.max(ui.top, row - visible + 1)));
+-        if (t.appearance === 'web')
+-            (0, popup_1.webField)(b, ui, t, error);
+-        else
+-            b.circleRect([1, 1, w - 2, h - 2, 8], {
+-                fillStyle: disabled ? t.soft : t.surface,
+-                strokeStyle: error ? '#d04635' : focused || ui.hovered ? t.accent : t.border,
+-                lineWidth: (focused ? 1.7 : 1) * ui.PR,
+-            });
++        if (t.fieldChrome !== false) {
++            if (t.appearance === 'web')
++                (0, popup_1.webField)(b, ui, t, error);
++            else
++                b.circleRect([1, 1, w - 2, h - 2, 8], {
++                    fillStyle: disabled ? t.soft : t.surface,
++                    strokeStyle: error ? '#d04635' : focused || ui.hovered ? t.accent : t.border,
++                    lineWidth: (focused ? 1.7 : 1) * ui.PR,
++                });
++        }
+         const ctx = b.ctx;
+         ctx.save();
+         ctx.beginPath();

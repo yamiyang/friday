@@ -1,5 +1,5 @@
 import type {} from '@vitest/browser-playwright'
-import type { Child } from 'motmot'
+import type { Child } from '@kinyo/ui'
 import { expect } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import index from '../../index.html?raw'
@@ -8,7 +8,7 @@ import { mountCanvases } from '../../src/host'
 // The app draws without a companion DOM. Tests ask for it to find controls by name.
 Object.assign(window, { fridaySemantics: true })
 
-/** Tests use the shipped page, real canvases, real input and Motmot's semantic mirror. */
+/** Tests use the shipped page, real canvases, real input and Kinyo's semantic mirror. */
 let unmount: (() => void) | undefined
 export function close() {
   unmount?.()
@@ -74,7 +74,7 @@ export const canvasOf = (id: 'stage' | 'layer') =>
 /** Click the picture itself, for places that have no control. */
 export const tap = (id: 'stage' | 'layer', x: number, y: number) =>
   page.elementLocator(canvasOf(id)).click({ position: { x, y } })
-/** Motmot leaves pointer input for a select to the canvas below its mirrored element. */
+/** Kinyo leaves pointer input for a select to the canvas below its mirrored element. */
 export async function openMenu(name?: Name, id: 'stage' | 'layer' = 'stage') {
   const { x, y, width, height } = (await one('combobox', name)).element().getBoundingClientRect()
   await tap(id, x + width / 2, y + height / 2)
@@ -90,7 +90,7 @@ export const wheel = (deltaY: number, id: 'stage' | 'layer' = 'stage') =>
     }),
   )
 
-/** Motmot opens one native editor over the focused field. */
+/** Kinyo opens one native editor over the focused field. */
 export const editor = () => document.activeElement as HTMLTextAreaElement
 export async function focus(name: string) {
   // While a field is edited, the editor itself is the accessible text box.

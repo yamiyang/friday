@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide'
-import { mot, Row } from 'motmot'
+import { component, Row } from '@kinyo/ui'
 import type { Chat } from '../../model'
 import { agentSeed } from '../../personal'
 import { Page, pagesOf } from './Cards'
@@ -7,7 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { Alert, Avatar, Button, IconButton, Line, TabBar, Txt } from '../../components/ui'
 
 /** The page somebody designs with cards. Chat adds nothing to it but a name and the tabs. */
-export const CardPanel = mot<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
+export const CardPanel = component<{ chat: Chat; onClose: () => void }>(({ signal, onMount }) => {
   const page = signal('')
   const status = signal<'loading' | 'failed' | 'ready'>('ready')
   let chat: Chat

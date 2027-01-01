@@ -1,4 +1,4 @@
-import { Column, mot, Row, Textarea } from 'motmot'
+import { Column, component, Row, Textarea } from '@kinyo/ui'
 import { ChevronRight, Link2 } from 'lucide'
 import { Alert, Avatar, Button, Card, Field, Icon, Line, TabBar, Tap, Txt } from './components/ui'
 import { BodyPanel } from './BodySettings'
@@ -46,7 +46,7 @@ const Note = ({ children }: { children: string }) => (
   </Txt>
 )
 
-const Remove = mot<{ disabled: boolean; onRemove: () => void }>(({ signal }) => {
+const Remove = component<{ disabled: boolean; onRemove: () => void }>(({ signal }) => {
   const confirm = signal(false)
   const ask = (value: boolean) => () => {
     confirm.value = value
@@ -73,7 +73,7 @@ const Remove = mot<{ disabled: boolean; onRemove: () => void }>(({ signal }) => 
     )
 })
 
-const ModelSettings = mot<{
+const ModelSettings = component<{
   state: PersonalState
   busy: boolean
   save: Save
@@ -326,7 +326,7 @@ function AgentEditor({
 }
 
 /** Remount with a new key to open another section. */
-export const PersonalSettings = mot<Props>(({ signal }) => {
+export const PersonalSettings = component<Props>(({ signal }) => {
   const chosen = signal<Screen | undefined>(undefined)
   const error = signal('')
   const busy = signal(false)

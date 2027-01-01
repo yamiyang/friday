@@ -1,4 +1,4 @@
-import { Column, mot, Row, signal, Textarea } from 'motmot'
+import { Column, component, Row, signal, Textarea } from '@kinyo/ui'
 import { recall, type Memory } from '../lib/memory'
 import type { OptionsReplyHandler, OptionsSpec } from '../lib/options'
 import { palette, themeOf } from '../theme'
@@ -10,7 +10,7 @@ const blank = () => ({
   status: signal<'idle' | 'pending' | 'failed' | 'replied'>('idle'),
 })
 
-export const OptionsForm = mot<{
+export const OptionsForm = component<{
   options: OptionsSpec
   onOptionsReply: OptionsReplyHandler
   memory?: Memory

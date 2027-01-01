@@ -1,5 +1,5 @@
 import type { ChatMessage, Data } from '@friday/schema'
-import type { Node } from 'motmot'
+import type { Node } from '@kinyo/ui'
 
 export type MessageContext = Pick<
   ChatMessage,

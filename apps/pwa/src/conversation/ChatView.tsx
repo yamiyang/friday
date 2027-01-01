@@ -1,4 +1,4 @@
-import { Column, Input, mot, Row, View } from 'motmot'
+import { Column, Input, component, Row, View } from '@kinyo/ui'
 import {
   Activity,
   ArrowLeft,
@@ -47,7 +47,7 @@ function Day({ label }: { label: string }) {
   )
 }
 
-const Request = mot<{ add: (name?: string) => void }>(({ signal }) => {
+const Request = component<{ add: (name?: string) => void }>(({ signal }) => {
   const name = signal('')
   return ({ add }) => {
     const c = palette.value
@@ -85,7 +85,7 @@ const Request = mot<{ add: (name?: string) => void }>(({ signal }) => {
   }
 })
 
-export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
+export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) => {
   const limit = signal(PAGE_SIZE)
   const replyTo = signal<Message | undefined>(undefined)
   const list = ref()

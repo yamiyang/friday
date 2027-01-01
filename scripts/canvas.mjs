@@ -1,4 +1,4 @@
-// Drive the Motmot interface in Playwright. The app ships without Motmot's semantic mirror, so
+// Drive the Kinyo interface in Playwright. The app ships without Kinyo's semantic mirror, so
 // each context asks for it. The mirror lists the controls on screen, and one native editor
 // opens over the focused field.
 export const mirror = (context) =>

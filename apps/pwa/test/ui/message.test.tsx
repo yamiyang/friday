@@ -1,4 +1,4 @@
-import { Column } from 'motmot'
+import { Column } from '@kinyo/ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Markdown } from '../../src/components/Markdown'

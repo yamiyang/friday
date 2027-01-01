@@ -1,4 +1,4 @@
-import { Column, mot, Row } from 'motmot'
+import { Column, component, Row } from '@kinyo/ui'
 import {
   Cloud,
   Container,
@@ -91,7 +91,7 @@ function Warning({ children, icon }: { children: string; icon?: IconNode }) {
   )
 }
 
-const BodyItem = mot<{
+const BodyItem = component<{
   agent: AgentProfile
   body: BodySettings
   enabled: boolean
@@ -197,7 +197,7 @@ const BodyItem = mot<{
 })
 
 // Being names are unique on this computer, so each one carries its own transfers.
-export const BodyPanel = mot<{ agent: AgentProfile }>(({ signal, onMount }) => {
+export const BodyPanel = component<{ agent: AgentProfile }>(({ signal, onMount }) => {
   const bodies = signal<BodySettings[] | undefined>(undefined)
   const failed = signal(false)
   let id = ''

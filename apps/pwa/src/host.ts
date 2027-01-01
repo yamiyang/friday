@@ -1,4 +1,4 @@
-import { createApp, type Child } from 'motmot'
+import { createApp, type Child } from '@kinyo/ui'
 import { dark, viewport } from './theme'
 
 const element = (id: string) => document.getElementById(id)!
@@ -40,7 +40,7 @@ export function mountCanvases(main: Child, layer: Child) {
     if (old.width !== width || old.height !== height) viewport.value = { width, height }
   }
   measure()
-  // Motmot can mirror the drawn controls into the page. Only tests ask for it.
+  // Kinyo can mirror the drawn controls into the page. Only tests ask for it.
   const semantics = 'fridaySemantics' in window
   const apps = [main, layer].map((root, i) => {
     const canvas = element(i ? 'layer' : 'stage').querySelector('canvas')!

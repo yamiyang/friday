@@ -1,5 +1,4 @@
-import { Column, mot, Row, Control } from 'motmot'
-import { Spinner } from 'motmot-ui'
+import { Column, component, Row, Spinner } from '@kinyo/ui'
 import { CircleAlert } from 'lucide'
 import type { ChatMessage } from '@friday/schema'
 import { Markdown } from '../components/Markdown'
@@ -29,7 +28,7 @@ const errors = new Map(
     HTTP_ERROR: 'Being 服务请求失败，请检查服务状态后重试。',
   }),
 )
-const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
+const Waiting = component<{ stop?: () => void }>(({ signal, onMount }) => {
   const seconds = signal(0)
   onMount(() => {
     const start = Date.now()
@@ -41,11 +40,7 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
   return ({ stop }) => (
     <Column className="gap-1.5">
       <Row className="gap-2 items-center">
-        <Control
-          component={Spinner}
-          props={{ theme: themeOf('outline') }}
-          className="w-[18px] h-[18px] shrink-0"
-        />
+        <Spinner theme={themeOf('outline')} className="w-[18px] h-[18px] shrink-0" />
         <Txt muted fontSize={13}>
           等待模型响应…
         </Txt>

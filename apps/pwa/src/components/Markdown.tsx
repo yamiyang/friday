@@ -1,5 +1,4 @@
-import { Column, Control, mot, Row, View, type Node } from 'motmot'
-import { Link } from 'motmot-ui'
+import { Column, component, Link, Row, View, type Node } from '@kinyo/ui'
 import { parseMarkdown, safeLink, type Block } from '../lib/markdown'
 import type { Memory } from '../lib/memory'
 import type { OptionsReplyHandler } from '../lib/options'
@@ -10,7 +9,7 @@ import { Rule, Txt } from './ui'
 
 const textOf = (runs: readonly Run[]) => runs.map((run) => run.text).join('')
 
-/** Links are painted inline. Each one also gets a Motmot Link with a visible destination. */
+/** Links are painted inline. Each one also gets a Kinyo Link with a visible destination. */
 function links(runs: readonly Run[]) {
   const found = new Map<string, string>()
   for (const run of runs) {
@@ -20,14 +19,7 @@ function links(runs: readonly Run[]) {
   return [...found].map(([href, label]) => {
     const host = new URL(href).host
     const text = !host || label.includes(host) ? label : `${label} · ${host}`
-    return (
-      <Control
-        key={href}
-        component={Link}
-        props={{ href, text: '↗ ' + text, theme: themeOf('field') }}
-        height={26}
-      />
-    )
+    return <Link key={href} href={href} text={'↗ ' + text} theme={themeOf('field')} height={26} />
   })
 }
 
@@ -56,7 +48,7 @@ function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
   )
 }
 
-export const Markdown = mot<{
+export const Markdown = component<{
   text: string
   onOptionsReply?: OptionsReplyHandler
   memory?: Memory

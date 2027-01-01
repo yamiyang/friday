@@ -1,17 +1,17 @@
-import { Column, mot, Paint, Row, ScrollView, View } from 'motmot'
+import { Column, component, Paint, Row, ScrollView, View } from '@kinyo/ui'
 import { X } from 'lucide'
 import { showLayer } from '../host'
 import { palette, viewport } from '../theme'
 import { Heading, IconButton, Rule } from './ui'
 
 /** Rendered on the dialog canvas. The page keeps focus and semantics inside it. */
-export const Dialog = mot<{ title: string; onClose: () => void; wide?: boolean }>(({ onMount }) => {
+export const Dialog = component<{ title: string; onClose: () => void; wide?: boolean }>(({ onMount }) => {
   let title: string
   let close: () => void
   onMount(() => {
     const hide = showLayer(title)
     const onKey = (e: KeyboardEvent) => {
-      // Motmot opens menus on a canvas of their own. Escape closes an open menu first.
+      // Kinyo opens menus on a canvas of their own. Escape closes an open menu first.
       const menu = document.querySelector('body > canvas')
       if (e.key === 'Escape' && !e.isComposing && !menu) close()
     }

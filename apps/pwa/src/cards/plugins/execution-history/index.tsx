@@ -1,4 +1,4 @@
-import { Column, mot } from 'motmot'
+import { Column, component } from '@kinyo/ui'
 import { z } from 'zod'
 import type { TracePage } from '@friday/schema'
 import type { MessagePlugin, MessageContext } from '../../host/message'
@@ -22,7 +22,7 @@ const schema = z.object({
   next: z.int().optional(),
   incomplete: z.literal(true).optional(),
 })
-const History = mot<{ context: MessageContext }>(({ signal, onMount }) => {
+const History = component<{ context: MessageContext }>(({ signal, onMount }) => {
   const page = signal<TracePage | undefined>(undefined)
   const loading = signal(false),
     error = signal(false)

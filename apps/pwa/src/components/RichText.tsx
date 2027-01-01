@@ -1,6 +1,5 @@
-import { Control, type Style } from 'motmot'
-import { Element, type Brush, type ElementConfig } from 'motmot/core'
-import { drawRuns, layoutText } from 'motmot-text'
+import { component, type Style } from '@kinyo/ui'
+import { drawRuns, layoutText } from '@kinyo/ui/text'
 import { MONO, palette, SANS } from '../theme'
 
 export interface Run {
@@ -25,7 +24,7 @@ const fontOf = (run: Run, size: number, weight: number) =>
 
 let ruler: CanvasRenderingContext2D | undefined
 const layouts = new WeakMap<readonly Run[], { id: string; box: ReturnType<typeof layoutText> }>()
-/** Motmot measures on every commit and again to paint. Keep the latest layout of each text. */
+/** Kinyo measures on every commit and again to paint. Keep the latest layout of each text. */
 function flow(props: RichProps, width: number) {
   const id = `${width} ${props.size} ${props.weight}`
   const old = layouts.get(props.runs)
@@ -51,18 +50,15 @@ function shape({ runs, size, weight }: RichProps, width: number) {
   })
 }
 
-/** Text supports one style per node. This paints mixed styles with motmot-text's own layout. */
-class RichElement extends Element<RichProps> {
-  constructor(config: ElementConfig = {}) {
-    super({ alpha: true, ...config })
-  }
-  render() {
-    return (b: Brush) => {
-      const { runs, size, weight, color, code } = this.props
-      const { lines, lineHeight } = flow(this.props, this.config.width)
+const FormattedText = component<RichProps>(
+  'layer',
+  ({ node, props }) => {
+    return (b) => {
+      const { runs, size, weight, color, code } = props
+      const { lines, lineHeight } = flow(props, node.config.width)
       const ctx = b.ctx
       ctx.save()
-      ctx.scale(this.PR, this.PR)
+      ctx.scale(node.PR, node.PR)
       ctx.textBaseline = 'middle'
       ctx.fillStyle = color
       for (const line of lines) {
@@ -94,8 +90,14 @@ class RichElement extends Element<RichProps> {
       }
       ctx.restore()
     }
-  }
-}
+  },
+  {
+    measureContent: (props) => (width) => {
+      const box = flow(props, width)
+      return { width: Math.ceil(box.width), height: box.height }
+    },
+  },
+)
 
 export function RichText({
   runs,
@@ -112,13 +114,8 @@ export function RichText({
   const c = palette.value
   const props = { runs, size, weight, color: c.fg, code: c.code }
   return (
-    <Control
-      component={RichElement}
-      props={props}
-      measure={(width) => {
-        const box = flow(props, width)
-        return { width: Math.ceil(box.width), height: box.height }
-      }}
+    <FormattedText
+      {...props}
       semantics={{ role, name: runs.map((run) => run.text).join('') }}
       {...style}
     />

@@ -24,4 +24,3 @@ playwright-report/
 test-results/
 
 !vendor/kinyo-being-0.10.0-alpha.5.tgz
-!vendor/motmot*.tgz

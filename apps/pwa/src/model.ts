@@ -1,5 +1,5 @@
 import type { MessagePosition } from './cards/host/message'
-import { signal } from 'motmot'
+import { signal } from '@kinyo/ui'
 import { composerCard, messageCards, messagePlugins } from './cards/catalog'
 import { emptyBoard, type Board } from '@friday/schema'
 import { createBeingBoards } from './cards/host/being-boards'
@@ -42,7 +42,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     const profile = state?.agents.find((agent) => agent.id === id)
     return state && profile ? localConnection(state, profile) : remote.value
   })
-  const cardDialog = signal<import('motmot').Node | undefined>(undefined)
+  const cardDialog = signal<import('@kinyo/ui').Node | undefined>(undefined)
   const beings = createBeingBoards()
   // A gateway connection has its own row and cannot replace a local Agent.
   const gatewayId = initial ? 'remote' : 'agent'

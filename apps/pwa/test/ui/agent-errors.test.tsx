@@ -1,4 +1,4 @@
-import { Column, mot } from 'motmot'
+import { Column, component } from '@kinyo/ui'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Button } from '../../src/components/ui'
 import { createConversations } from '../../src/conversation/conversations'
@@ -13,7 +13,7 @@ const link = {
 const http = vi.fn<typeof fetch>()
 const stream = (body: BodyInit) =>
   new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })
-const Chat = mot(() => {
+const Chat = component(() => {
   const { send, vote, threads } = createConversations(() => undefined)
   const allow = (id: string, yes: boolean) => vote('agent', link, id, yes)
   return () => {

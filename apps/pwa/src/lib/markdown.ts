@@ -144,7 +144,7 @@ export function parseMarkdown(source: string): Block[] {
   return blocks(tree.children)
 }
 
-/** Match the protocols accepted by Motmot's Link and leave everything else as plain text. */
+/** Match the protocols accepted by Kinyo's Link and leave everything else as plain text. */
 export function safeLink(href: string): string | undefined {
   const url = URL.parse(href, location.href)
   return url && ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : undefined
