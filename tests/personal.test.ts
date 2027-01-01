@@ -1037,6 +1037,56 @@ test('a failed exchange affects Being across sessions without carrying the faile
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
 })
 
+test('a failed turn remains in the conversation after the next message', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+  await (await f.run('default', 'failed request')).text()
+  const page = await (
+    await f.post(home + 'history', { agent: 'default', op: 'read', session })
+  ).json()
+  expect(page.messages).toMatchObject([
+    { content: 'failed request' },
+    { error: 'PROVIDER_AUTH' },
+  ])
+  f.transport.mockResolvedValueOnce(answer('continued'))
+  const body = await f.send('default', '继续')
+  const next = await (
+    await f.post(home + 'history', { agent: 'default', op: 'read', session })
+  ).json()
+  expect(next.messages).toMatchObject([
+    { content: 'failed request' },
+    { error: 'PROVIDER_AUTH' },
+    { content: '继续' },
+    { content: 'continued' },
+  ])
+  expect(JSON.stringify(body)).toContain('failed request')
+})
+
+test('a transport failure turn remains in the conversation after the next message', async () => {
+  const f = await fixture()
+  await f.save()
+  f.transport
+    .mockRejectedValueOnce(new Error('network'))
+    .mockRejectedValueOnce(new Error('network'))
+    .mockRejectedValueOnce(new Error('network'))
+  const failed = await (await f.run('default', 'failed transport')).text()
+  expect(failed).toContain('PROVIDER_NETWORK')
+  f.transport.mockResolvedValueOnce(answer('continued'))
+  const body = await f.send('default', '继续')
+  expect(JSON.stringify(body)).toContain('failed transport')
+  expect(JSON.stringify(body)).toContain('This turn stopped before an answer')
+  const next = await (
+    await f.post(home + 'history', { agent: 'default', op: 'read', session })
+  ).json()
+  expect(next.messages).toMatchObject([
+    { content: 'failed transport' },
+    { error: 'PROVIDER_NETWORK' },
+    { content: '继续' },
+    { content: 'continued' },
+  ])
+})
+
 test('a malformed response is retried without a synthetic user turn or terminal error', async () => {
   const f = await fixture()
   await f.save()
