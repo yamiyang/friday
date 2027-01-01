@@ -1,3 +1,4 @@
+import { HEX64 } from '../packages/core/src/index'
 import { randomUUID } from 'node:crypto'
 import {
   openLibrary,
@@ -116,8 +117,11 @@ function change(
     )
     return { ...profile, agents: [...profile.agents, next] }
   }
+  if (action === 'state') {
+    fields(input, ['owner'])
+    return profile
+  }
   fields(input, [])
-  if (action === 'state') return profile
   return { ...profile, model: null, detached: action === 'reset' }
 }
 
@@ -334,6 +338,37 @@ export function createPersonal(
   const relay = launch.relay ?? launch.origin.replace(/^http/, 'ws') + '/relay'
   const books = (store: BrowserStore, id: string) =>
     contactBook(database.db, store.owner, id, store.codec)
+  function prepareDirectory(store: BrowserStore, profile: Profile, identity?: unknown) {
+    const directory = organization(database.db, store.owner)
+    const saved = directory.lookup('owner')
+    let owner = saved?.address?.slice('human:'.length)
+    let name = saved?.name
+    if (identity !== undefined) {
+      fields(identity, ['key', 'name'])
+      owner = text(identity.key, 64)
+      name = text(identity.name, 80).trim()
+      check(HEX64.test(owner) && name)
+    }
+    if (!owner || !name) return
+    atomic(database.db, () => {
+      const members = profile.agents.map((identity) => {
+        const book = books(store, identity.id)
+        const current = book.load()
+        const next =
+          !current || (current.off && current.owner === owner)
+            ? changeBook(current, { op: 'enable', owner, name })
+            : current
+        if (next !== current) book.save(next)
+        return {
+          id: identity.id,
+          name: identity.name,
+          kind: 'being' as const,
+          address: 'being:' + publicBook(next).self,
+        }
+      })
+      directory.adopt({ id: 'owner', name, kind: 'human', address: 'human:' + owner }, members)
+    })
+  }
   function providerFor(model: Model) {
     return {
       baseURL: model.baseURL,
@@ -752,7 +787,7 @@ export function createPersonal(
     const tickets = req.headersDistinct['x-friday-link']
     if (action === 'state' && tickets?.length === 1) {
       try {
-        fields(body, [])
+        fields(body, ['owner'])
         binding?.pair?.(store.owner, tickets[0]!)
       } catch {
         return reply(res, 400, { error: 'BAD_REQUEST' })
@@ -867,6 +902,11 @@ export function createPersonal(
       })
       invalidate(previous, next)
       for (const { id } of next.agents.slice(previous.agents.length)) boards.announce(store, id)
+    }
+    try {
+      prepareDirectory(store, next, action === 'state' ? body.owner : undefined)
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     if (managedChannels) await sync(store)
     const heads: Record<string, unknown> = {}

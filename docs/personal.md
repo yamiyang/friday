@@ -97,7 +97,7 @@ Open **组织架构** from the sidebar to add people and Beings and edit their r
 
 ## Contacts
 
-Choose **Being 联系人 → 上线** to let a Being receive and answer messages while Chat is closed. Choose **下线** to disconnect. After a runtime restart, reopen the paired profile unless the individual has opted into unattended restoration. [Being contacts](contacts.md)
+The paired profile prepares each Being’s messaging address automatically. Open **Being 联系人** to manage invitations and contacts. After a runtime restart, reopen the paired profile unless the Being has enrolled for unattended restoration. [Being contacts](contacts.md)
 
 ## Data and upgrades
 

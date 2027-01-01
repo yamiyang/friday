@@ -38,11 +38,31 @@ export function organization(db: DatabaseSync, owner: string) {
       .get(owner, id) as OrganizationMember | undefined
   return {
     list,
+    lookup,
+    adopt(
+      root: Omit<OrganizationMember, 'parent'>,
+      members: readonly Omit<OrganizationMember, 'parent'>[],
+    ) {
+      const put = db.prepare(`INSERT INTO organization_members VALUES(?,?,?,?,?,?)
+        ON CONFLICT(owner,id) DO UPDATE SET name=excluded.name,address=excluded.address`)
+      put.run(owner, root.id, root.name, root.kind, root.address, null)
+      db.prepare('UPDATE organization_members SET parent=? WHERE owner=? AND parent=?').run(
+        root.id,
+        owner,
+        root.address,
+      )
+      db.prepare('DELETE FROM organization_members WHERE owner=? AND id=?').run(owner, root.address)
+      for (const member of members)
+        put.run(owner, member.id, member.name, member.kind, member.address, root.id)
+      db.prepare(
+        'UPDATE organization_members SET parent=? WHERE owner=? AND id<>? AND parent IS NULL',
+      ).run(root.id, owner, root.id)
+    },
     add(member: Omit<OrganizationMember, 'parent'>) {
       const { id, name, kind, address } = member
       const result = db
-        .prepare('INSERT OR IGNORE INTO organization_members VALUES(?,?,?,?,?,NULL)')
-        .run(owner, id, name, kind, address)
+        .prepare('INSERT OR IGNORE INTO organization_members VALUES(?,?,?,?,?,?)')
+        .run(owner, id, name, kind, address, lookup('owner')?.id ?? null)
       if (!result.changes) throw Error('MEMBER_EXISTS')
     },
     address(id: string, address: string | null) {
@@ -54,6 +74,8 @@ export function organization(db: DatabaseSync, owner: string) {
     },
     move(id: string, parent: string | null) {
       atomic(db, () => {
+        if (id === 'owner') throw Error('FIXED_ROOT')
+        parent ??= lookup('owner')?.id ?? null
         if (!lookup(id)) throw Error('MEMBER_NOT_FOUND')
         for (let ancestor = parent; ancestor !== null; ) {
           if (ancestor === id) throw Error('CYCLE')

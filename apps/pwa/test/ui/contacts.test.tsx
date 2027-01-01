@@ -60,37 +60,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('brings a Being online with this browser as its owner', async () => {
+it('uses the provisioned inbox and lets the owner add a private conversation', async () => {
   await open({}, 503)
   await see('无法读取联系人，请检查 Chat 服务后重试。')
   reply({ enabled: false })
   await click('重试')
-  await see(/关闭 Chat 后仍可收发加密消息/)
-  reply({}, 503)
-  await click('上线')
-  await see('没有保存，请检查内容和 Chat 服务后重试。')
+  await see('通信地址正在准备，请刷新后重试。')
+  await click('关闭')
   reply(view())
-  await click('上线')
+  await click('Being 联系人')
   await see('在线')
-  expect(http.mock.calls.at(-1)![0]).toBe('/local/v1/contacts')
-  expect(sent()).toEqual({
-    agent: river.id,
-    op: 'enable',
-    owner: direct.identity.pubkey,
-    name: 'Bob',
-  })
-  // The owner needs the Being as a contact too, because requests for consent arrive there.
+  await absent('button', '上线')
+  await absent('button', '下线')
+  await click('添加到我的私信')
   expect(direct.add).toHaveBeenCalledExactlyOnceWith(self, 'River · 私信')
   await shown('button', '复制 River 的邀请链接')
-  reply(view([], { online: false, off: true }))
-  await click('下线')
-  await shown('button', '上线')
-  expect(sent()).toEqual({ agent: river.id, op: 'disable' })
 })
 
 it('adds people and Beings by invitation or public key', async () => {
   await open(view([], { online: false }))
-  await see('离线。配置模型并重新打开页面后上线。')
+  await see('配置模型后即可接收消息。')
   const { pubkey, npub } = createIdentity().identity
   const ann = { id: pubkey, name: 'Ann', kind: 'human', channel: 'chat' }
   await click('添加联系人')
@@ -196,7 +185,7 @@ it('sets contact rights independently from the signer for shared local actions',
   expect(sent()).toMatchObject({ op: 'signer', body: 'local', id: direct.identity.pubkey })
 })
 
-it('distinguishes relay readiness and delivery from registration and rotates only on confirmation', async () => {
+it('distinguishes relay readiness and delivery from registration without a manual launch flow', async () => {
   await open(view([], { relayReady: false }))
   await see('已启动，正在连接中继')
   reply(
@@ -206,14 +195,6 @@ it('distinguishes relay readiness and delivery from registration and rotates onl
   )
   await click('刷新状态')
   await see(/最近完成投递/)
-  reply(view([], { online: false, off: true }))
-  await click('下线')
-  await click('撤销加密身份')
-  await see(/原邀请链接/)
-  reply({ enabled: false })
-  await click('确认撤销')
-  expect(sent()).toEqual({ agent: river.id, op: 'revoke', self })
-  await absent('button', '确认撤销')
 })
 
 it('transitions from connecting to online automatically once the encrypted inbox is ready', async () => {

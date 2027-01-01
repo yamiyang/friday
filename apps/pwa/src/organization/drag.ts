@@ -1,24 +1,18 @@
-export const rowHeight = 40
-type Target = { id: string }
-
 export function drag(
   move: (id: string, parent: string | null) => void,
   select: (id: string) => void,
 ) {
-  let pressed: string | undefined
-  const index = (y: number) => Math.floor(y / rowHeight)
+  let pressed: string | null | undefined
   return {
-    down(rows: readonly Target[], y: number) {
-      pressed = rows[index(y) - 1]?.id
+    down(id: string | null | undefined) {
+      pressed = id
     },
-    up(rows: readonly Target[], y: number) {
+    up(target: string | null | undefined) {
       const source = pressed
       pressed = undefined
-      const row = index(y)
-      if (!source || row < 0 || row > rows.length) return
-      const parent = rows[row - 1]?.id ?? null
-      if (source === parent) select(source)
-      else move(source, parent)
+      if (!source || target === undefined) return
+      if (source === target) select(source)
+      else move(source, target)
     },
     cancel() {
       pressed = undefined

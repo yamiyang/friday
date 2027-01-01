@@ -245,13 +245,10 @@ const Open = ({
             ? '已启动，正在连接中继'
             : book.online
               ? '在线'
-              : '离线。配置模型并重新打开页面后上线。'}
+              : '配置模型后即可接收消息。'}
         </Txt>
         <Button small disabled={busy} onClick={() => void submit({ op: 'read' })}>
           刷新状态
-        </Button>
-        <Button small disabled={busy} onClick={() => void submit({ op: 'disable' })}>
-          下线
         </Button>
       </Row>
       <CopyButton
@@ -314,107 +311,76 @@ const Open = ({
 }
 
 /** Who a Being may talk to. It stays silent until its owner brings it online. */
-export const ContactPanel = component<{ agent: AgentProfile; direct: Direct }>(({ signal, onMount }) => {
-  const book = signal<ContactBook | undefined>(undefined)
-  const problem = signal<'' | 'read' | 'save'>('')
-  const busy = signal(false)
-  const revoke = signal(false)
-  let id = ''
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let disposed = false
-  async function change(input: ContactChange) {
-    clearTimeout(timer)
-    problem.value = ''
-    busy.value = true
-    try {
-      const next = await changeContacts(id, input)
-      if (next.enabled && next.relayReady === false && !disposed) timer = setTimeout(load, 800)
-      return (book.value = next)
-    } catch {
-      problem.value = input.op === 'read' ? 'read' : 'save'
-    } finally {
-      busy.value = false
-    }
-  }
-  const load = () => void change({ op: 'read' })
-  onMount(() => {
-    load()
-    return () => {
-      disposed = true
+export const ContactPanel = component<{ agent: AgentProfile; direct: Direct }>(
+  ({ signal, onMount }) => {
+    const book = signal<ContactBook | undefined>(undefined)
+    const problem = signal<'' | 'read' | 'save'>('')
+    const busy = signal(false)
+    let id = ''
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let disposed = false
+    async function change(input: ContactChange) {
       clearTimeout(timer)
+      problem.value = ''
+      busy.value = true
+      try {
+        const next = await changeContacts(id, input)
+        if (next.enabled && next.relayReady === false && !disposed) timer = setTimeout(load, 800)
+        return (book.value = next)
+      } catch {
+        problem.value = input.op === 'read' ? 'read' : 'save'
+      } finally {
+        busy.value = false
+      }
     }
-  })
+    const load = () => void change({ op: 'read' })
+    onMount(() => {
+      load()
+      return () => {
+        disposed = true
+        clearTimeout(timer)
+      }
+    })
 
-  return ({ agent, direct }) => {
-    id = agent.id
-    const current = book.value
-    async function enable() {
-      revoke.value = false
-      const { pubkey } = direct.identity
-      const next = await change({ op: 'enable', owner: pubkey, name: direct.name })
-      if (next?.enabled) await direct.add(next.self, agent.name + ' · 私信')
-    }
-    return (
-      <Column className="gap-3">
-        {!current && !problem.value && (
-          <Txt key="loading" muted>
-            正在读取联系人…
-          </Txt>
-        )}
-        {problem.value === 'read' && (
-          <Row key="failed" className="gap-2.5 items-center">
-            <Column className="flex-1">
-              <Alert text="无法读取联系人，请检查 Chat 服务后重试。" />
-            </Column>
-            <Button small onClick={load}>
-              重试
-            </Button>
-          </Row>
-        )}
-        {current &&
-          (current.enabled && !current.off ? (
-            <Open key="open" agent={agent} book={current} busy={busy.value} submit={change} />
-          ) : (
-            <Column key="closed" className="gap-3">
-              <Txt>
-                上线后，{agent.name} 会有自己的加密身份，可以和你添加的人、Being 或第三方 Agent
-                互发消息。
-              </Txt>
-              <Note>
-                关闭 Chat 后仍可收发加密消息，自动回复会使用模型额度。共享或租借的 Body
-                仍需授权。选择下线可停止收发。
-              </Note>
-              <Button tone="primary" disabled={busy.value} onClick={() => void enable()}>
-                上线
+    return ({ agent, direct }) => {
+      id = agent.id
+      const current = book.value
+      return (
+        <Column className="gap-3">
+          {!current && !problem.value && (
+            <Txt key="loading" muted>
+              正在读取联系人…
+            </Txt>
+          )}
+          {problem.value === 'read' && (
+            <Row key="failed" className="gap-2.5 items-center">
+              <Column className="flex-1">
+                <Alert text="无法读取联系人，请检查 Chat 服务后重试。" />
+              </Column>
+              <Button small onClick={load}>
+                重试
               </Button>
-              {current.enabled &&
-                (revoke.value ? (
-                  <Column className="gap-2">
-                    <Alert text="这会删除本机的通信密钥和联系人。原邀请链接将失效，重新上线需要重新添加联系人。" />
-                    <Button
-                      tone="danger"
-                      disabled={busy.value}
-                      onClick={() => void change({ op: 'revoke', self: current.self })}
-                    >
-                      确认撤销
-                    </Button>
-                  </Column>
-                ) : (
-                  <Button
-                    disabled={busy.value}
-                    onClick={() => {
-                      revoke.value = true
-                    }}
-                  >
-                    撤销加密身份
-                  </Button>
-                ))}
-            </Column>
-          ))}
-        {problem.value === 'save' && (
-          <Alert key="unsaved" text="没有保存，请检查内容和 Chat 服务后重试。" />
-        )}
-      </Column>
-    )
-  }
-})
+            </Row>
+          )}
+          {current &&
+            (current.enabled ? (
+              <Column key="messaging" className="gap-3">
+                <Button
+                  disabled={busy.value}
+                  onClick={() => direct.add(current.self, agent.name + ' · 私信')}
+                >
+                  添加到我的私信
+                </Button>
+                <Open agent={agent} book={current} busy={busy.value} submit={change} />
+              </Column>
+            ) : (
+              <Txt muted>通信地址正在准备，请刷新后重试。</Txt>
+            ))}
+          {problem.value === 'save' && (
+            <Alert key="unsaved" text="没有保存，请检查内容和 Chat 服务后重试。" />
+          )}
+        </Column>
+      )
+    }
+  },
+)

@@ -38,5 +38,5 @@
     "ws": "^8.22.0",
     "@kinyo/being": "file:vendor/kinyo-being-0.10.0-alpha.6.tgz"
   },
-  "version": "0.7.0-alpha.1"
+  "version": "0.7.0-alpha.2"
 }

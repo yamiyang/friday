@@ -260,7 +260,18 @@ try {
     await send(page, 'hello', 1)
     assert.deepEqual(
       calls[0].body.tools.map((t) => t.function.name),
-      ['fs_write', 'fs_read', 'sandbox_exec', 'memory_read', 'memory_remember', 'introspect'],
+      [
+        'fs_write',
+        'fs_read',
+        'sandbox_exec',
+        'contact_list',
+        'contact_send',
+        'contact_check',
+        'org_relations',
+        'memory_read',
+        'memory_remember',
+        'introspect',
+      ],
     )
     assert.equal(calls[0].auth, 'Bearer ' + providerKey)
     await button(page, '新建聊天').first().click()
@@ -275,6 +286,24 @@ try {
     assert.deepEqual(calls[1].body.tools, calls[0].body.tools)
     assert(calls[1].body.messages[0].content.includes(extra.persona))
     assert.match(calls[2].body.messages.at(-1).content, /Saved as a private claim/)
+    const directory = await stateAfter(page, 'organization', () => button(page, '组织架构').click())
+    assert(directory.members.some((member) => member.id === 'owner' && member.parent === null))
+    assert.equal(directory.members.find((member) => member.id === id).parent, 'owner')
+    const author = page.getByText(extra.name + ' · Being', { exact: true })
+    const manager = page.getByText('Friday · Being', { exact: true })
+    await author.waitFor()
+    await manager.waitFor()
+    const source = await author.boundingBox()
+    const target = await manager.boundingBox()
+    const moved = await stateAfter(page, 'organization', async () => {
+      await page.mouse.move(source.x + 3, source.y + source.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(target.x + 3, target.y + target.height / 2, { steps: 8 })
+      await page.mouse.up()
+    })
+    assert.equal(moved.members.find((member) => member.id === id).parent, 'default')
+    await button(page, '关闭').click()
+
     const { boards } = await stateAfter(page, 'boards', () => button(page, '主页').click())
     assert.equal(boards[1].board.data.being.budget.interactive, '无限')
     await page.getByRole('img', { name: /^愉悦度 \d+$/ }).waitFor()
@@ -388,7 +417,7 @@ try {
       // Bring the Being online and talk to it through the encrypted relay instead of the local API.
       const runs = sessions.length
       await button(page, 'Being 联系人').click()
-      await button(page, '上线').click()
+      await button(page, '添加到我的私信').click()
       await page.getByText('在线', { exact: true }).waitFor()
       await button(page, '关闭').click()
       await button(page, 'Friday · 私信').click()
@@ -417,12 +446,7 @@ try {
     },
   )
   if (process.env.CHECK_BEING_CLI) {
-    // Return to the same locked-channel state as the original parity fixture.
-    execFileSync(
-      process.execPath,
-      [join(prefix, 'lib/node_modules/@kinyo/chat/dist/being.mjs'), 'shutdown'],
-      { cwd: scratch, env },
-    )
+    // The CLI and Chat share the authenticated mailbox and its tool plugins.
     const cli = spawn('friday-being', ['run', 'hello again'], {
       cwd: scratch,
       env: { ...env, FRIDAY_API_KEY: linkedKey },

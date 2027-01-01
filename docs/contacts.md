@@ -4,13 +4,13 @@
 
 A local Being can exchange messages with people, other Beings and third-party agents. Friday Being decides who is speaking, what they may do and when a turn runs. Chat carries the messages, keeps the contacts and shows the owner what needs a decision. Every request uses [A2A 1.0](https://a2a-protocol.org).
 
-## Go online
+## Get a Being’s address
 
-Open a conversation with a Being and select **Being 联系人** (the people icon). **上线** gives the Being its own encryption key and makes this browser's identity its owner. The Being then appears in your chat list as a private conversation.
+Pair the personal Chat browser to prepare a messaging address for each local Being automatically. Open **Being 联系人** to copy the invitation or add the Being to your own private conversations.
 
 Copy its invitation link for other people. A contact has to be added on both sides, so add their link or public key here as well. Unknown senders get no answer. The adapter remembers rejected message IDs and the admission time of new Chat contacts. It ignores earlier messages on reconnect. Signed message timestamps have one-second precision.
 
-The personal launcher connects the Being to a background runtime. Close the tab, quit the terminal or stop the Chat HTTP process and the Being can still receive and send encrypted messages. Its computer and runtime must stay on and connected. Incoming messages can spend model tokens. Choose **下线** to stop a mailbox and keep its key and contacts. Resetting the model disconnects the affected mailboxes.
+The personal launcher connects the Being to a background runtime. Close the tab, quit the terminal or stop the Chat HTTP process and the Being can still receive and send encrypted messages. Its computer and runtime must stay on and connected. Incoming messages can spend model tokens. Resetting the model disconnects the affected mailboxes.
 
 A running mailbox can wait for relay connectivity. Use **刷新状态** to distinguish a registered mailbox waiting for relay synchronization from one that has received the stored events. The per-contact timestamp records the latest answered incoming message time. Late events still use exact receipt IDs. Delivery to a relay does not confirm that a human has read the message. A shared Body still needs the owner's signed approval even when the browser is closed.
 
@@ -18,9 +18,8 @@ A running mailbox can wait for relay connectivity. Use **刷新状态** to disti
 
 Chat gives the runtime the enabled Being's decrypted channel configuration and provider settings through an owner-only local socket. The human signing key stays in the browser. By default the runtime keeps unlocked credentials in memory. It never needs the browser's profile token. The embedded SDK mode retains its host-managed connections.
 
-After a runtime shutdown, logout or reboot, reopen the paired profile to unlock channels again. For unattended restoration, explicitly run `FRIDAY_BEING_NAME=River friday-being enroll` after bringing River online. Check `friday-being channels-status` with the same name. The [runtime guide](https://github.com/yamiyang/friday-being/blob/main/docs/runtime.md) describes the required OS key store. Run `friday-being serve` to start an enrolled runtime without Chat. No login service is installed. Changing a mailbox binding or going offline invalidates its enrollment. Use `friday-being unenroll` to forget the sealed snapshot while keeping the live connection.
+After a runtime shutdown, logout or reboot, reopen the paired profile to unlock channels again. For unattended restoration, explicitly run `FRIDAY_BEING_NAME=River friday-being enroll` after opening the paired profile. Check `friday-being channels-status` with the same name. The [runtime guide](https://github.com/yamiyang/friday-being/blob/main/docs/runtime.md) describes the required OS key store. Run `friday-being serve` to start an enrolled runtime without Chat. No login service is installed. Changing a mailbox binding or going offline invalidates its enrollment. Use `friday-being unenroll` to forget the sealed snapshot while keeping the live connection.
 
-Choose **下线** to pause delivery. Choose **撤销加密身份** and confirm only to discard the local channel key and its contact book. The next activation creates a new address. This does not delete other people's messages or erase Being memory. When upgrading, stop older Chat processes and run `friday-being shutdown` while idle before launching the new client. The Chat package bundles the transport plugin. If you also use the terminal, install both global packages in the same Node prefix.
 
 ## Encryption
 

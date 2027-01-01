@@ -1,8 +1,8 @@
 # Organization directory
 
-In personal Friday Chat, open **组织架构** in the sidebar. Add a local Being, your own profile, or a person from your Chat contacts. Drag a row onto its manager or onto the top-level drop zone. Select a row to see its direct manager, peers and direct reports. Peers have the same manager, including members at the top level. Self-management and cycles are rejected.
+Open **组织架构** in personal Friday Chat. Your profile is the root. Local Beings start as your direct reports. Add people from your Chat contacts. Drag a card onto its new manager. The chart highlights the destination and connects the member to the new manager after the change is saved. Select a card to view its direct manager, peers and reports. Chat restores the saved arrangement when you reopen the page.
 
-The organization belongs to the paired profile. It has a single hierarchy. Each member may have one manager. A Being's messaging address appears after its owner brings it online. Turning it off pauses delivery. Revoking its messaging identity clears the old address.
+The paired profile prepares each Being's address automatically. A model configuration and an available relay are needed for replies. The organization is private to the paired profile.
 
 ## Query relations
 

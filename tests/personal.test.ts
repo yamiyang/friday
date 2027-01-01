@@ -1790,3 +1790,63 @@ test('a paired Chat browser manages the organization and gives its Being the sam
   expect(JSON.stringify(await f.send())).toContain(human)
   expect(JSON.stringify(f.transport.mock.calls)).toContain(human)
 })
+
+test('the paired owner automatically heads the local organization and Beings get stable inboxes', async () => {
+  const f = await fixture()
+  const self = { key: 'a'.repeat(64), name: 'Owner' }
+  const state = () => f.post(home + 'state', { owner: self })
+  const organization = async () => (await f.post(home + 'organization', { op: 'list' })).json()
+  expect(
+    (
+      await f.post(home + 'organization', {
+        op: 'add',
+        kind: 'human',
+        id: self.key,
+        name: 'Old entry',
+      })
+    ).ok,
+  ).toBe(true)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'enable',
+        owner: self.key,
+        name: self.name,
+      })
+    ).ok,
+  ).toBe(true)
+  const { self: address } = await (
+    await f.post(home + 'contacts', { agent: 'default', op: 'disable' })
+  ).json()
+  expect((await state()).ok).toBe(true)
+  expect(await organization()).toMatchObject({
+    members: expect.arrayContaining([
+      { id: 'owner', kind: 'human', name: 'Owner', parent: null, address: 'human:' + self.key },
+      {
+        id: 'default',
+        name: 'Friday',
+        kind: 'being',
+        parent: 'owner',
+        address: expect.stringMatching(/^being:/),
+      },
+    ]),
+  })
+  expect((await organization()).members).toHaveLength(2)
+  expect(
+    await (await f.post(home + 'contacts', { agent: 'default', op: 'read' })).json(),
+  ).toMatchObject({ enabled: true, self: address })
+  expect((await f.create(friend)).ok).toBe(true)
+  const first = await organization()
+  const ivy = first.members.find((m: { id: string }) => m.id === friend.id)
+  expect(ivy).toMatchObject({ parent: 'owner', address: expect.stringMatching(/^being:/) })
+  expect(
+    (await f.post(home + 'organization', { op: 'move', id: friend.id, parent: 'default' })).ok,
+  ).toBe(true)
+  expect((await state()).ok).toBe(true)
+  expect((await organization()).members).toContainEqual({ ...ivy, parent: 'default' })
+  expect(
+    (await f.post(home + 'organization', { op: 'move', id: 'owner', parent: 'default' })).status,
+  ).toBe(409)
+  expect((await f.post(home + 'state', { owner: { ...self, key: 'invalid' } })).status).toBe(400)
+})

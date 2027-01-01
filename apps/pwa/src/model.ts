@@ -282,7 +282,7 @@ export function createShell(direct: Direct, reload: () => void) {
   }
   function load() {
     failed.value = false
-    void loadPersonal().then(enter, () => {
+    void loadPersonal({ key: direct.identity.pubkey, name: direct.name }).then(enter, () => {
       failed.value = true
     })
   }

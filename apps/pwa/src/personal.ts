@@ -133,11 +133,11 @@ export async function transferBody(
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined
 const link = /^#\/link\?ticket=([\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/
-export function loadPersonal() {
+export function loadPersonal(owner?: { key: string; name: string }) {
   if (loading) return loading
   const ticket = link.exec(location.hash)?.[1]
   if (ticket) history.replaceState(history.state, '', location.href.split('#', 1)[0])
-  loading = local('state', {}, ticket).finally(() => {
+  loading = local('state', owner ? { owner } : {}, ticket).finally(() => {
     loading = undefined
   })
   return loading
