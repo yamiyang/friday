@@ -2148,7 +2148,6 @@ async function encryptedImage() {
 }
 test('personal runs carry image parts through history, Being and session cleanup', async () => {
   const f = await fixture()
-  await f.save()
   const encrypted = await encryptedImage()
   const created = await (await upload(f, encrypted.ciphertext)).json()
   const part = { ...imagePart(created.id), key: encrypted.key, iv: encrypted.iv }

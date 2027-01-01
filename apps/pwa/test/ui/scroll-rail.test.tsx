@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
 import { runAgent } from '../../src/conversation/agent'
-import { canvasOf, fill, press, see, shown } from './canvas'
+import { canvasOf, fill, gone, press, see, shown } from './canvas'
 import {
   app,
   fakeDirect,
@@ -25,7 +26,12 @@ const latest = {
   updatedAt: 1700000000,
 }
 function pair(content: string, output: string) {
-  const base = { sessionId: latest.session, createdAt: latest.updatedAt, turnId: crypto.randomUUID(), status: 'completed' }
+  const base = {
+    sessionId: latest.session,
+    createdAt: latest.updatedAt,
+    turnId: crypto.randomUUID(),
+    status: 'completed',
+  }
   return [
     { ...base, id: crypto.randomUUID(), senderId: 'self', content },
     { ...base, id: crypto.randomUUID(), senderId: 'default', content: output },
@@ -44,6 +50,19 @@ function pointerMove(clientX: number, clientY: number) {
   )
 }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+async function rail() {
+  const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
+  const top = 57
+  const bottom = status.top - 1
+  return { top, bottom, height: bottom - top, center: (top + bottom) / 2 }
+}
+async function boot(messages: object[]) {
+  reply(state)
+  app(direct)
+  await shown('button', /^Friday，/)
+  reply({ messages })
+  await openRow('Friday')
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -63,41 +82,59 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('animates, hovers and dismisses ticks without touching the messages', async () => {
-  reply(state)
-  app(direct)
-  await shown('button', /^Friday，/)
-  reply({ messages: saved })
-  await openRow('Friday')
+it('animates, previews and dismisses ticks without touching the messages', async () => {
+  await boot(saved)
   await see('answer 19')
-  const input = (await shown('textbox', '消息')).element().getBoundingClientRect()
-  const hover = input.top - 200
+  const { top, bottom, center } = await rail()
   // Hover one tick, then a second while the first animation is still running.
-  pointerMove(310, hover)
-  pointerMove(310, hover - 10)
-  pointerMove(310, hover - 10)
+  pointerMove(310, center)
+  pointerMove(310, center - 10)
+  pointerMove(310, center - 10)
   await wait(700)
-  // Leave the rail, then point far above the newest ticks.
-  pointerMove(700, 400)
+  // Above the ticks, outside the rail, and below the newest tick.
+  pointerMove(310, top + 20)
+  await wait(50)
+  pointerMove(700, center)
   await wait(500)
-  pointerMove(310, 80)
-  await wait(100)
+  pointerMove(310, bottom - 20)
+  await wait(50)
   // A new user message adds a tick and keeps the earlier widths.
   await fill('消息', 'new question')
   await press('{Enter}')
   await see('new answer new question')
-  pointerMove(310, hover)
+  pointerMove(310, center)
   await wait(200)
 })
 
 it('ignores pointer moves on the rail before any user message exists', async () => {
-  reply(state)
-  app(direct)
-  await shown('button', /^Friday，/)
-  reply({ messages: [] })
-  await openRow('Friday')
+  await boot([])
   await see('已连接 Friday，发一条消息开始对话。')
-  pointerMove(310, 500)
-  pointerMove(700, 500)
+  const { center } = await rail()
+  pointerMove(310, center)
+  pointerMove(700, center)
   await wait(100)
+})
+
+it('previews an empty marker as an image placeholder', async () => {
+  await boot(pair('   ', 'image answer'))
+  await see('image answer')
+  const { center } = await rail()
+  pointerMove(310, center)
+  await see('[图片]')
+  await wait(500)
+  pointerMove(700, center)
+  await gone('[图片]')
+})
+
+it('keeps older ticks clipped when they overflow the rail', async () => {
+  await page.viewport(1180, 320)
+  try {
+    await boot(saved)
+    await see('answer 19')
+    const { top, height } = await rail()
+    pointerMove(310, top + height - 20)
+    await wait(500)
+  } finally {
+    await page.viewport(1180, 1400)
+  }
 })

@@ -644,7 +644,6 @@ export function createPersonal(
                 message,
                 identity: selected,
                 device: store.owner,
-                model: provider,
                 cwd: process.cwd(),
                 ...person.restrictions,
                 ...(attachments.length && { attachments }),
