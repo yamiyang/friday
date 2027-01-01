@@ -36,6 +36,7 @@ type Role =
   | 'checkbox'
   | 'combobox'
   | 'heading'
+  | 'group'
   | 'img'
   | 'link'
   | 'textbox'

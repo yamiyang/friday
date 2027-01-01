@@ -1,4 +1,4 @@
-import { Column, mot, Paint, Row } from 'motmot'
+import { mot, Paint, Row } from 'motmot'
 import { Line, Tap, Txt } from '../../../components/ui'
 import { loadComposerState, type ComposerState } from '../../../personal'
 import { palette, SANS } from '../../../theme'
@@ -20,7 +20,7 @@ function Ring({ context }: { context?: ComposerState['context'] }) {
   const percent = share === undefined ? '—' : Math.round(share * 100) + '%'
   return (
     <Paint
-      className="w-9 h-9 shrink-0"
+      className="w-6 h-6 shrink-0"
       semantics={{
         role: 'img',
         name:
@@ -37,12 +37,12 @@ function Ring({ context }: { context?: ComposerState['context'] }) {
           ctx.strokeStyle = color
           ctx.stroke()
         }
-        ctx.lineWidth = 2.5
+        ctx.lineWidth = 1.75
         ctx.lineCap = 'round'
         arc(1, c.line)
         if (share) arc(share, share >= 0.85 ? c.warn : c.ok)
         ctx.fillStyle = c.fg
-        ctx.font = '600 9px ' + SANS
+        ctx.font = '600 8px ' + SANS
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillText(percent, x, y)
@@ -86,29 +86,26 @@ export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
     const c = palette.value
     return (
       <Row
-        className="shrink-0 items-center gap-2 px-4 py-1.5 border-t"
-        backgroundColor={c.bg}
-        borderColor={c.line}
+        className="h-8 shrink-0 items-center gap-1.5 px-4"
+        semantics={{ role: 'group', name: '会话状态' }}
       >
-        <Column className="items-center shrink-0">
-          <Ring context={value?.context} />
-          <Txt fontSize={10} lineHeight={12} muted>
-            上下文
-          </Txt>
-        </Column>
-        <Column className="flex-1 min-w-0 gap-0.5">
-          <Line size={12} weight={600} minWidth={0}>{`模型 · ${model}`}</Line>
-          <Txt fontSize={11} muted>{`思考强度 · ${effort}`}</Txt>
-        </Column>
-        <Tap label={`Body 权限，${body}`} onClick={props.onBody} maxWidth="46%" flexShrink={1}>
-          <Column className="gap-0.5 px-2 py-1">
-            <Txt fontSize={11} muted>
-              Body 权限
-            </Txt>
-            <Line size={12} weight={600} minWidth={0}>
+        <Ring context={value?.context} />
+        <Line size={12} weight={500} color={c.muted} minWidth={0} flexShrink={1} maxWidth="60%">
+          {model}
+        </Line>
+        <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>
+          ·
+        </Txt>
+        <Txt muted fontSize={11} lineHeight={16} flexShrink={0}>{`思考 ${effort}`}</Txt>
+        <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>
+          ·
+        </Txt>
+        <Tap label={`Body 权限，${body}`} onClick={props.onBody} maxWidth="42%" flexShrink={0}>
+          <Row className="h-6 items-center">
+            <Line size={12} color={c.muted} minWidth={0} flexShrink={1}>
               {body}
             </Line>
-          </Column>
+          </Row>
         </Tap>
       </Row>
     )

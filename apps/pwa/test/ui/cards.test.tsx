@@ -419,9 +419,23 @@ it('shows the model, scoped context and Body grants above a local Being composer
     }),
   )
   const session = await being()
-  await see(/模型 · /)
-  await see('思考强度 · 高')
-  await shown('img', '上下文历史占用 92%，920 / 1000 UTF-16 单位')
+  const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
+  await see('思考 高')
+  const effort = page.getByText('思考 高', { exact: true }).element()
+  const ring = (await shown('img', /上下文历史占用 92%/)).element()
+  const button = (await shown('button', /Body 权限/)).element()
+  const model = page
+    .getByText('m', { exact: true })
+    .elements()
+    .find((element) => {
+      const { top, bottom } = element.getBoundingClientRect()
+      return top >= status.top && bottom <= status.bottom
+    })
+  expect(model).toBeDefined()
+  const positions = [model!, effort, ring, button].map((element) => element.getBoundingClientRect())
+  const centers = positions.map(({ top, height }) => top + height / 2)
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+  expect(status.height).toBeLessThanOrEqual(32)
   expect(JSON.parse(String(stream.composer.mock.calls[0]![1]?.body))).toEqual({
     agent: 'default',
     session,
@@ -459,8 +473,17 @@ it.each([
 it('keeps the configured model visible when its local status read fails', async () => {
   stream.composer.mockImplementation(async () => Response.json({}, { status: 503 }))
   await being()
-  await see(/模型 · /)
-  await see('思考强度 · —')
+  const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
+  expect(
+    page
+      .getByText('m', { exact: true })
+      .elements()
+      .some((element) => {
+        const { top, bottom } = element.getBoundingClientRect()
+        return top >= status.top && bottom <= status.bottom
+      }),
+  ).toBe(true)
+  await see('思考 —')
   await shown('img', '上下文尚无测量')
   await shown('button', 'Body 权限，—')
 })
