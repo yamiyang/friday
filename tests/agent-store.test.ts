@@ -19,7 +19,6 @@ import { openAgentStore } from '../server/agent-store'
 const token = randomUUID(),
   guest = randomUUID()
 const defaults = {
-  model: null,
   agents: [{ id: 'default', name: 'Friday', gender: '', persona: '' }],
 }
 const provider = { baseURL: 'https://model.invalid/v1', model: 'model1', apiKey: randomUUID() }
@@ -29,7 +28,7 @@ const member = {
   gender: 'she',
   persona: 'Assistant',
 }
-const saved = { model: provider, agents: [...defaults.agents, member] }
+const saved = { agents: [...defaults.agents, member] }
 const dirs: string[] = []
 const stores = new Set<ReturnType<typeof openAgentStore>>()
 async function prepare() {
@@ -77,10 +76,10 @@ test('stores encrypted connection references without creating or accessing any m
   expect(() => own.codec.open('b', sealed)).toThrow()
   expect(() => other.codec.open('a', sealed)).toThrow()
   store.db.exec("CREATE TABLE memories(archived TEXT); INSERT INTO memories VALUES('untouched')")
-  own.save({ ...saved, detached: true, model: null })
+  own.save({ agents: [defaults.agents[0]!] })
   store.close()
   const next = open()
-  expect(next.browser(token).load()).toEqual({ ...saved, detached: true, model: null })
+  expect(next.browser(token).load()).toEqual({ agents: [defaults.agents[0]!] })
   expect(next.db.prepare('SELECT * FROM memories').all()).toEqual([{ archived: 'untouched' }])
 })
 test('Rolls back a rejected profile write and authenticates the remaining data', async () => {
@@ -91,7 +90,7 @@ test('Rolls back a rejected profile write and authenticates the remaining data',
   store.db.exec(
     "CREATE TRIGGER deny BEFORE INSERT ON agents BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
   )
-  expect(() => user.save({ model: null, agents: [{ ...member, id: randomUUID() }] })).toThrow()
+  expect(() => user.save({ agents: [{ ...member, id: randomUUID() }] })).toThrow()
   expect(user.load()).toEqual(saved)
   store.db.exec('UPDATE agents SET payload=randomblob(40)')
   expect(() => user.load()).toThrow()
@@ -120,6 +119,7 @@ test('rejects hard links and incompatible schema versions without changing unrel
 })
 test.each([
   saved,
+  { model: provider, agents: saved.agents },
   { model: provider, friends: [member] },
   { model: provider, primary: defaults.agents[0], friends: [member] },
 ])('imports prior encrypted rosters once (%#)', async (legacy) => {
@@ -135,8 +135,8 @@ test.each([
   const user = store.browser(token)
   expect(user.load()).toEqual(saved)
   expect(await readFile(path + '.migrated')).toEqual(raw)
-  user.save({ model: null, agents: [] })
+  user.save({ agents: [] })
   store.close()
   await writeFile(path, raw)
-  expect(open().browser(token).load()).toEqual({ model: null, agents: [] })
+  expect(open().browser(token).load()).toEqual({ agents: [] })
 })

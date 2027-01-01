@@ -9,7 +9,6 @@ export interface ScrollIndicator {
   setMarkers(markers: readonly ScrollMarker[]): void
   pointer(y: number, height: number): number
   leave(): number
-  markers?: readonly ScrollMarker[]
 }
 
 const PAD = 8
@@ -28,7 +27,6 @@ const FADE = 44
 export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
   'layer',
   (scope) => {
-    let markers: readonly ScrollMarker[] = []
     let count = 0
     let hovered = -1
     let widths: number[] = []
@@ -44,8 +42,10 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
 
     function ensure() {
       if (widths.length === count) return
-      widths = Array.from({ length: count }, (_, i) => widths[i] ?? 0)
-      targets = Array.from({ length: count }, (_, i) => (hovered >= 0 ? Math.max(0, 1 - Math.abs(i - hovered) / HOVER_SPREAD) : 0))
+      const old = widths
+      widths = Array<number>(count).fill(0)
+      widths.splice(0, Math.min(old.length, count), ...old.slice(0, count))
+      targets = Array<number>(count).fill(0)
     }
 
     function step(now: number) {
@@ -55,8 +55,9 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       const k = 1 - Math.exp(-18 * dt)
       let moving = false
       for (let i = 0; i < count; i++) {
-        const target = targets[i] ?? 0
-        const next = (widths[i] ?? 0) + (target - (widths[i] ?? 0)) * k
+        const target = targets[i]!
+        const width = widths[i]!
+        const next = width + (target - width) * k
         widths[i] = Math.abs(target - next) < 0.002 ? target : next
         if (widths[i] !== target) moving = true
       }
@@ -92,11 +93,10 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
     const report = indicator.setMarkers
     indicator.setMarkers = (next) => {
       report(next)
-      markers = next
       const clamped = next.length
       if (clamped === count) return
       count = clamped
-      if (hovered >= count) hovered = -1
+      hovered = -1
       ensure()
       void scope.invalidate()
     }
@@ -105,16 +105,9 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       const { start } = bounds(height)
       const index = Math.round((y - start) / GAP)
       if (index < 0 || index >= count) return hover(-1)
-      const tickY = start + index * GAP
-      if (tickY < 0 || Math.abs(tickY - y) > GAP / 2) return hover(-1)
       return hover(index)
     }
     indicator.leave = () => hover(-1)
-    if (indicator.markers) {
-      markers = indicator.markers
-      count = markers.length
-      ensure()
-    }
     scope.onCleanup(stop)
 
     return (b) => {
@@ -123,7 +116,7 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       ctx.save()
       ctx.scale(scope.node.PR, scope.node.PR)
       ctx.clearRect(0, 0, width, height)
-      if (!count || height <= PAD * 2) {
+      if (!count) {
         ctx.restore()
         return
       }
@@ -131,10 +124,9 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       const { start } = bounds(height)
       for (let i = 0; i < count; i++) {
         const y = start + i * GAP
-        if (y < 0 || y > height) continue
-        const fade = Math.min(1, y / FADE)
-        if (fade <= 0) continue
-        const amount = widths[i] ?? 0
+        if (y < 0) continue
+        const fade = Math.max(0, Math.min(1, y / FADE))
+        const amount = widths[i]!
         const w = TICK_WIDTH + (HOVER_WIDTH - TICK_WIDTH) * amount
         ctx.globalAlpha = fade
         ctx.fillStyle = amount > 0.02 ? c.muted : c.lineStrong

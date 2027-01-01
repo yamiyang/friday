@@ -1,15 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import {
-  loadPersonal,
-  inheritModel,
-  saveModel,
-  resetModel,
-  saveAgent,
-  agentSeed,
-  localConnection,
-  type AgentProfile,
-} from '../src/personal'
+import { loadPersonal, saveAgent, localConnection, type AgentProfile } from '../src/personal'
 import { probe } from '../src/conversation/agent'
 
 const friend: AgentProfile = {
@@ -18,14 +9,8 @@ const friend: AgentProfile = {
   gender: '女',
   persona: '旅行写作者',
 }
-const config = {
-  baseURL: 'https://model.invalid/v1',
-  apiKey: 'password-for-testing',
-  model: 'small',
-}
-const model = { baseURL: config.baseURL, model: 'small' }
 const first = { id: 'default', name: 'Friday', gender: '', persona: '' }
-const state = { model, agents: [first, friend] }
+const state = { agents: [first, friend] }
 const request = vi.fn<typeof fetch>()
 afterEach(() => {
   request.mockReset()
@@ -33,23 +18,17 @@ afterEach(() => {
   localStorage.clear()
   history.replaceState(null, '', '/')
 })
-it('uses one stable browser capability and never stores or returns the model key', async () => {
+it('uses one stable browser capability and keeps Being-reported models optional', async () => {
   vi.stubGlobal('fetch', request)
-  request.mockResolvedValueOnce(Response.json({ model: null, agents: [] }))
-  expect(await loadPersonal()).toEqual({ model: null, agents: [] })
+  request.mockResolvedValueOnce(Response.json({ agents: [] }))
+  expect(await loadPersonal()).toEqual({ agents: [] })
   const headers = request.mock.calls[0]![1]!.headers as Record<string, string>
   expect(headers.Authorization).toMatch(/^Bearer [a-f0-9-]{36}$/)
-  request.mockResolvedValueOnce(Response.json({ ...state, model: config }))
-  expect(await saveModel(config)).toEqual(state)
   request.mockResolvedValueOnce(Response.json(state))
   expect(await saveAgent('create', friend)).toEqual(state)
-  request.mockResolvedValueOnce(Response.json({ model: null, agents: [first, friend] }))
-  expect(await resetModel()).toEqual({ model: null, agents: [first, friend] })
   expect(request.mock.calls.map(([url, opts]) => [url, JSON.parse(String(opts!.body))])).toEqual([
     ['/local/v1/state', {}],
-    ['/local/v1/model', config],
     ['/local/v1/agents', { op: 'create', agent: friend }],
-    ['/local/v1/reset', {}],
   ])
   for (const [, options] of request.mock.calls)
     expect(options).toMatchObject({
@@ -60,51 +39,32 @@ it('uses one stable browser capability and never stores or returns the model key
       redirect: 'error',
       headers,
     })
-  expect(JSON.stringify(localStorage)).not.toContain(config.apiKey)
-  const conn = localConnection(state, first)
-  expect(conn!.config.url).toBe(location.origin + '/local/default')
-  expect('Bearer ' + conn!.config.token).toBe(headers.Authorization)
-  const persona = localConnection(state, friend)!
+  expect(JSON.stringify(localStorage)).not.toContain('Bearer')
+  const conn = localConnection(first)
+  expect(conn.config.url).toBe(location.origin + '/local/default')
+  expect('Bearer ' + conn.config.token).toBe(headers.Authorization)
+  expect(conn.info).toEqual({ name: first.name })
+  const persona = localConnection({ ...friend, model: 'small' })
   expect(persona.config.url).toBe(location.origin + '/local/' + friend.id)
-  expect(persona.info).toEqual({
-    name: friend.name,
-    model: 'small',
-  })
-  expect(localConnection({ model: null, agents: [first] }, first)).toBeUndefined()
+  expect(persona.info).toEqual({ name: friend.name, model: 'small' })
   const reported = { ...persona.info, tools: ['native.observed'] }
   request.mockResolvedValueOnce(Response.json(reported))
   expect(await probe(persona.config)).toEqual(reported)
   expect(request.mock.calls.at(-1)![1]!.referrerPolicy).toBe('same-origin')
+  request.mockResolvedValueOnce(Response.json({ name: first.name, tools: [] }))
+  expect(await probe(conn.config)).toEqual({ name: first.name, tools: [] })
 })
 it('rejects failed requests and unexpected profile data', async () => {
   vi.stubGlobal('fetch', request)
   for (const response of [
     new Response('error', { status: 403 }),
     Response.json({}),
-    Response.json({ ...state, agent: 'unknown' }),
-    Response.json({ model: null, agents: [{ ...friend, id: '../agent' }] }),
-    Response.json({ model: { baseURL: 'host' }, agents: [] }),
+    Response.json({ agents: [{ ...friend, id: '../agent' }] }),
+    Response.json({ agents: [{ ...friend, model: 42 }] }),
   ]) {
     request.mockResolvedValueOnce(response)
     await expect(loadPersonal()).rejects.toThrow()
   }
-})
-
-it('restores local model inheritance with the same capability and no API key', async () => {
-  vi.stubGlobal('fetch', request)
-  request.mockResolvedValueOnce(Response.json({ ...state, agent: 'available' }))
-  expect((await loadPersonal()).agent).toBe('available')
-  request.mockResolvedValueOnce(Response.json({ ...state, agent: 'linked', model: config }))
-  expect(await inheritModel()).toEqual({ ...state, agent: 'linked' })
-  expect(request.mock.calls[1]).toEqual([
-    '/local/v1/inherit',
-    expect.objectContaining({
-      method: 'POST',
-      mode: 'same-origin',
-      body: '{}',
-      headers: request.mock.calls[0]![1]!.headers,
-    }),
-  ])
 })
 
 it('consumes only a valid one-time browser link before I/O and coalesces concurrent state reads', async () => {
@@ -113,14 +73,14 @@ it('consumes only a valid one-time browser link before I/O and coalesces concurr
   vi.stubGlobal('fetch', request)
   request.mockImplementationOnce(async () => {
     expect(location.hash).toBe('')
-    return Response.json({ ...state, agent: 'linked' })
+    return Response.json(state)
   })
   const first = loadPersonal()
   expect(location.pathname + location.search + location.hash).toBe('/chat?view=1')
   expect(history.state).toEqual({ tab: 2 })
   const second = loadPersonal()
   expect(request).toHaveBeenCalledOnce()
-  expect(await Promise.all([first, second])).toEqual(Array(2).fill({ ...state, agent: 'linked' }))
+  expect(await Promise.all([first, second])).toEqual(Array(2).fill(state))
   const [url, options] = request.mock.calls[0]!
   expect(url).toBe('/local/v1/state')
   expect(options).toMatchObject({

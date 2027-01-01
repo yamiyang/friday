@@ -143,9 +143,9 @@ async function openProfile(browser, origin, entry = origin, storageState) {
       req.url().includes(providerKey) ||
       req.url().includes(linkedKey) ||
       req.postData()?.includes(linkedKey) ||
-      (req.postData()?.includes(providerKey) && url.pathname !== '/local/v1/model')
+      (req.postData()?.includes(providerKey) && url.pathname !== '/local/v1/plugins/model')
     ) {
-      failures.push('Provider credential sent outside the model settings form')
+      failures.push('Provider credential sent outside the model plugin endpoint')
       return route.abort()
     }
     if (url.pathname.endsWith('/v1/run')) {
@@ -266,11 +266,12 @@ try {
   env.FRIDAY_BEING_CRITIC_TOKENS = '0'
   await launch(executable, env, async (origin, output) => {
     const { page, initial } = await openProfile(browser, origin, ticket(output))
-    assert.deepEqual(initial, { model: null, agents: [firstAgent] })
+    assert.deepEqual(initial, { agents: [firstAgent] })
+    await button(page, '模型').click()
     await fill(page, 'Base URL', baseURL)
     await fill(page, '模型名称', model)
     await fillAfter(page, 'Base URL', providerKey)
-    await stateAfter(page, 'model', () => button(page, '保存并启用').click())
+    await stateAfter(page, 'state', () => button(page, '保存并启用').click())
     await row(page, 'Friday').click()
     await send(page, 'hello', 1)
     assert.deepEqual(
@@ -298,7 +299,7 @@ try {
     await fill(page, '角色设定', extra.persona)
     const result = await stateAfter(page, 'agents', () => button(page, '保存并聊天').click())
     const id = result.agents[1].id
-    assert.deepEqual(result.agents[1], { id, ...extra })
+    assert.deepEqual(result.agents[1], { id, ...extra, model })
     await send(page, 'save', 3)
     assert.deepEqual(calls[1].body.tools, calls[0].body.tools)
     assert(calls[1].body.messages[0].content.includes(extra.persona))
@@ -383,7 +384,16 @@ try {
     },
     restart.port,
   )
+  // A new environment key requires a fresh runtime process, as when the desktop app restarts.
+  try {
+    execFileSync(
+      join(prefix, 'lib/node_modules/@kinyo/chat/dist/being.mjs'),
+      ['shutdown'],
+      { cwd: scratch, env, stdio: 'ignore', timeout: 5000 },
+    )
+  } catch {}
   await mkdir(join(scratch, '.friday'), { recursive: true })
+  await rm(join(scratch, '.friday', 'being', 'model.json'), { force: true })
   await writeFile(
     join(scratch, '.friday', 'config.json'),
     JSON.stringify({
@@ -403,7 +413,8 @@ try {
     { ...env, FRIDAY_API_KEY: linkedKey },
     async (origin, output, stopHTTP) => {
       const { page, initial } = await openProfile(browser, origin, ticket(output))
-      assert.equal(initial.agent, 'linked')
+      assert.equal(initial.agents[0].model, linkedModel)
+      assert.equal(initial.agents[1].model, linkedModel)
       assert.equal(initial.agents[1].name, extra.name)
       await row(page, 'Friday').click()
       await send(page, 'hello again', 6)
@@ -494,7 +505,7 @@ try {
   )
   assert.deepEqual(failures, [])
   console.log(
-    'PASS  Offline install, paired browser, native Being creation, shared Body, approvals, encrypted Being messages, signed consent, memory tools, status, restart, transcript recovery, linked model and isolation',
+    'PASS  Offline install, paired browser, native Being creation, shared Body, approvals, encrypted Being messages, signed consent, memory tools, status, restart, transcript recovery, configured model and isolation',
   )
 } finally {
   await browser?.close()

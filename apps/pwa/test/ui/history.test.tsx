@@ -37,7 +37,7 @@ vi.mock('../../src/conversation/agent', async (original) => ({
   runAgent: vi.fn(),
 }))
 
-const primary = { id: 'default', name: 'Friday', persona: '', gender: '' }
+const primary = { id: 'default', name: 'Friday', persona: '', gender: '', model: 'm' }
 const second = { ...primary, id: crypto.randomUUID(), name: 'Saturday' }
 const latest = {
   session: crypto.randomUUID(),
@@ -65,7 +65,6 @@ function pair(
 }
 const saved = pair(latest.preview, 'saved answer')
 const state = {
-  model: { baseURL: 'https://example.invalid', model: 'fake' },
   agents: [primary, second],
   history: { default: latest },
 }
@@ -496,7 +495,7 @@ it('leaves the reader in place while an answer grows below', async () => {
 
 it('never opens the new-chat draft while it restores, and keeps reads per Being', async () => {
   direct.draft('agent').write('new only')
-  reply({ ...state, model: null })
+  reply({ ...state, agents: state.agents.map(({ model: _, ...agent }) => agent) })
   app(direct)
   await click('关闭')
   const finish = hold()

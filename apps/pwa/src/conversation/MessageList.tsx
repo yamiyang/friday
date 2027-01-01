@@ -45,13 +45,8 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     let all = false
     /** A row being read, and its distance from the top of the viewport. */
     let anchor: { key: string; top: number } | undefined
-    const indicator: ScrollIndicator = {
-      setMarkers: (markers) => {
-        indicator.markers = markers
-      },
-      pointer: () => -1,
-      leave: () => -1,
-    }
+    const idle = () => -1
+    const indicator: ScrollIndicator = { setMarkers: idle, pointer: idle, leave: idle }
 
     function check() {
       queued = false
@@ -127,7 +122,7 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     return (props) => {
       items = props.items
       list = props.list
-      markerTexts = items.filter((item) => item.marker).map((item) => item.markerText ?? '')
+      markerTexts = items.filter((item) => item.marker).map((item) => item.markerText!)
       indicator.setMarkers(markerTexts.map((text) => ({ text })))
       wanted = mounted.value ?? new Set(items.slice(-FIRST).map((item) => item.key))
       shown = new Set(items.filter((i) => i.pinned || wanted.has(i.key)).map((i) => i.key))
@@ -170,7 +165,7 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
             onPointerMove={(e) => {
               const index = indicator.pointer(e.y, e.height)
               hover.value =
-                index >= 0 ? { text: markerTexts[index] ?? '', y: e.y, height: e.height } : null
+                index >= 0 ? { text: markerTexts[index]!, y: e.y, height: e.height } : null
             }}
             onPointerLeave={() => {
               indicator.leave()

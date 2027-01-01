@@ -51,15 +51,13 @@ Friday Harness saves, expires and enforces the transfers in `~/.friday/`, and Ch
 
 ## Reuse Friday Harness
 
-The launcher reads the OpenAI-compatible provider in `~/.friday/config.json`, including the model, endpoint, stream mode, token parameter and timeout. Supply the variable named by `apiKeyEnv`. With no profile, use `FRIDAY_MODEL`, `FRIDAY_BASE_URL` and `FRIDAY_API_KEY`. On macOS, a matching Being Keychain reference takes precedence over the legacy Chat reference when the variable is absent.
-
-A previously saved Chat model still takes precedence. Choose the local Friday configuration in model settings to return to the inherited provider. A manual override changes the destination for personal turns and native reviews. Only use a provider you trust with the conversation and any recalled content. Clearing the override does not change the CLI profile.
+Friday Being resolves the default model; Chat does not store a model or API key. The order is the owner's saved model profile (`~/.friday/being/model.json`, written from the **模型** tab), then the OpenAI-compatible provider in `~/.friday/config.json` (including model, endpoint, stream mode, token parameter and timeout, with the variable named by `apiKeyEnv`), then `FRIDAY_MODEL`, `FRIDAY_BASE_URL` and `FRIDAY_API_KEY`. On macOS, a matching Being Keychain reference is used when the variable is absent. Open the **模型** tab to save a base URL, API key and model, or clear the saved profile. Only use a provider you trust with the conversation and any recalled content. Clearing the profile does not change the CLI configuration.
 
 ## Use a subscription plan
 
-In a saved Being's settings, open **ChatGPT 订阅** (the built-in ChatGPT provider; other registered providers appear in the same section). Select **Continue with ChatGPT** to open the OpenAI authorization page, then choose the account and model for that Being. The choice belongs to one Being and is stored in `~/.friday/being/plans.sqlite`, so `friday-being` and Chat share the same accounts and selection.
+Open the **模型** tab in settings and select **Continue with ChatGPT** (the built-in ChatGPT provider; other registered providers appear in the same section) to open the OpenAI authorization page. Then open a saved Being's settings and use **订阅账号** to choose an account and model for that Being. The choice belongs to one Being and is stored in `~/.friday/being/plans.sqlite`, so `friday-being` and Chat share the same accounts and selection.
 
-The plan powers conversations you start in Chat. The local host keeps the credential and enforces the provider's request budget; a turn that exceeds it reports a budget error instead of switching provider. A saved Chat model still takes precedence, and **恢复默认模型** removes the plan selection. **断开账号** removes the stored account. Only connect a plan you trust with the conversation and any recalled content. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)
+The plan powers direct conversations you start. Being keeps the credential and enforces the provider's request budget; a turn that exceeds it reports a budget error instead of switching provider. **恢复默认模型** removes the plan selection for that Being, and **断开账号** removes the stored account. Only connect a plan you trust with the conversation and any recalled content. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)
 
 ## One Being across two clients
 
@@ -112,6 +110,7 @@ The paired profile prepares each Being’s messaging address automatically. Open
 | `~/.friday/being/runtime.sqlite` | Owner turn IDs, input fingerprints, tool receipt states and final replies |
 | `~/.friday/being/memory.sqlite` | Native identity, memories, conversations, lifecycle, Psyche and accounts |
 | `~/.friday/being/plans.sqlite`   | Subscription accounts, credentials and per-Being selections |
+| `~/.friday/being/model.json`     | Saved default OpenAI-compatible model profile (owner only) |
 | `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts  |
 | `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                              |
 

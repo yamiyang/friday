@@ -6,19 +6,9 @@ const profile = z.object({
   name: z.string().min(1),
   gender: z.string(),
   persona: z.string(),
+  // Reported by the Being host; Chat only displays it.
+  model: z.string().optional(),
 })
-const provider = z.object({ baseURL: z.string(), model: z.string() })
-const planProvider = z.object({
-  id: z.string(),
-  label: z.string(),
-  title: z.string(),
-  description: z.string(),
-  origin: z.url(),
-})
-const planAccount = z.object({ provider: z.string(), id: z.string(), label: z.string() })
-const planSelection = z.object({ provider: z.string(), account: z.string(), model: z.string() })
-export type PlanProviderInfo = z.infer<typeof planProvider>
-export type PlanSelection = z.infer<typeof planSelection>
 export const summary = z.object({
   session: z.uuid(),
   preview: z.string(),
@@ -26,12 +16,9 @@ export const summary = z.object({
 })
 const state = z.object({
   history: z.record(z.string(), summary).optional(),
-  model: provider.nullable(),
-  plans: z.record(z.string(), planSelection).optional(),
   agents: z
     .array(profile)
     .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
-  agent: z.enum(['linked', 'available']).optional(),
 })
 export type PersonalState = z.infer<typeof state>
 export type AgentProfile = z.infer<typeof profile>
@@ -142,18 +129,6 @@ export async function transferBody(
   const input = { agent, body, relationship, ...(hours && { hours }) }
   return bodies.parse(await request('body', input)).bodies
 }
-export async function loadPlanProviders(): Promise<PlanProviderInfo[]> {
-  const parsed = z.object({ providers: z.array(planProvider) }).parse(
-    await request('plans', { op: 'providers' }),
-  )
-  return parsed.providers
-}
-export async function loadPlanAccounts() {
-  const parsed = z.object({ accounts: z.array(planAccount) }).parse(
-    await request('plans', { op: 'list' }),
-  )
-  return parsed.accounts
-}
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined
 const link = /^#\/link\?ticket=([\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/
@@ -166,25 +141,12 @@ export function loadPersonal(owner?: { key: string; name: string }) {
   })
   return loading
 }
-export function inheritModel() {
-  return local('inherit', {})
-}
-export function saveModel(config: z.infer<typeof provider> & { apiKey?: string }) {
-  return local('model', config)
-}
 export function saveAgent(op: 'create', agent: AgentProfile) {
   return local('agents', { op, agent })
 }
-export function resetModel() {
-  return local('reset', {})
-}
 
-export function localConnection(
-  settings: PersonalState,
-  profile: AgentProfile,
-): Connection | undefined {
-  const model = settings.plans?.[profile.id]?.model ?? settings.model?.model
-  if (!model) return
+/** Local Being connections always exist. The Being reports whether a model is configured. */
+export function localConnection(profile: AgentProfile): Connection {
   return {
     config: {
       url: location.origin + '/local/' + profile.id,
@@ -193,7 +155,7 @@ export function localConnection(
     },
     info: {
       name: profile.name,
-      model,
+      ...(profile.model && { model: profile.model }),
     },
   }
 }

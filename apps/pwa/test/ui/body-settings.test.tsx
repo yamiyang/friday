@@ -52,7 +52,7 @@ const sent = () => JSON.parse(String(request.mock.calls.at(-1)![1]!.body))
 
 const settings = () => (
   <PersonalSettings
-    state={{ model: null, agents: [mia, leo] }}
+    state={{ agents: [mia, leo] }}
     initial="agents"
     onChange={vi.fn()}
     onRemote={vi.fn()}

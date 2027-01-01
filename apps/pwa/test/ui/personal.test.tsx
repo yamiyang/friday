@@ -48,8 +48,13 @@ vi.mock('../../src/conversation/agent', async (original) => ({
 const model = { baseURL: 'http://localhost:9898/v1', model: 'chat-test' }
 const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
 const friend = { id: crypto.randomUUID(), name: '阿秋', gender: '女', persona: '健谈' }
-const fresh: PersonalState = { model: null, agents: [friday] }
-const configured: PersonalState = { model, agents: [friday, friend] }
+const withModel = <T extends { name: string }>(agent: T) => ({ ...agent, model: model.model })
+const fresh: PersonalState = { agents: [friday] }
+const onlyFriday: PersonalState = { agents: [withModel(friday)] }
+const configured: PersonalState = { agents: [withModel(friday), withModel(friend)] }
+const profile = { baseURL: model.baseURL, model: model.model }
+const overview = { providers: [], accounts: [], profile }
+const emptyOverview = { providers: [], accounts: [], profile: null }
 const home = location.href
 const http = vi.fn<typeof fetch>()
 const run = vi.mocked(runAgent)
@@ -70,18 +75,27 @@ const send = async (value: string) => {
 }
 const beings = () => all('button', /，Being，/).map((el) => el.textContent!.split('，')[0])
 const roster = (...names: string[]) => expect.poll(beings).toEqual(names)
-async function configure(state: PersonalState) {
+async function configure(state: PersonalState, current = emptyOverview) {
+  http.mockResolvedValueOnce(Response.json(current))
+  await click('模型')
+  await shown('textbox', 'Base URL')
   await fill('Base URL', model.baseURL)
   await fill('模型名称', model.model)
   await fillAfter('Base URL', 'secret-key')
+  http.mockResolvedValueOnce(Response.json({ profile }))
+  http.mockResolvedValueOnce(Response.json(overview))
   reply(state)
   await press('{Enter}')
   await absent('dialog')
 }
 async function reset(state: PersonalState) {
+  http.mockResolvedValueOnce(Response.json(overview))
+  await click('模型')
+  await shown('button', '清除默认模型')
+  http.mockResolvedValueOnce(Response.json({ ok: true }))
+  http.mockResolvedValueOnce(Response.json(emptyOverview))
   reply(state)
-  await click('清除配置')
-  await click('确认清除')
+  await click('清除默认模型')
   await absent('dialog')
 }
 /** Runs until its signal is aborted. */
@@ -107,14 +121,16 @@ afterEach(() => {
   history.replaceState(null, '', home)
 })
 
-it('starts with model setup and keeps separate timelines and sessions per Being', async () => {
+it('starts with Being settings without a reported model and keeps separate timelines per Being', async () => {
   await boot(fresh)
-  await shown('textbox', 'Base URL')
+  await shown('dialog', 'Being 设置')
+  await click('查看 Friday')
+  await shown('button', '查看订阅账号')
   await click('关闭')
   await openRow('Friday')
   await see('配置模型后即可与 Friday 对话。')
   await click('配置模型')
-  await configure({ ...fresh, model })
+  await configure(onlyFriday)
   await see('已连接 Friday，发一条消息开始对话。')
   await send('primary')
   await see('reply primary')
@@ -124,7 +140,7 @@ it('starts with model setup and keeps separate timelines and sessions per Being'
   http.mockImplementationOnce(async (_url, init) => {
     const { op, agent } = JSON.parse(String(init!.body))
     expect(op).toBe('create')
-    return Response.json({ model, agents: [friday, agent] })
+    return Response.json({ agents: [withModel(friday), { ...agent, model: model.model }] })
   })
   await click('保存并聊天')
   await shown('heading', friend.name)
@@ -143,7 +159,6 @@ it('starts with model setup and keeps separate timelines and sessions per Being'
   expect(a![1]).toBe(c![1])
   await click(/^我的资料/)
   await click('Being 管理')
-  await click('模型配置')
   await reset(fresh)
   await gone('reply primary')
   await roster('Friday')
@@ -203,6 +218,20 @@ it('adds a remote Being beside the local ones and returns after it disconnects',
   await roster('Friday', friend.name)
 })
 
+it('shows a remote Being without a reported model as connected', async () => {
+  await boot(configured)
+  await openRow('Friday')
+  await click('Being 设置')
+  await click('连接远程 Being')
+  vi.mocked(probe).mockResolvedValueOnce({ name: 'other', tools: [] })
+  await fillAfter('服务地址', 'f'.repeat(48))
+  await press('{Enter}')
+  await roster('Friday', friend.name, 'other')
+  await openRow('other')
+  await see('已连接 other，发一条消息开始对话。')
+  await holds('消息', '')
+})
+
 it('keeps a running Being isolated and aborts it for a new conversation', async () => {
   await boot(configured)
   await openRow(friend.name)
@@ -218,15 +247,14 @@ it('keeps a running Being isolated and aborts it for a new conversation', async 
   await gone('busy')
 })
 
-it('stops live answers when the model changes and when the page closes', async () => {
+it('stops live answers when the reported model changes and when the page closes', async () => {
   await boot(configured)
   run.mockImplementation(pending)
   await openRow(friend.name)
   await send('before reset')
   await see('正在处理…')
   await click('Being 设置')
-  await click('模型配置')
-  await reset({ ...configured, model: null })
+  await reset({ agents: [friday, friend] })
   expect(run.mock.calls[0]![4].aborted).toBe(true)
   await shown('heading', friend.name)
   await click('配置模型')
@@ -249,8 +277,7 @@ it('keeps other conversations when a new Being is added', async () => {
   await fill('名字', 'Echo')
   http.mockImplementationOnce(async (_url, init) =>
     Response.json({
-      model,
-      agents: [...configured.agents, JSON.parse(String(init!.body)).agent],
+      agents: [...configured.agents, { ...JSON.parse(String(init!.body)).agent, model: model.model }],
     }),
   )
   await click('保存并聊天')
@@ -262,7 +289,7 @@ it('keeps other conversations when a new Being is added', async () => {
 it('uses a pairing ticket once and removes it from the address', async () => {
   const ticket = crypto.randomUUID()
   history.replaceState(null, '', '/?lang=zh#/link?ticket=' + ticket)
-  await boot({ ...configured, agent: 'linked' })
+  await boot(configured)
   expect(http).toHaveBeenCalledOnce()
   expect(http.mock.calls[0]![1]!.headers).toMatchObject({ 'X-Friday-Link': ticket })
   expect(location.hash).toBe('')
@@ -270,19 +297,20 @@ it('uses a pairing ticket once and removes it from the address', async () => {
 })
 
 it('does not invent a Being when a model is saved for an empty roster', async () => {
-  await boot({ agents: [], model: null })
-  await configure({ agents: [], model })
+  await boot({ agents: [] })
+  await shown('dialog', 'Being 设置')
+  await configure({ agents: [] })
   await see('选择一个会话开始聊天')
   await roster()
   await absent('textbox', '消息')
 })
 
-it('sends an unconfigured Being to model setup and keeps its draft', async () => {
-  await boot({ ...configured, model: null })
+it('sends an unconfigured Being to settings and keeps its draft', async () => {
+  await boot({ agents: [friday, friend] })
   await click('关闭')
   await openRow(friend.name)
   await send('pending')
-  await shown('textbox', 'Base URL')
+  await shown('dialog', 'Being 设置')
   expect(runAgent).not.toHaveBeenCalled()
   await configure(configured)
   await shown('heading', friend.name)
@@ -472,8 +500,8 @@ it('discards a followed turn that resolves after its conversation was reset', as
   expect(shell.chat.value!.conversations.threads.value.default!.busy).toBe(false)
 })
 
-it('shows saved turns without following a running turn when no local model is configured', async () => {
-  const shell = await boot(stateWith({ ...configured, model: null, history: { default: saved } }))
+it('shows saved turns without following a running turn when no model is reported', async () => {
+  const shell = await boot(stateWith({ agents: [friday, friend], history: { default: saved } }))
   await click('关闭')
   reply({ messages, active: running })
   await openRow('Friday')

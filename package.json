@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "ws": "^8.22.0",
-    "@kinyo/being": "file:vendor/kinyo-being-0.10.0-alpha.11.tgz"
+    "@kinyo/being": "file:vendor/kinyo-being-0.10.0-alpha.12.tgz"
   },
-  "version": "0.7.0-alpha.10"
+  "version": "0.7.0-alpha.11"
 }

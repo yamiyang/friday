@@ -6,7 +6,7 @@ import { parse, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { desktopLink, browserLink } from '../server/agent-link'
+import { browserLink } from '../server/agent-link'
 import { startChat } from '../server/host'
 
 const help = `用法：friday-chat [--port 端口] [--no-open] [--help]
@@ -89,10 +89,7 @@ async function main() {
     const cwd = process.cwd()
     // A desktop launcher may inherit the OS root, which is not a Body workspace.
     if (cwd === parse(cwd).root) process.chdir(homedir())
-    const link = desktopLink(homedir(), home, process.env, process.platform)
-    const { ticket, binding } = link
-      ? { ticket: link.ticket, binding: link.agent }
-      : browserLink(home)
+    const { ticket, binding } = browserLink(home)
     const url = origin + '/#/link?ticket=' + ticket
     const runtime = await ensureRuntime(homedir(), () => {
       const worker = fileURLToPath(new URL('./being.mjs', import.meta.url))
@@ -112,7 +109,6 @@ async function main() {
       },
       assets,
       {
-        agent: link?.agent,
         binding,
         runtime,
         managedChannels: true,

@@ -112,8 +112,7 @@ test('an actual organization dialog supports dragging and selecting nodes', asyn
   const request = vi.fn<typeof fetch>(async (url, init) => {
     if (url === '/local/v1/state')
       return Response.json({
-        agents: [{ id: 'default', name: 'Alice', gender: '', persona: '' }],
-        model: { baseURL: 'https://fixture.invalid/v1', model: 'mock' },
+        agents: [{ id: 'default', name: 'Alice', gender: '', persona: '', model: 'mock' }],
       })
     const body = JSON.parse(String(init?.body))
     return Response.json({

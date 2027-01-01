@@ -254,27 +254,25 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
     })
     if (!restoring && !peer && !local.length)
       items.push(
-        row('empty', () => (
-          <Column className="p-6 gap-3 items-center">
-            <Txt muted>
-              {link
-                ? `已连接 ${link.info.name}，发一条消息开始对话。`
-                : profile
-                  ? `配置模型后即可与 ${title} 对话。`
+        row('empty', () => {
+          const missing = !!profile && !!link && !link.info.model
+          return (
+            <Column className="p-6 gap-3 items-center">
+              <Txt muted>
+                {link
+                  ? missing
+                    ? `配置模型后即可与 ${title} 对话。`
+                    : `已连接 ${link.info.name}，发一条消息开始对话。`
                   : '连接自己的 Friday Being，开始对话。'}
-            </Txt>
-            {!link && (
-              <Button
-                small
-                tone="primary"
-                testId="connect"
-                onClick={() => (profile ? chat.preferences('model') : chat.settings())}
-              >
-                {profile ? '配置模型' : '连接 Being'}
-              </Button>
-            )}
-          </Column>
-        )),
+              </Txt>
+              {(!link || missing) && (
+                <Button small tone="primary" testId="connect" onClick={() => chat.settings()}>
+                  {missing ? '配置模型' : '连接 Being'}
+                </Button>
+              )}
+            </Column>
+          )
+        }),
       )
     local.forEach((message, i) => {
       const { id: key, createdAt, senderId, status, content } = message
@@ -372,7 +370,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
                     : link
                       ? profile
                         ? '已连接'
-                        : link.info.model
+                        : (link.info.model ?? '已连接')
                       : '未连接'}
               </Line>
             </Row>

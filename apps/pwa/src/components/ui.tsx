@@ -105,16 +105,7 @@ export function Icon({
   )
 }
 
-export function Avatar({
-  seed,
-  size = 32,
-  border = true,
-}: {
-  key?: string
-  seed: string
-  size?: number
-  border?: boolean
-}) {
+export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?: number }) {
   const c = palette.value
   const image = (
     <Image
@@ -127,7 +118,6 @@ export function Avatar({
       className="shrink-0"
     />
   )
-  if (!border) return image
   return (
     <View
       width={size}

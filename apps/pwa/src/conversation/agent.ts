@@ -1,5 +1,5 @@
 export type AgentConfig = { url: string; token: string; personal?: true }
-export type AgentInfo = { name: string; model: string; tools: string[] }
+export type AgentInfo = { name: string; model?: string; tools: string[] }
 // Messages differ by kind, never by what the agent was doing. Names, notes and
 // explanations arrive with the message and are shown as they are.
 export type AgentEvent =
@@ -152,12 +152,16 @@ export function probe(config: AgentConfig, signal?: AbortSignal): Promise<AgentI
     if (
       !object(data) ||
       !label(data.name) ||
-      !label(data.model) ||
+      (data.model !== undefined && !label(data.model)) ||
       !Array.isArray(data.tools) ||
       !data.tools.every(label)
     )
       invalid()
-    return { name: data.name, model: data.model, tools: data.tools }
+    return {
+      name: data.name,
+      ...(data.model === undefined ? {} : { model: data.model }),
+      tools: data.tools,
+    }
   })
 }
 
