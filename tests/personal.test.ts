@@ -1087,6 +1087,31 @@ test('a transport failure turn remains in the conversation after the next messag
   ])
 })
 
+test('a timed out turn remains in the conversation after the next message', async () => {
+  const f = await fixture(undefined, 64, { ...mockAgent(), timeoutMs: 50 })
+  f.transport.mockImplementation(
+    (_url, init) =>
+      new Promise((_, reject) =>
+        init!.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+      ),
+  )
+  const failed = await (await f.run('default', 'failed timeout')).text()
+  expect(failed).toContain('PROVIDER_TIMEOUT')
+  f.transport.mockResolvedValueOnce(answer('continued'))
+  const body = await f.send('default', '继续')
+  expect(JSON.stringify(body)).toContain('failed timeout')
+  expect(JSON.stringify(body)).toContain('This turn stopped before an answer')
+  const next = await (
+    await f.post(home + 'history', { agent: 'default', op: 'read', session })
+  ).json()
+  expect(next.messages).toMatchObject([
+    { content: 'failed timeout' },
+    { error: 'PROVIDER_TIMEOUT' },
+    { content: '继续' },
+    { content: 'continued' },
+  ])
+})
+
 test('a malformed response is retried without a synthetic user turn or terminal error', async () => {
   const f = await fixture()
   await f.save()
