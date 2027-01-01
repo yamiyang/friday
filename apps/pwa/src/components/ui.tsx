@@ -105,17 +105,41 @@ export function Icon({
   )
 }
 
-export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?: number }) {
-  return (
+export function Avatar({
+  seed,
+  size = 32,
+  border = true,
+}: {
+  key?: string
+  seed: string
+  size?: number
+  border?: boolean
+}) {
+  const c = palette.value
+  const image = (
     <Image
       src={avatarUrl(seed)}
       radius={size / 2}
       alt=""
-      theme={{ soft: palette.value.hover, muted: 'transparent' }}
+      theme={{ soft: c.hover, muted: 'transparent' }}
       width={size}
       height={size}
       className="shrink-0"
     />
+  )
+  if (!border) return image
+  return (
+    <View
+      width={size}
+      height={size}
+      borderRadius={size / 2}
+      borderWidth={1}
+      borderColor={c.line}
+      overflow="hidden"
+      className="shrink-0"
+    >
+      {image}
+    </View>
   )
 }
 

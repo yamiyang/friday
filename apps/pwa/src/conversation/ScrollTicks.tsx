@@ -1,32 +1,30 @@
 import { component } from '@kinyo/ui'
 import { palette } from '../theme'
 
-export interface ScrollMetrics {
-  scrollTop: number
-  scrollHeight: number
-  clientHeight: number
-}
-
 export interface ScrollIndicator {
-  notify(metrics: ScrollMetrics): void
-  last?: ScrollMetrics
+  setCount(count: number): void
+  pointer(y: number, height: number): void
+  leave(): void
+  count?: number
 }
 
 const PAD = 8
 const GAP = 10
 const TICK_WIDTH = 6
-const THUMB_WIDTH = 6
+const HOVER_WIDTH = 22
 const TICK_HEIGHT = 2
-const THUMB_HEIGHT = 2
+const FADE = 44
 
-/** A quiet Codex-style scroll rail: evenly spaced ticks and a spring-driven thumb. */
+/** One tick per user message: the newest sits at the bottom, older ticks fade
+ *  off the top when the conversation outgrows the rail. Hovering a tick grows
+ *  it smoothly instead of switching state. */
 export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
   'layer',
   (scope) => {
-    let target = 0
-    let current = 0
-    let velocity = 0
-    let visible = false
+    let count = 0
+    let hovered = -1
+    let widths: number[] = []
+    let targets: number[] = []
     let frame = 0
     let previous = 0
 
@@ -36,24 +34,26 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       previous = 0
     }
 
+    function ensure() {
+      if (widths.length === count) return
+      widths = Array.from({ length: count }, (_, i) => widths[i] ?? 0)
+      targets = Array.from({ length: count }, (_, i) => (i === hovered ? 1 : 0))
+    }
+
     function step(now: number) {
       frame = 0
       const dt = previous ? Math.min(0.032, Math.max(0.001, (now - previous) / 1000)) : 1 / 60
       previous = now
-      // Critically damped spring: retargeting keeps the thumb's velocity, so
-      // reversing direction or landing at the end never snaps.
-      const stiffness = 190
-      const damping = 28
-      const acceleration = (target - current) * stiffness - velocity * damping
-      velocity += acceleration * dt
-      current += velocity * dt
-      const settled = Math.abs(target - current) < 0.0005 && Math.abs(velocity) < 0.002
-      if (settled) {
-        current = target
-        velocity = 0
+      const k = 1 - Math.exp(-18 * dt)
+      let moving = false
+      for (let i = 0; i < count; i++) {
+        const target = targets[i] ?? 0
+        const next = (widths[i] ?? 0) + (target - (widths[i] ?? 0)) * k
+        widths[i] = Math.abs(target - next) < 0.002 ? target : next
+        if (widths[i] !== target) moving = true
       }
       void scope.invalidate()
-      if (!settled) frame = requestAnimationFrame(step)
+      if (moving) frame = requestAnimationFrame(step)
       else previous = 0
     }
 
@@ -63,30 +63,40 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       frame = requestAnimationFrame(step)
     }
 
-    function notify(metrics: ScrollMetrics) {
-      const range = metrics.scrollHeight - metrics.clientHeight
-      const nextVisible = range > 1
-      const nextTarget = nextVisible ? Math.max(0, Math.min(1, metrics.scrollTop / range)) : 0
-      if (!nextVisible) {
-        visible = false
-        target = 0
-        stop()
-        current = 0
-        velocity = 0
-        void scope.invalidate()
-        return
-      }
-      visible = true
-      target = nextTarget
+    function hover(next: number) {
+      if (next === hovered) return
+      hovered = next
+      ensure()
+      for (let i = 0; i < count; i++) targets[i] = i === hovered ? 1 : 0
       start()
     }
+
     const indicator = scope.props.indicator
-    const report = indicator.notify
-    indicator.notify = (metrics) => {
-      report(metrics)
-      notify(metrics)
+    const report = indicator.setCount
+    indicator.setCount = (next) => {
+      report(next)
+      const clamped = Math.max(0, Math.floor(next))
+      if (clamped === count) return
+      count = clamped
+      if (hovered >= count) hovered = -1
+      ensure()
+      void scope.invalidate()
     }
-    if (indicator.last) notify(indicator.last)
+    indicator.pointer = (y, height) => {
+      if (!count) return hover(-1)
+      const bottom = height - PAD
+      const offset = Math.round((bottom - y) / GAP)
+      const index = count - 1 - offset
+      if (index < 0 || index >= count) return hover(-1)
+      const tickY = bottom - (count - 1 - index) * GAP
+      if (tickY < PAD || Math.abs(tickY - y) > GAP / 2) return hover(-1)
+      hover(index)
+    }
+    indicator.leave = () => hover(-1)
+    if (indicator.count !== undefined) {
+      count = Math.max(0, Math.floor(indicator.count))
+      ensure()
+    }
     scope.onCleanup(stop)
 
     return (b) => {
@@ -95,23 +105,25 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       ctx.save()
       ctx.scale(scope.node.PR, scope.node.PR)
       ctx.clearRect(0, 0, width, height)
-      if (!visible || height <= PAD * 2) {
+      if (!count || height <= PAD * 2) {
         ctx.restore()
         return
       }
       const c = palette.value
-      const usable = height - PAD * 2
-      const count = Math.max(2, Math.floor(usable / GAP) + 1)
-      const step = count > 1 ? usable / (count - 1) : 0
       const center = width / 2
-      ctx.fillStyle = c.lineStrong
+      const bottom = height - PAD
       for (let i = 0; i < count; i++) {
-        const y = PAD + i * step
-        ctx.fillRect(center - TICK_WIDTH / 2, y - TICK_HEIGHT / 2, TICK_WIDTH, TICK_HEIGHT)
+        const y = bottom - (count - 1 - i) * GAP
+        if (y < PAD) continue
+        const fade = Math.min(1, (y - PAD) / FADE)
+        if (fade <= 0) continue
+        const amount = widths[i] ?? 0
+        const w = TICK_WIDTH + (HOVER_WIDTH - TICK_WIDTH) * amount
+        ctx.globalAlpha = fade
+        ctx.fillStyle = amount > 0.02 ? c.muted : c.lineStrong
+        ctx.fillRect(center - w / 2, y - TICK_HEIGHT / 2, w, TICK_HEIGHT)
       }
-      const y = PAD + current * usable
-      ctx.fillStyle = c.muted
-      ctx.fillRect(center - THUMB_WIDTH / 2, y - THUMB_HEIGHT / 2, THUMB_WIDTH, THUMB_HEIGHT)
+      ctx.globalAlpha = 1
       ctx.restore()
     }
   },

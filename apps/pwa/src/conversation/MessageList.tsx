@@ -1,4 +1,4 @@
-import { Column, Control, component, ScrollView, type Handle, type Node } from '@kinyo/ui'
+import { Column, Control, component, ScrollView, View, type Handle, type Node } from '@kinyo/ui'
 import type { Ref } from '@kinyo/ui'
 import { selecting } from '../host'
 import type { Memory } from '../lib/memory'
@@ -10,6 +10,8 @@ export interface Item {
   gap?: number
   /** Rows with a running timer stay mounted. */
   pinned?: boolean
+  /** One tick on the left rail for each user message. */
+  marker?: boolean
   /** A rough height, used until the row has been laid out once. */
   estimate(): number
   render(memory: Memory): Node
@@ -39,15 +41,15 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     /** A row being read, and its distance from the top of the viewport. */
     let anchor: { key: string; top: number } | undefined
     const indicator: ScrollIndicator = {
-      notify: (metrics) => {
-        indicator.last = metrics
+      setCount: (count) => {
+        indicator.count = count
       },
+      pointer: () => {},
+      leave: () => {},
     }
 
     function check() {
       queued = false
-      const metrics = list.current?.scrollMetrics()
-      if (metrics) indicator.notify(metrics)
       const view = list.current?.measure()
       if (!view) return
       const held = anchor && handles.get(anchor.key)?.measure()
@@ -120,13 +122,14 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     return (props) => {
       items = props.items
       list = props.list
+      indicator.setCount(items.filter((item) => item.marker).length)
       wanted = mounted.value ?? new Set(items.slice(-FIRST).map((item) => item.key))
       shown = new Set(items.filter((i) => i.pinned || wanted.has(i.key)).map((i) => i.key))
       return (
         <Column className="flex-1">
           <ScrollView
             ref={list}
-            className="p-5 flex-1 pt-1.5"
+            className="p-5 pl-9 flex-1 pt-1.5"
             maintainVisibleContentPosition
             followEnd={FOLLOW}
             onScroll={queue}
@@ -155,6 +158,11 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
             props={{ indicator }}
             className="absolute left-0 top-0 bottom-0 w-5"
             semantics={{ name: '滚动位置', private: true }}
+          />
+          <View
+            className="absolute left-0 top-0 bottom-0 w-5"
+            onPointerMove={(e) => indicator.pointer(e.y, e.height)}
+            onPointerLeave={() => indicator.leave()}
           />
           <Control
             component={Probe.surface}
