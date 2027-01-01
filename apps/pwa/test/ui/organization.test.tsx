@@ -199,6 +199,7 @@ test('wide charts can pan and a drag highlights the destination before snapping'
       }),
     )
   }
+  pointer('pointermove', 'Member 0')
   pointer('pointerdown', 'Member 0')
   pointer('pointermove', 'Member 1')
   pointer('pointerup', 'Member 1')
@@ -206,8 +207,35 @@ test('wide charts can pan and a drag highlights the destination before snapping'
   await click('适配全图')
   await see('Member 0')
   await see('Member 4')
+  const source = () =>
+    page.getByText('Member 0', { exact: true }).element().getBoundingClientRect().left
+  const start = source()
+  const target = page.getByText('Member 4', { exact: true }).element().getBoundingClientRect().left
+  pointer('pointerdown', 'Member 0')
+  pointer('pointermove', 'Member 4')
+  await expect.poll(source).toBeCloseTo(target, 0)
+  expect(onMove).toHaveBeenCalledTimes(1)
+  pointer('pointercancel', 'Member 4')
+  await expect.poll(source).toBeCloseTo(start, 0)
   pointer('pointerdown', 'Member 0')
   pointer('pointermove', 'Member 4')
   pointer('pointerup', 'Member 4')
   expect(onMove).toHaveBeenLastCalledWith('0', '4')
+  const canvas = canvasOf('stage')
+  const y = page.getByText('Member 0', { exact: true }).element().getBoundingClientRect().top + 8
+  const outside = (event: string, clientX: number) =>
+    canvas.dispatchEvent(
+      new PointerEvent(event, {
+        clientX,
+        clientY: y,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    )
+  outside('pointerdown', -3)
+  outside('pointermove', -2)
+  outside('pointerup', -1)
+  pointer('pointerdown', 'Member 0')
+  outside('pointerup', 377)
+  expect(onMove).toHaveBeenCalledTimes(2)
 })

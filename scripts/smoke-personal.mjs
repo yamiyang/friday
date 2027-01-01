@@ -299,6 +299,14 @@ try {
       await page.mouse.move(source.x + 3, source.y + source.height / 2)
       await page.mouse.down()
       await page.mouse.move(target.x + 3, target.y + target.height / 2, { steps: 8 })
+      await page.waitForFunction(
+        ({ label, x }) =>
+          [...document.querySelectorAll('#layer p')].some(
+            (item) =>
+              item.textContent === label && Math.abs(item.getBoundingClientRect().left - x) < 4,
+          ),
+        { label: extra.name + ' · Being', x: target.x },
+      )
       await page.mouse.up()
     })
     assert.equal(moved.members.find((member) => member.id === id).parent, 'default')

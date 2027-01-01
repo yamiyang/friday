@@ -16,6 +16,13 @@ export const TreeDiagram = component<{
   const original = signal(false)
   const scroll = signal(0)
   const hover = signal<string | undefined>(undefined)
+  const moving = signal<{ id: string; x: number; y: number } | undefined>(undefined)
+  let grab: { id: string; dx: number; dy: number } | undefined
+  function release() {
+    grab = undefined
+    moving.value = undefined
+    hover.value = undefined
+  }
   let move: (id: string, parent: string | null) => void
   let select: (id: string) => void
   const pointer = drag(
@@ -35,11 +42,17 @@ export const TreeDiagram = component<{
     const offset = Math.min(max, scroll.value)
     const left = (x: number) => x0 + x * scale - offset
     const top = (y: number) => y * scale
-    const hit = (x: number, y: number) =>
-      layout.nodes.find(
+    const hit = (x: number, y: number) => {
+      if (x < 0 || x >= width) return
+      return layout.nodes.find(
         (node) =>
           x >= left(node.x) && x < left(node.x) + w && y >= top(node.y) && y < top(node.y) + h,
-      )?.member.id
+      )
+    }
+    const dragPosition = moving.value
+    const display = [...layout.nodes].sort(
+      (a, b) => Number(a.member.id === dragPosition?.id) - Number(b.member.id === dragPosition?.id),
+    )
     move = onMove
     select = onSelect
     return (
@@ -110,39 +123,54 @@ export const TreeDiagram = component<{
               ctx.stroke()
             }}
           />
-          {layout.nodes.map(({ member, x, y }) => (
-            <Row
-              key={member.id}
-              className="absolute items-center overflow-hidden"
-              width={w}
-              height={h}
-              left={left(x)}
-              top={top(y)}
-              borderWidth={hover.value === member.id ? 2 : 1}
-              borderColor={
-                hover.value === member.id || selected === member.id ? c.primary : c.lineStrong
-              }
-              borderRadius={9}
-              backgroundColor={c.surface}
-              paddingLeft={7 * scale}
-              paddingRight={7 * scale}
-              gap={6 * scale}
-            >
-              {renderMarker?.(member.id, 24 * scale)}
-              <Line size={14 * scale} flex={1}>
-                {member.label}
-              </Line>
-            </Row>
-          ))}
+          {display.map(({ member, x, y }) => {
+            const position = member.id === dragPosition?.id ? dragPosition : undefined
+            return (
+              <Row
+                key={member.id}
+                className="absolute items-center overflow-hidden"
+                width={w}
+                height={h}
+                left={position?.x ?? left(x)}
+                top={position?.y ?? top(y)}
+                borderWidth={hover.value === member.id ? 2 : 1}
+                borderColor={
+                  hover.value === member.id || selected === member.id ? c.primary : c.lineStrong
+                }
+                borderRadius={9}
+                backgroundColor={c.surface}
+                paddingLeft={7 * scale}
+                paddingRight={7 * scale}
+                gap={6 * scale}
+              >
+                {renderMarker?.(member.id, 24 * scale)}
+                <Line size={14 * scale} flex={1}>
+                  {member.label}
+                </Line>
+              </Row>
+            )
+          })}
           <Paint
             className="absolute inset-0"
             render={() => {}}
-            onPointerDown={({ x, y }) => pointer.down(hit(x, y))}
-            onPointerMove={({ x, y }) => {
-              hover.value = hit(x, y)
+            onPointerDown={({ x, y }) => {
+              const node = hit(x, y)
+              grab = node && { id: node.member.id, dx: x - left(node.x), dy: y - top(node.y) }
+              pointer.down(node?.member.id)
             }}
-            onPointerUp={({ x, y }) => pointer.up(hit(x, y))}
-            onPointerCancel={pointer.cancel}
+            onPointerMove={({ x, y }) => {
+              hover.value = hit(x, y)?.member.id
+              if (grab) moving.value = { id: grab.id, x: x - grab.dx, y: y - grab.dy }
+            }}
+            onPointerUp={({ x, y }) => {
+              const target = hit(x, y)?.member.id
+              release()
+              pointer.up(target)
+            }}
+            onPointerCancel={() => {
+              release()
+              pointer.cancel()
+            }}
           />
         </Column>
       </Column>
