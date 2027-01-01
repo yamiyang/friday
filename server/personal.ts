@@ -15,7 +15,13 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
-import { changeOrganization, localPeers, organization, organizationTools } from './organization'
+import {
+  changeOrganization,
+  localPeers,
+  maySendToReport,
+  organization,
+  organizationTools,
+} from './organization'
 import { atomic } from './atomic'
 import { createBoards } from './cards/boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
@@ -416,8 +422,12 @@ export function createPersonal(
     if (cache.get(key) !== entry) return
     const book = books(store, entry.id)
     entry.connection = await entry.person.connect({
-      ...connectOptions(book, book.load()!, relay, () =>
-        localPeers(database.db, store.owner, entry.id),
+      ...connectOptions(
+        book,
+        book.load()!,
+        relay,
+        () => localPeers(database.db, store.owner, entry.id),
+        (recipient) => maySendToReport(database.db, store.owner, entry.id, recipient),
       ),
       ownerTools: () => extraTools(entry.personName, store.owner),
     })
@@ -805,20 +815,26 @@ export function createPersonal(
         typeof allow !== 'boolean'
       )
         return reply(res, 400, { error: 'BAD_REQUEST' })
-      // Decisions can only reach the connected instance. Never open a new one on a vote.
-      const connection = cache.get(store.owner + ':' + proxy![1])
-      const turn = connection?.bridge.active(session)
-      const decided =
-        runtime && turn
-          ? await runtime.call({
-              op: 'approve',
-              task: { name: lookup(store.load(), proxy![1]!)!.name, session, id: turn.turnId },
-              id,
-              allow,
-            })
-          : connection?.person.approve(session, id, allow)
-      if (!connection || !decided) return reply(res, 409, { error: 'APPROVAL_EXPIRED' })
-      connection.bridge.decided(session)
+      // The native turn can outlive the HTTP connection and the Chat process.
+      const agentId = proxy![1]!
+      const connection = cache.get(store.owner + ':' + agentId)
+      let decided
+      if (runtime) {
+        const selected = lookup(store.load(), agentId)
+        const turnId =
+          connection?.bridge.active(session)?.turnId ??
+          archive(store, agentId).read(session)?.messages.at(-1)?.turnId
+        if (selected && turnId) {
+          decided = await runtime.call({
+            op: 'approve',
+            task: { name: selected.name, session, id: turnId },
+            id,
+            allow,
+          })
+        }
+      } else decided = connection?.person.approve(session, id, allow)
+      if (!decided) return reply(res, 409, { error: 'APPROVAL_EXPIRED' })
+      connection?.bridge.decided(session)
       return reply(res, 200, { ok: true })
     }
     const previous = store.load()

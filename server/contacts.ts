@@ -242,6 +242,7 @@ export function connectOptions(
   book: Book,
   relay: string,
   local: () => readonly Person[] = () => [],
+  directSend?: (recipient: string) => boolean,
 ): ConnectOptions {
   let ready = false
   const identity = importIdentity(book.nsec)
@@ -259,6 +260,7 @@ export function connectOptions(
     relayReady: () => ready,
     owner: book.owner,
     outbound,
+    directSend,
     bodyOwners: book.bodyOwners,
     contacts: () => contacts().map(({ token: _, ...person }: Contact) => person),
     channels: [

@@ -1870,3 +1870,42 @@ test('organization reads bootstrap the owner and local Beings without a configur
   )
   expect(f.transport).not.toHaveBeenCalled()
 })
+
+test('a pending native approval can be decided after the Chat HTTP host restarts', async () => {
+  const files = await prepare()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(toolResponse('sandbox_exec', { command: 'node -v' }))
+    .mockResolvedValueOnce(answer('done'))
+  const service = await listenRuntime(files.root, {}, transport)
+  const runtime = runtimeClient(files.root)
+  const open = () => fixture(files, 64, undefined, { runtime })
+  try {
+    const first = await open()
+    await first.save()
+    const response = await first.run()
+    const reader = response.body!.getReader()
+    let events = ''
+    while (!events.includes('"approval"')) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      events += new TextDecoder().decode(chunk.value)
+    }
+    const vote = JSON.parse(events.trim().split('\n').at(-1)!)
+    await reader.cancel()
+    await first.stop()
+    const next = await open()
+    const decision = { session, id: vote.id, allow: false }
+    const path = '/local/default/v1/approve'
+    expect((await next.post(path, { ...decision, session: randomUUID() })).status).toBe(409)
+    expect((await next.post(path, { ...decision, id: randomUUID() })).status).toBe(409)
+    expect((await next.post(path, decision)).status).toBe(200)
+    await vi.waitFor(async () =>
+      expect((await runtime.call({ op: 'recent', name: 'Friday' }))[0]!.state).toBe('DENIED'),
+    )
+    expect((await next.post(path, decision)).status).toBe(409)
+    expect(transport).toHaveBeenCalledOnce()
+  } finally {
+    await service.close()
+  }
+})

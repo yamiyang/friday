@@ -118,6 +118,24 @@ export function localPeers(db: DatabaseSync, owner: string, self: string): Perso
     .all(owner, self) as unknown as Person[]
 }
 
+/** Match the exact local Being address against the sender's current direct reports. */
+export function maySendToReport(
+  db: DatabaseSync,
+  owner: string,
+  sender: string,
+  recipient: string,
+) {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1
+    FROM organization_members m JOIN agents a ON a.owner=m.owner AND a.id=m.id
+    WHERE m.owner=? AND m.parent=? AND m.kind='being' AND m.address=?`,
+      )
+      .get(owner, sender, 'being:' + recipient),
+  )
+}
+
 export function organizationTools(db: DatabaseSync) {
   return ({ name, device }: PluginContext): ToolProvider | undefined => {
     if (!device) return

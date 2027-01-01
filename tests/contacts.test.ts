@@ -846,3 +846,87 @@ test('local Beings in the same paired profile exchange A2A without contact setup
   )
   expect(String(transport.mock.calls[2]![1]!.body)).toContain('report received')
 })
+
+test.each([true, false])(
+  'the desktop owner can message a direct report immediately with managed runtime %s',
+  async (managed) => {
+    const root = await folder()
+    const relay = await start()
+    const identity = createIdentity().identity
+    const transport = vi.fn<typeof fetch>()
+    const options: PersonalOptions = { transport }
+    if (managed) {
+      const service = await listenRuntime(root, {}, transport, createAdapter())
+      clean.push(service.close)
+      options.runtime = runtimeClient(root)
+      options.managedChannels = true
+    }
+    const host = await start(options, root, { FRIDAY_RELAY: relay.relay })
+    await host.setup(river, ivy)
+    await host.ask('state', { owner: { key: identity.pubkey, name: 'Boss' } })
+    await host.ask('organization', { op: 'move', id: ivy.id, parent: river.id })
+    const report = await host.contacts({ op: 'read' }, ivy.id)
+    transport
+      .mockResolvedValueOnce(
+        use('contact_send', { to: 'being:' + report.self, text: 'hello report' }),
+      )
+      .mockResolvedValueOnce(say('hello manager'))
+      .mockResolvedValueOnce(say('finished'))
+    const session = randomUUID()
+    const reply = await host.post('/local/' + river.id + '/v1/run', {
+      session,
+      message: 'Greet your report',
+    })
+    const reader = reply.body!.getReader()
+    try {
+      let lines = ''
+      while (!lines.includes('"type":"done"')) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        lines += new TextDecoder().decode(chunk.value)
+        expect(lines).not.toContain('"type":"approval"')
+      }
+      expect(lines).toContain('finished')
+      expect(String(transport.mock.calls[1]![1]!.body)).toContain('hello report')
+      expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(
+        /memory_read|sandbox_exec|contact_send/,
+      )
+      expect(String(transport.mock.calls[2]![1]!.body)).toContain('hello manager')
+    } finally {
+      await reader.cancel()
+    }
+    await host.ask('organization', { op: 'move', id: ivy.id, parent: 'owner' })
+    const nextSession = randomUUID()
+    transport.mockResolvedValueOnce(
+      use('contact_send', { to: 'being:' + report.self, text: 'now a peer' }),
+    )
+    const next = await host.post('/local/' + river.id + '/v1/run', {
+      session: nextSession,
+      message: 'Greet your peer',
+    })
+    const pending = next.body!.getReader()
+    try {
+      let lines = ''
+      while (!lines.includes('"type":"approval"')) {
+        const chunk = await pending.read()
+        if (chunk.done) break
+        lines += new TextDecoder().decode(chunk.value)
+      }
+      const approval = lines
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+        .find((item) => item.type === 'approval')
+      expect(approval).toMatchObject({ name: 'contact.send' })
+      const denied = await host.post('/local/' + river.id + '/v1/approve', {
+        session: nextSession,
+        id: approval.id,
+        allow: false,
+      })
+      expect(denied.status).toBe(200)
+      expect(transport).toHaveBeenCalledTimes(4)
+    } finally {
+      await pending.cancel()
+    }
+  },
+)

@@ -1,4 +1,4 @@
-import { localPeers } from './organization'
+import { localPeers, maySendToReport } from './organization'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ChannelAdapter } from '@kinyo/being/client'
@@ -57,6 +57,7 @@ export function createAdapter(): ChannelAdapter {
         book,
         localPath ? await this.relay(localPath) : relay,
         () => localPeers(store.db, owner, agent),
+        (recipient) => maySendToReport(store.db, owner, agent, recipient),
       )
     },
     async close() {
