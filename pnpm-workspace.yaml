@@ -3,5 +3,3 @@ packages:
   - apps/*
 allowBuilds:
   esbuild: true
-patchedDependencies:
-  motmot-layout: vendor/patches/motmot-layout.patch

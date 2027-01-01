@@ -12,15 +12,14 @@ Build the distribution with `pnpm pack:cli` in Friday Being. Update the archive,
 
 ## Motmot
 
-The interface uses Motmot packages that are not on npm yet. They were built from [yamiyang/motmot](https://github.com/yamiyang/motmot) at `cc1bec042f3860e57a4d16551829ee99e126af0a`. The digests match the archives bundled with its official starter.
+The interface uses Motmot packages that are not on npm yet. They were built from [yamiyang/motmot](https://github.com/yamiyang/motmot) at `2392ba920d8cbca0bf650e05380ac3071d0f072b`. The checkout pins [motmot-ui](https://github.com/yamiyang/motmot-ui) at `ddefc4cd5701c4dcc31af3a474eac70d5263909b`. The digests match the handoff archives.
 
 | Archive | SHA-256 |
 | --- | --- |
-| `motmot-2.0.0-dev.8.tgz` | `30cbd3b4045f784f995144659249b3becef97022bc18e6756df193e18854ea4b` |
+| `motmot-2.0.0-dev.8-2392ba9.tgz` | `fc8a89ab29c2e10d93d9501237589187e20e9031b4fda58bf7d133b0e40a8380` |
 | `motmot-layout-2.0.0-dev.0.tgz` | `2b4a3e5e75efcd1a5b8faa83f559e46a229577c40714e28b9fb96213bd0745eb` |
 | `motmot-text-2.0.0-dev.0.tgz` | `1fb2656d0c80051077df29b0a2c36520079d3ef9cbf1d73e94e0c40e4d8f0e31` |
-| `motmot-ui-2.0.0-dev.1.tgz` | `ac219bbed0f1c7051dbbcc5303ae6f755c02e1e03521636480b66a5a8a387c73` |
+| `motmot-ui-2.0.0-dev.1-ddefc4c.tgz` | `6271cc26e0c212c0f9e61ffa4aa0d7c3bf0aefbf6e0174cc0f384a48a29ab95e` |
 
-`patches/motmot-layout.patch` rounds every box to whole pixels. Motmot copies each box as a bitmap, and a fractional width resamples it and blurs the text. pnpm applies the patch on install. Drop it, and its entry in `pnpm-workspace.yaml`, once Motmot does this itself.
 
 Once the packages are published, replace the four `file:` references in `apps/pwa/package.json` with exact versions, delete the archives and the `.gitignore` exception, then run `pnpm install`. Run the type checks, coverage and both browser suites.
