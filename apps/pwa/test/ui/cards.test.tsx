@@ -400,6 +400,81 @@ async function being() {
 }
 const last = () => JSON.parse(String(http.mock.calls.at(-1)![1]!.body))
 
+it('shows the model, scoped context and Body grants above a local Being composer', async () => {
+  stream.composer.mockImplementation(async () =>
+    Response.json({
+      effort: 'high',
+      context: { used: 920, limit: 1000 },
+      bodies: [
+        { name: 'local', type: 'local', active: true, available: true, relationship: 'shared' },
+        { name: 'remote', type: 'remote', active: true, available: true, relationship: 'borrowed' },
+        {
+          name: 'docker',
+          type: 'docker',
+          active: false,
+          available: false,
+          relationship: 'private',
+        },
+      ],
+    }),
+  )
+  const session = await being()
+  await see(/模型 · /)
+  await see('思考强度 · 高')
+  await shown('img', '上下文历史占用 92%，920 / 1000 UTF-16 单位')
+  expect(JSON.parse(String(stream.composer.mock.calls[0]![1]?.body))).toEqual({
+    agent: 'default',
+    session,
+  })
+  await click('Body 权限，本机 · 共享 / 远程 · 租借')
+  await shown('dialog', 'Being 设置')
+  await shown('heading', 'Body 权限')
+})
+
+it.each([
+  [{ used: 0, limit: 1000 }, '上下文历史占用 0%，0 / 1000 UTF-16 单位', null, true, '待选择'],
+  [{ used: 0, limit: 0 }, '上下文尚无测量', 'private', false, '不可用'],
+  [
+    { used: 500, limit: 1000 },
+    '上下文历史占用 50%，500 / 1000 UTF-16 单位',
+    'none',
+    true,
+    '未授权',
+  ],
+] as const)(
+  'keeps missing measurements and inactive Body grants distinct',
+  async (context, label, relationship, available, permission) => {
+    stream.composer.mockImplementation(async () =>
+      Response.json({
+        context,
+        bodies: [{ name: 'local', type: 'local', active: false, available, relationship }],
+      }),
+    )
+    await being()
+    await shown('img', label)
+    await shown('button', 'Body 权限，本机 · ' + permission)
+  },
+)
+
+it('keeps the configured model visible when its local status read fails', async () => {
+  stream.composer.mockImplementation(async () => Response.json({}, { status: 503 }))
+  await being()
+  await see(/模型 · /)
+  await see('思考强度 · —')
+  await shown('img', '上下文尚无测量')
+  await shown('button', 'Body 权限，—')
+})
+
+it('ignores a status response that finishes after the conversation closes', async () => {
+  const response = deferred<Response>()
+  stream.composer.mockImplementation(() => response.promise)
+  await being()
+  await shown('img', '上下文尚无测量')
+  leave()
+  response.resolve(Response.json({ effort: 'high', bodies: [] }))
+  await vi.waitFor(() => expect(stream.composer.mock.calls[0]![1]?.signal?.aborted).toBe(true))
+})
+
 it('shows a Being mood as an emoji beside its name, replacing it with the execution badge during a turn', async () => {
   const session = await being()
   const quiet = update('default', session, native())

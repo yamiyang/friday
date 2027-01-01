@@ -55,9 +55,13 @@ export function publish(direct: FakeDirect, peers: DirectState['peers'], connect
 
 /** Serve the board stream apart from the replies a test queues. Lines arrive when it sends them. */
 export function stubFetch(http: typeof fetch) {
+  const composer = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json({ bodies: [] }))
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined
   const opened = vi.fn()
   vi.stubGlobal('fetch', (async (input, init) => {
+    if (input === '/local/v1/composer') return composer(input, init)
     if (input !== '/local/v1/boards' || init?.body) return http(input, init)
     opened()
     const body = new ReadableStream<Uint8Array>({
@@ -76,6 +80,7 @@ export function stubFetch(http: typeof fetch) {
   }) satisfies typeof fetch)
   return {
     opened,
+    composer,
     push: (text: string) => stream!.enqueue(new TextEncoder().encode(text)),
     end: () => stream!.close(),
   }

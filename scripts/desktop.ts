@@ -2,7 +2,7 @@
 import { ensureRuntime } from 'friday-being/client'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
+import { parse, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -86,6 +86,9 @@ async function main() {
   const home = process.env.FRIDAY_CHAT_HOME || resolve(homedir(), '.friday-chat')
   const assets = fileURLToPath(new URL('../apps/pwa/dist', import.meta.url))
   try {
+    const cwd = process.cwd()
+    // A desktop launcher may inherit the OS root, which is not a Body workspace.
+    if (cwd === parse(cwd).root) process.chdir(homedir())
     const link = desktopLink(homedir(), home, process.env, process.platform)
     const { ticket, binding } = link
       ? { ticket: link.ticket, binding: link.agent }

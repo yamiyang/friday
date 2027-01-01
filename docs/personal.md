@@ -69,6 +69,8 @@ Try asking River to remember a travel preference. Look for `memory.remember` and
 
 ## Long conversations
 
+A local Being's composer shows the configured model, the Being's current reasoning effort, and its Body grants. Select **Body 权限** to open that Being's settings. The context ring shows how much of the available history space the last fitted model request used, measured in UTF-16 units. A session with no measurement shows a dash. The paired browser reads these values directly from the local host.
+
 Being saves each conversation, so you can continue it after a restart or a model change. Once history uses 60 percent of its available space, Being prepares a summary in the background. It aims to leave about 70 percent free for new work, keeping the current request and the latest tool result. At 85 percent it can wait for an unfinished summary. Only foreground compaction emits a notice. The host records this notice separately from the reply. Chat never sends its display history back as model context.
 
 The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Being says so. Shorten the message or start a new conversation.

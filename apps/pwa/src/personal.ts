@@ -42,6 +42,27 @@ const body = z.object({
 })
 const bodies = z.object({ bodies: z.array(body) })
 export type BodySettings = z.infer<typeof body>
+const composer = z.object({
+  effort: z.enum(['low', 'medium', 'high']).optional(),
+  context: z.object({ used: z.int().nonnegative(), limit: z.int().nonnegative() }).optional(),
+  bodies: z.array(
+    body.pick({ name: true, type: true, active: true, available: true }).extend({
+      relationship: z.enum(['none', 'shared', 'private', 'borrowed']).nullable(),
+    }),
+  ),
+})
+export type ComposerState = z.infer<typeof composer>
+
+export async function loadComposerState(
+  agent: string,
+  session: string | undefined,
+  signal: AbortSignal,
+) {
+  const res = await postPersonal('composer', { agent, session }, signal)
+  if (!res.ok) throw Error('Composer state unavailable')
+  return composer.parse(await res.json())
+}
+
 export type BodyMode = NonNullable<BodySettings['policy']>['relationship']
 
 // Preserve the avatar used by the first local Agent and the standalone gateway.

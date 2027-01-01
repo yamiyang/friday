@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       friday-being:
-        specifier: file:vendor/friday-being-0.10.0-alpha.1.tgz
-        version: file:vendor/friday-being-0.10.0-alpha.1.tgz
+        specifier: file:vendor/friday-being-0.10.0-alpha.2.tgz
+        version: file:vendor/friday-being-0.10.0-alpha.2.tgz
       ws:
         specifier: ^8.22.0
         version: 8.22.0
@@ -1755,9 +1755,9 @@ packages:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
 
-  friday-being@file:vendor/friday-being-0.10.0-alpha.1.tgz:
-    resolution: {integrity: sha512-X4BkXXcYT3n2kjABpJ6ck1WZJFunDcMV3CD90p3FzPC3FhCVy41KwkbcKyrgaGg+K430/oQJY8gpgpf5QhZrtQ==, tarball: file:vendor/friday-being-0.10.0-alpha.1.tgz}
-    version: 0.10.0-alpha.1
+  friday-being@file:vendor/friday-being-0.10.0-alpha.2.tgz:
+    resolution: {integrity: sha512-U06Omaym1o0LLkBhpStGGU3p+XRpWpcOmMm5lucXfd6vXfL+zUrt2L5P7Pde867ZCNYB2QLoYKpg4gIGRvEEyA==, tarball: file:vendor/friday-being-0.10.0-alpha.2.tgz}
+    version: 0.10.0-alpha.2
     engines: {node: '>=22.18'}
     hasBin: true
     bundledDependencies:
@@ -1817,6 +1817,7 @@ packages:
   glob@11.1.0:
     resolution: {integrity: sha512-vuNwKSaKiqm7g0THUBu2x7ckSs3XJLXE+2ssL7/MfTGPLLcrJQ/4Uq1CjPTtO5cCIiRxqvN6Twy1qOwhL0Xjcw==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
     hasBin: true
 
   globalthis@1.0.4:
@@ -4720,7 +4721,7 @@ snapshots:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
 
-  friday-being@file:vendor/friday-being-0.10.0-alpha.1.tgz: {}
+  friday-being@file:vendor/friday-being-0.10.0-alpha.2.tgz: {}
 
   fs-extra@9.1.0:
     dependencies:

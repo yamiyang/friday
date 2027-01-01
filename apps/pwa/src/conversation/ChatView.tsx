@@ -95,6 +95,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     const thread = conversations.threads.value[id]
     const local = peer ? [] : (thread?.messages ?? [])
     const history = profile && conversations.historyFor(id, chat.latest(id))
+    const composerSession = (history && history.session) ?? chat.latest(id)
     const stop = !peer && thread?.busy ? () => conversations.stop(id) : undefined
     const restoring = !!history?.read && !local.length
     const messages = peer?.messages.slice(-limit.value) ?? []
@@ -378,7 +379,24 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
         <Rule />
         {peer?.request && <Request add={(name) => void accept(name)} />}
         <MessageList key={'messages:' + (history?.session ?? '')} list={list} items={items} />
-        {!restoring && <Cards key="cards" boards={boards} slot="composer.top" />}
+        {!restoring &&
+          (profile ? (
+            chat.composerCard({
+              key: JSON.stringify([
+                'composer-status',
+                id,
+                composerSession,
+                !!stop,
+                chat.panel.value === 'Being 设置',
+              ]),
+              agent: id,
+              session: composerSession,
+              model: link?.info.model,
+              onBody: () => chat.preferences('agents', id),
+            })
+          ) : (
+            <Cards key="cards" boards={boards} slot="composer.top" />
+          ))}
         {!restoring && !peer?.request && (
           <Composer
             key={draft.key}

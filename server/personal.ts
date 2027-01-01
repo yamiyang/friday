@@ -270,6 +270,33 @@ export function createPersonal(
     }
     return reply(res, 200, { ok: true })
   }
+  function composerStatus(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
+    let id
+    const { session } = body
+    try {
+      fields(body, ['agent', 'session'])
+      id = agentId(body.agent)
+      check(session === undefined || uuid(session))
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    const selected = lookup(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    const lib = library()
+    const identity = lib.list().find(({ name }) => name === selected.name)
+    const status = identity && lib.open(identity).composerState(session as string | undefined)
+    const bodies = lib.bodies
+      .list(selected.name)
+      .map(({ name, type, active, available, policy }) => ({
+        name,
+        type,
+        active,
+        available,
+        relationship: policy?.relationship ?? null,
+      }))
+    return reply(res, 200, { ...status, bodies })
+  }
+
   // Agent owns the transfers. Chat only names a Being and one of its Bodies, then forwards
   // the owner's choice. Every answer lists all Bodies. Only the paired owner reaches this.
   function workspace(res: ServerResponse, profile: Profile, body: Record<string, unknown>) {
@@ -608,7 +635,7 @@ export function createPersonal(
     const stop = proxy?.[2] === 'stop'
     const approval = proxy?.[2] === 'approve'
     const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts)$/.exec(
+      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !run && !approval && !attach && !stop) || req.method !== 'POST')
@@ -682,6 +709,7 @@ export function createPersonal(
       return page ? reply(res, 200, page) : reply(res, 404, { error: 'NOT_FOUND' })
     }
     if (action === 'history') return history(res, store, previous, body, token)
+    if (action === 'composer') return composerStatus(res, previous, body)
     if (action === 'body') return workspace(res, previous, body)
     if (action === 'contacts') return contacts(res, store, previous, body, token)
     if (action === 'boards') return board(res, store, previous, body)

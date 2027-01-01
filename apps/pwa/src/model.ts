@@ -1,5 +1,5 @@
 import { signal } from 'motmot'
-import { messageCards, messagePlugins } from './cards/catalog'
+import { composerCard, messageCards, messagePlugins } from './cards/catalog'
 import { emptyBoard, type Board } from '@friday/schema'
 import { createBeingBoards } from './cards/host/being-boards'
 import type { BoardPair, Direct, DirectState } from './direct'
@@ -215,6 +215,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     panel,
     cardDialog,
     messagePlugins,
+    composerCard,
     messageCards(
       agent: string,
       message: import('@friday/schema').ChatMessage,

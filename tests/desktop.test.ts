@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { join, resolve } from 'node:path'
+import { join, parse, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { desktopLink, browserLink } from '../server/agent-link'
 import { startChat } from '../server/host'
@@ -18,6 +18,8 @@ vi.mock('node:process', async () => {
     default: Object.assign(new EventEmitter(), {
       env: {},
       argv: [],
+      cwd: vi.fn(),
+      chdir: vi.fn(),
       platform: 'linux',
       exitCode: undefined,
     }),
@@ -40,6 +42,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.resetAllMocks()
   boot.mockResolvedValue({})
+  vi.mocked(runtime.cwd).mockReturnValue(resolve('.'))
   Object.assign(runtime, {
     argv: ['node', 'friday-chat'],
     platform: 'linux',
@@ -94,6 +97,13 @@ it('launches only the local personal server and opens the original workspace-ind
   runtime.emit('SIGTERM')
   expect(close).toHaveBeenCalledOnce()
   expect(runtime.listenerCount('SIGTERM')).toBe(0)
+})
+
+it('uses the user directory when a launcher starts at the OS root', async () => {
+  vi.mocked(runtime.cwd).mockReturnValue(parse(resolve('.')).root)
+  await launch()
+  expect(runtime.chdir).toHaveBeenCalledExactlyOnceWith(home)
+  expect(startChat).toHaveBeenCalledOnce()
 })
 
 it('supports a custom home, environment port, --no-open and SIGTERM', async () => {

@@ -14,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
@@ -486,6 +486,39 @@ test('stored profiles reject tampering and symlinks without returning filesystem
     expect(result.status).toBe(503)
     expect(await result.text()).not.toContain(directory)
   }
+})
+
+test('reads a paired Being composer status without calling a model', async () => {
+  const f = await fixture()
+  const path = home + 'composer'
+  expect((await f.post(path, { agent: 'default' }, other)).status).toBe(403)
+  expect((await f.post(path, { agent: 'default', session: 'invalid' })).status).toBe(400)
+  expect((await f.post(path, { agent: randomUUID() })).status).toBe(404)
+  const before = await (await f.post(path, { agent: 'default', session })).json()
+  expect(before.bodies).toContainEqual(expect.objectContaining({ type: 'local' }))
+  expect(before.context).toBeUndefined()
+  expect(f.transport).not.toHaveBeenCalled()
+  await f.save()
+  await f.send()
+  await f.send()
+  const count = f.transport.mock.calls.length
+  const after = await (await f.post(path, { agent: 'default', session })).json()
+  expect(after.context.used).toBeGreaterThan(0)
+  expect(after.context.limit).toBeGreaterThanOrEqual(after.context.used)
+  expect(['low', 'medium', 'high']).toContain(after.effort)
+  expect((await (await f.post(path, { agent: 'default' })).json()).context).toBeUndefined()
+  const file = bodyFile(f.files.root, friday.name)
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, 'invalid policy')
+  const damaged = await (await f.post(path, { agent: 'default' })).json()
+  expect(damaged.bodies).toContainEqual({
+    name: 'local',
+    type: 'local',
+    active: false,
+    available: true,
+    relationship: null,
+  })
+  expect(f.transport).toHaveBeenCalledTimes(count)
 })
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')

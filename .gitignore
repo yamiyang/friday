@@ -23,5 +23,5 @@ secrets/
 playwright-report/
 test-results/
 
-!vendor/friday-being-0.10.0-alpha.1.tgz
+!vendor/friday-being-0.10.0-alpha.2.tgz
 !vendor/motmot*.tgz
