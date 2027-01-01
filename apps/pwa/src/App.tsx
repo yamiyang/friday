@@ -139,7 +139,12 @@ export const Dialogs = component<{ shell: Shell }>(() => ({ shell }) => {
   if (panel === '历史对话') return <HistoryDialog key={panel} chat={chat} onClose={close} />
   if (panel === '主页') return <CardPanel key={panel} chat={chat} onClose={close} />
   return (
-    <Dialog key={panel} title={panel} onClose={close} wide={panel === '组织架构'}>
+    <Dialog
+      key={panel}
+      title={panel}
+      onClose={close}
+      maxWidth={panel === '组织架构' ? 1200 : undefined}
+    >
       <Body chat={chat} close={close} />
     </Dialog>
   )

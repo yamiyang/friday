@@ -1,6 +1,6 @@
 # Organization directory
 
-Open **组织架构** in personal Friday Chat. Your profile is the root. Local Beings appear immediately and start as your direct reports. The tree keeps saved reporting relationships when it refreshes. Drag a card onto its new manager. The chart highlights the destination and connects the member to the new manager after the change is saved. Select a card to view its direct manager, peers and reports.
+Open **组织架构** in personal Friday Chat. Your profile is the root. Local Beings appear immediately and start as your direct reports. The tree keeps saved reporting relationships when it refreshes. Drag a card onto its new manager. The chart fits the whole tree when it opens. Use the original-size control when you need more detail. The chart highlights the destination and connects the member to the new manager after the change is saved. Select a card to view its direct manager, peers and reports.
 
 The paired profile prepares each Being's address automatically. A model configuration and an available relay are needed for replies. The organization is private to the paired profile.
 

@@ -1,7 +1,7 @@
 import { Column, component, Row, signal } from '@kinyo/ui'
 import type { OrganizationMember } from '../../../../server/organization'
-import { Button, Heading, Txt } from '../components/ui'
-import { postPersonal } from '../personal'
+import { Avatar, Button, Heading, Txt } from '../components/ui'
+import { agentSeed, postPersonal } from '../personal'
 import { viewport } from '../theme'
 import { TreeDiagram } from './TreeDiagram'
 
@@ -75,7 +75,14 @@ export const OrganizationPanel = component<{ owner: Owner; beings: readonly Bein
           </Row>
           {failed.value && <Txt>组织架构操作失败，请重试。</Txt>}
           <TreeDiagram
-            width={Math.max(1, Math.min(viewport.value.width - 64, 580))}
+            width={Math.max(1, Math.min(viewport.value.width - 64, 1160))}
+            maxHeight={Math.max(1, viewport.value.height - 240)}
+            renderMarker={(id, size) => {
+              const member = roster.find((item) => item.id === id)!
+              const seed =
+                member.kind === 'being' ? agentSeed(id) : (member.address ?? 'human:' + id).slice('human:'.length)
+              return <Avatar seed={seed} size={size} />
+            }}
             members={roster.map((member) => ({
               ...member,
               label:

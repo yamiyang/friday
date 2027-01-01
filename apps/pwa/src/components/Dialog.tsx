@@ -5,7 +5,12 @@ import { palette, viewport } from '../theme'
 import { Heading, IconButton, Rule } from './ui'
 
 /** Rendered on the dialog canvas. The page keeps focus and semantics inside it. */
-export const Dialog = component<{ title: string; onClose: () => void; wide?: boolean }>(({ onMount }) => {
+export const Dialog = component<{
+  title: string
+  onClose: () => void
+  wide?: boolean
+  maxWidth?: number
+}>(({ onMount }) => {
   let title: string
   let close: () => void
   onMount(() => {
@@ -35,7 +40,7 @@ export const Dialog = component<{ title: string; onClose: () => void; wide?: boo
           render={() => {}}
         />
         <View
-          width={Math.min(width - 24, props.wide ? 620 : 460)}
+          width={Math.min(width - 24, props.maxWidth ?? (props.wide ? 620 : 460))}
           maxHeight={height - 32}
           className="p-[1px] rounded-[13px]"
           backgroundColor={c.lineStrong}
