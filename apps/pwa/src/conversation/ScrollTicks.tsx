@@ -1,26 +1,33 @@
 import { component } from '@kinyo/ui'
-import { palette } from '../theme'
+import { palette, SANS } from '../theme'
+
+export interface ScrollMarker {
+  text: string
+}
 
 export interface ScrollIndicator {
-  setCount(count: number): void
-  pointer(y: number, height: number): void
-  leave(): void
-  count?: number
+  setMarkers(markers: readonly ScrollMarker[]): void
+  pointer(y: number, height: number): number
+  leave(): number
+  markers?: readonly ScrollMarker[]
 }
 
 const PAD = 8
 const GAP = 10
+const RAIL_WIDTH = 40
+const TICK_LEFT = 8
 const TICK_WIDTH = 6
-const HOVER_WIDTH = 22
+const HOVER_WIDTH = 28
 const TICK_HEIGHT = 2
 const FADE = 44
 
-/** One tick per user message: the newest sits at the bottom, older ticks fade
- *  off the top when the conversation outgrows the rail. Hovering a tick grows
- *  it smoothly instead of switching state. */
+/** One tick per user message. The rail is centered while it fits, newest at the
+ *  bottom, and older ticks fade off the top when the conversation grows past it.
+ *  Hovering a tick grows it to the right and opens a preview card. */
 export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
   'layer',
   (scope) => {
+    let markers: readonly ScrollMarker[] = []
     let count = 0
     let hovered = -1
     let widths: number[] = []
@@ -64,18 +71,27 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
     }
 
     function hover(next: number) {
-      if (next === hovered) return
+      if (next === hovered) return next
       hovered = next
       ensure()
       for (let i = 0; i < count; i++) targets[i] = i === hovered ? 1 : 0
       start()
+      return next
+    }
+
+    function bounds(height: number) {
+      const total = Math.max(0, count - 1) * GAP
+      const usable = height - PAD * 2
+      const start = total <= usable ? (height - total) / 2 : height - PAD - total
+      return { start, total }
     }
 
     const indicator = scope.props.indicator
-    const report = indicator.setCount
-    indicator.setCount = (next) => {
+    const report = indicator.setMarkers
+    indicator.setMarkers = (next) => {
       report(next)
-      const clamped = Math.max(0, Math.floor(next))
+      markers = next
+      const clamped = next.length
       if (clamped === count) return
       count = clamped
       if (hovered >= count) hovered = -1
@@ -84,17 +100,17 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
     }
     indicator.pointer = (y, height) => {
       if (!count) return hover(-1)
-      const bottom = height - PAD
-      const offset = Math.round((bottom - y) / GAP)
-      const index = count - 1 - offset
+      const { start } = bounds(height)
+      const index = Math.round((y - start) / GAP)
       if (index < 0 || index >= count) return hover(-1)
-      const tickY = bottom - (count - 1 - index) * GAP
-      if (tickY < PAD || Math.abs(tickY - y) > GAP / 2) return hover(-1)
-      hover(index)
+      const tickY = start + index * GAP
+      if (tickY < 0 || Math.abs(tickY - y) > GAP / 2) return hover(-1)
+      return hover(index)
     }
     indicator.leave = () => hover(-1)
-    if (indicator.count !== undefined) {
-      count = Math.max(0, Math.floor(indicator.count))
+    if (indicator.markers) {
+      markers = indicator.markers
+      count = markers.length
       ensure()
     }
     scope.onCleanup(stop)
@@ -110,22 +126,21 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
         return
       }
       const c = palette.value
-      const center = width / 2
-      const bottom = height - PAD
+      const { start } = bounds(height)
       for (let i = 0; i < count; i++) {
-        const y = bottom - (count - 1 - i) * GAP
-        if (y < PAD) continue
-        const fade = Math.min(1, (y - PAD) / FADE)
+        const y = start + i * GAP
+        if (y < 0 || y > height) continue
+        const fade = Math.min(1, y / FADE)
         if (fade <= 0) continue
         const amount = widths[i] ?? 0
         const w = TICK_WIDTH + (HOVER_WIDTH - TICK_WIDTH) * amount
         ctx.globalAlpha = fade
         ctx.fillStyle = amount > 0.02 ? c.muted : c.lineStrong
-        ctx.fillRect(center - w / 2, y - TICK_HEIGHT / 2, w, TICK_HEIGHT)
+        ctx.fillRect(TICK_LEFT, y - TICK_HEIGHT / 2, w, TICK_HEIGHT)
       }
       ctx.globalAlpha = 1
       ctx.restore()
     }
   },
-  { width: 24, height: 24 },
+  { width: RAIL_WIDTH, height: 24 },
 )
