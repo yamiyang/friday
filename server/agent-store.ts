@@ -15,6 +15,7 @@ import { boardSchema } from './cards/boards'
 import { organizationSchema } from './organization'
 import { contactSchema } from './contacts'
 import { transcriptSchema } from './conversation/transcripts'
+import { imageSchema } from './images'
 
 export type AgentProfile = {
   id: string
@@ -59,6 +60,7 @@ function database(root: string) {
       'BEGIN IMMEDIATE;' +
         schema +
         transcriptSchema +
+        imageSchema +
         boardSchema +
         contactSchema +
         organizationSchema +

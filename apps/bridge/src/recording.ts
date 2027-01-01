@@ -1,9 +1,10 @@
-import type { TurnIds } from '../../../packages/schema/src/message'
+import type { Part, TurnIds } from '../../../packages/schema/src/message'
 export type History = {
   begin(
     session: string,
     message: string,
     ids: TurnIds,
+    parts?: readonly Part[],
   ): {
     finish(event: Record<string, unknown>, answer?: string): void
   }

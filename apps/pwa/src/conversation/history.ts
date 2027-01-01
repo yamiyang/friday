@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PartSchema } from '@friday/schema'
 import { postPersonal, summary } from '../personal'
 const count = z.int().nonnegative()
 const message = z.strictObject({
@@ -13,6 +14,7 @@ const message = z.strictObject({
   errorText: z.string().optional(),
   retry: z.literal(true).optional(),
   resume: z.string().optional(),
+  parts: z.array(PartSchema).optional(),
 })
 const before = count.optional()
 const item = summary.extend({ title: z.string() })

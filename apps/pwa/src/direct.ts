@@ -1,4 +1,4 @@
-import type { Board } from '@friday/schema'
+import type { Board, Part } from '@friday/schema'
 import {
   BoardClient,
   FridayClient,
@@ -39,6 +39,7 @@ type Message = {
   pending?: boolean
   replyTo?: string
   consent?: ConsentMessage
+  parts?: Part[]
 }
 /** One board for everyone, and an unrelated one for a single conversation. */
 export type BoardPair = { public: Board; session: Board }
@@ -143,6 +144,7 @@ async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
         time: row.createdAt * 1000,
         pending: pending.has(row.id),
         consent: row.author === owner ? undefined : readMessage(row, answers),
+        ...(row.parts && { parts: row.parts }),
       }))
       const unread = messages.filter((m) => !m.mine && !seen.has(m.id)).length
       return {
@@ -291,12 +293,16 @@ export class Direct {
     return new LocalDraft(this.#storage, this.#privateIdentity, id)
   }
 
-  async send(pubkey: string, text: string, replyTo?: string): Promise<void> {
-    if (!text.trim()) throw new Error('Message cannot be empty')
+  async send(pubkey: string, text: string, replyTo?: string, parts?: Part[]): Promise<void> {
+    if (!text.trim() && !parts?.length) throw new Error('Message cannot be empty')
     const client = this.#active
     if (!(await client.store.getContact(pubkey)))
       throw new Error('Accept this request before replying')
-    await client.send(pubkey, text, { replyTo })
+    await client.send(
+      pubkey,
+      parts?.length ? { text: text.trim() ? text : '[图片]', parts } : text,
+      { replyTo },
+    )
   }
 
   /** Sign the exact action that was shown, or refuse it. */

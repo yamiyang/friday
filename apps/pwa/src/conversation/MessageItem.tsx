@@ -1,18 +1,21 @@
 import { Column, Row, View, type Children, type Node } from '@kinyo/ui'
 import type { ChatMessage } from '@friday/core'
+import type { Part } from '@friday/schema'
 import type { Memory } from '../lib/memory'
 import { Copy, Reply } from 'lucide'
 import { clock, previewText } from '../lib/format'
 import { palette } from '../theme'
 import { Markdown } from '../components/Markdown'
 import { IconButton, Txt } from '../components/ui'
+import { imageParts } from '../lib/images'
+import { MessageImage } from './MessageImage'
 
 export interface MessageItemProps {
   key?: string
   children?: Children
   header?: readonly Node[]
   pending?: boolean
-  message: Pick<ChatMessage, 'id' | 'text' | 'createdAt' | 'replyTo'>
+  message: Pick<ChatMessage, 'id' | 'text' | 'createdAt' | 'replyTo'> & { parts?: Part[] }
   mine: boolean
   replied?: { name: string; text: string }
   onReply?(): void
@@ -39,6 +42,8 @@ export function MessageItem({
 }: MessageItemProps) {
   const c = palette.value
   const fill = mine ? c.mine : c.bg
+  const images = imageParts(message.parts)
+  const text = message.text === '[图片]' && images.length ? '' : message.text
   const whole = first && last
   const hasHeaderActions = !!header?.length
   const bubble = (
@@ -71,7 +76,20 @@ export function MessageItem({
           </Txt>
         </Row>
       )}
-      <View key="body">{children ?? <Markdown text={message.text} memory={memory} />}</View>
+      <View key="body">
+        {children ?? (
+          <Column className="gap-1.5">
+            {images.length > 0 && (
+              <Column key="images" className="gap-1.5">
+                {images.map((part) => (
+                  <MessageImage key={part.id} part={part} />
+                ))}
+              </Column>
+            )}
+            {text && <Markdown key="text" text={text} memory={memory} />}
+          </Column>
+        )}
+      </View>
     </Column>
   )
   const actions = (

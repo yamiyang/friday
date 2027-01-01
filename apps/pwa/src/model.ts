@@ -169,14 +169,14 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     remote.value = value
     open(value || !personal.value ? gatewayId : personal.value.agents[0]?.id)
   }
-  async function ask(message: string) {
+  async function ask(message: string, parts?: import('@friday/schema').Part[]) {
     const target = link()
     if (!target) {
       if (profileOf()) preferences('model')
       else settings()
       return false
     }
-    return conversations.send(selected.value!, target, message)
+    return conversations.send(selected.value!, target, message, parts)
   }
   function add() {
     invite.value = ''

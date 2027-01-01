@@ -1,4 +1,4 @@
-import type { ChatMessage, TurnIds } from '@friday/schema'
+import type { ChatMessage, Part, TurnIds } from '@friday/schema'
 import type { AgentEvent } from './agent'
 
 export type Approval = {
@@ -25,10 +25,18 @@ export function beginTurn(
     messageId: crypto.randomUUID(),
     createdAt: Math.floor(Date.now() / 1000),
   },
+  parts?: Part[],
 ): Exchange {
   const common = { sessionId, turnId: ids.turnId, createdAt: ids.createdAt }
   return {
-    user: { ...common, id: ids.userId, senderId: 'self', content, status: 'completed' },
+    user: {
+      ...common,
+      id: ids.userId,
+      senderId: 'self',
+      content,
+      status: 'completed',
+      ...(parts?.length && { parts }),
+    },
     answer: { ...common, id: ids.messageId, senderId, content: '', status: 'running' },
   }
 }
@@ -38,7 +46,7 @@ export function progress(current: Exchange, event: AgentEvent): Exchange {
   const { user, answer, acted } = current
   switch (event.type) {
     case 'start':
-      return beginTurn(user.sessionId, answer.senderId, user.content, event)
+      return beginTurn(user.sessionId, answer.senderId, user.content, event, user.parts)
     case 'approval':
       return { ...current, approval: event, answer: { ...answer, status: 'waiting' } }
     case 'tool':

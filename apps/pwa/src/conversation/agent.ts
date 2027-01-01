@@ -315,13 +315,19 @@ export async function runAgent(
   message: string,
   onEvent: (event: AgentEvent) => void,
   signal: AbortSignal,
+  parts?: readonly import('@friday/schema').Part[],
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > (config.personal ? 4096 : 12000))
     throw new AgentError('INVALID_REQUEST')
   await request(
     config,
     'run',
-    { session, message, ...(config.personal ? { requestId: crypto.randomUUID() } : {}) },
+    {
+      session,
+      message,
+      ...(config.personal ? { requestId: crypto.randomUUID() } : {}),
+      ...(parts?.length ? { parts } : {}),
+    },
     signal,
     (response, active) => readEvents(response, active, onEvent),
   )

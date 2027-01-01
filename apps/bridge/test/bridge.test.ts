@@ -291,3 +291,21 @@ test('reattachment cannot start a new job when the original archive is unavailab
   ).rejects.toThrow('HISTORY_UNAVAILABLE')
   expect(send).not.toHaveBeenCalled()
 })
+
+test('forwards validated image parts to the transcript and sender', async () => {
+  const image = {
+    type: 'x-image' as const,
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'a'.repeat(43),
+    iv: 'b'.repeat(16),
+    mime: 'image/png' as const,
+    width: 10,
+    height: 20,
+  }
+  const send = vi.fn<Sender>(async () => result)
+  const f = fixture(send)
+  const { res } = connection()
+  await f.bridge.run(session, '[图片]', res as unknown as ServerResponse, undefined, [image])
+  expect(f.begin).toHaveBeenCalledWith(session, '[图片]', expect.any(Object), [image])
+  expect(send.mock.calls[0]![5]).toEqual([image])
+})

@@ -533,3 +533,29 @@ test('a personal submission carries a fresh request ID before the host accepts t
   expect(id).toMatch(/^[0-9a-f-]{36}$/)
   expect(await send()).not.toBe(id)
 })
+
+test('personal runs include validated image parts', async () => {
+  const part = {
+    type: 'x-image' as const,
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'a'.repeat(43),
+    iv: 'b'.repeat(16),
+    mime: 'image/png' as const,
+    width: 10,
+    height: 20,
+  }
+  respond(stream(JSON.stringify(done)))
+  await runAgent(
+    { ...config, personal: true },
+    session,
+    '[图片]',
+    vi.fn(),
+    new AbortController().signal,
+    [part],
+  )
+  expect(JSON.parse(String(transport.mock.calls[0]![1]!.body))).toMatchObject({
+    session,
+    message: '[图片]',
+    parts: [part],
+  })
+})

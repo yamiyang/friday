@@ -432,3 +432,38 @@ async function publishRaw(event: object) {
   await new Promise((resolve) => setTimeout(resolve, 100))
   socket.close()
 }
+
+it('sends and lists encrypted image parts without losing the text fallback', async () => {
+  const alice = device()
+  const bob = device()
+  const a = alice.identity.pubkey
+  const b = bob.identity.pubkey
+  let left: DirectState
+  let right: DirectState
+  await Promise.all([
+    alice.start((state) => {
+      left = state
+    }),
+    bob.start((state) => {
+      right = state
+    }),
+  ])
+  await alice.add(bob.invite())
+  await bob.add(alice.invite())
+  const image = {
+    type: 'x-image' as const,
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'a'.repeat(43),
+    iv: 'b'.repeat(16),
+    mime: 'image/jpeg' as const,
+    width: 320,
+    height: 240,
+  }
+  await alice.send(b, '', undefined, [image])
+  await vi.waitFor(() => {
+    expect(left!.peers[0]!.messages[0]).toMatchObject({ text: '[图片]', parts: [image] })
+    expect(right!.peers[0]!.messages[0]).toMatchObject({ text: '[图片]', parts: [image] })
+  })
+  await alice.send(b, 'caption', undefined, [image])
+  await vi.waitFor(() => expect(right!.peers[0]!.messages[1]).toMatchObject({ text: 'caption', parts: [image] }))
+})

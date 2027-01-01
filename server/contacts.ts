@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ConnectOptions, Person } from '@kinyo/being/client'
+import type { ImageAttachment, ImageStore } from './images'
+import type { ImagePart } from '../packages/schema/src/message'
 import { webChannel } from '@kinyo/being/client'
 import {
   createIdentity,
@@ -243,6 +245,7 @@ export function connectOptions(
   relay: string,
   local: () => readonly Person[] = () => [],
   directSend?: (recipient: string) => boolean,
+  images?: { owner: string; store: ImageStore },
 ): ConnectOptions {
   let ready = false
   const identity = importIdentity(book.nsec)
@@ -274,6 +277,7 @@ export function connectOptions(
         readiness: (value) => {
           ready = value
         },
+        ...(images && { images }),
       }),
       webChannel({
         name: 'web',

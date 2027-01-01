@@ -1,5 +1,5 @@
 import { signal } from '@kinyo/ui'
-import type { ChatMessage, TurnIds } from '@friday/schema'
+import type { ChatMessage, Part, TurnIds } from '@friday/schema'
 import { readHistory } from './history'
 import {
   agentErrorCode,
@@ -65,9 +65,10 @@ export function createConversations(connect: (id: string) => Connection | undefi
     control: AbortController,
     message: string,
     active?: TurnIds,
+    parts?: Part[],
   ) {
     const { session } = base
-    let exchange = beginTurn(session, id, message, active)
+    let exchange = beginTurn(session, id, message, active, parts)
     function publish(busy: boolean) {
       const { user, answer, approval } = exchange
       put(id, { ...base, messages: [...base.messages, user, answer], approval, busy })
@@ -85,7 +86,7 @@ export function createConversations(connect: (id: string) => Connection | undefi
           put(id, { session, messages: page.messages, busy: false, before: page.before })
           return
         }
-      } else await runAgent(config, session, message, push, control.signal)
+      } else await runAgent(config, session, message, push, control.signal, parts)
     } catch (error) {
       push({
         type: 'error',
@@ -119,6 +120,7 @@ export function createConversations(connect: (id: string) => Connection | undefi
         control,
         messages.at(-2)!.content,
         page.active,
+        messages.at(-2)!.parts,
       )
     } catch {
       if (!control.signal.aborted) put(id, { ...base, read: 'failed' })
@@ -129,11 +131,11 @@ export function createConversations(connect: (id: string) => Connection | undefi
   function open(id: string, latest?: string) {
     if (latest && !threads.value[id]) void restore(id, latest)
   }
-  async function send(id: string, link: Connection, message: string) {
+  async function send(id: string, link: Connection, message: string, parts?: Part[]) {
     if (running.has(id)) return false
     const control = new AbortController()
     running.set(id, control)
-    void stream(id, threads.value[id] ?? fresh(), link.config, control, message).finally(() => {
+    void stream(id, threads.value[id] ?? fresh(), link.config, control, message, undefined, parts).finally(() => {
       if (running.get(id) === control) running.delete(id)
     })
     return true

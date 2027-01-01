@@ -6,6 +6,8 @@ import {
   isEphemeralKind,
   isReplaceableKind,
   MAX_PARTS_BYTES,
+  ImagePartSchema,
+  type ImagePart,
   parseMessageContent,
   parseProfile,
   parseUi,
@@ -105,6 +107,34 @@ describe('message content', () => {
     expect(res).toMatchObject({ ok: false, error: expect.stringContaining('too deep') })
   })
 
+  it('validates encrypted image parts and keeps them through the wire tag', () => {
+    const image: ImagePart = {
+      type: 'x-image',
+      id: '11111111-1111-4111-8111-111111111111',
+      key: 'a'.repeat(43),
+      iv: 'b'.repeat(16),
+      mime: 'image/webp',
+      width: 640,
+      height: 480,
+    }
+    expect(ImagePartSchema.parse(image)).toEqual(image)
+    expect(parseMessageContent({ text: '', parts: [image] }).ok).toBe(true)
+    expect(parseMessageContent({ text: '[图片]', parts: [image] }).ok).toBe(true)
+    expect(decodeFridayTag(encodeFridayTag([image]))).toEqual([image])
+    for (const bad of [
+      { ...image, type: 'x-image', data: {} },
+      { ...image, id: 'not-a-uuid' },
+      { ...image, key: 'short' },
+      { ...image, iv: 'short' },
+      { ...image, mime: 'image/gif' },
+      { ...image, width: 0 },
+      { ...image, height: 8193 },
+      { ...image, extra: true },
+    ])
+      expect(parseMessageContent({ text: '[图片]', parts: [bad] }).ok).toBe(false)
+    expect(parseMessageContent({ text: 'x', parts: [{ type: 'x-image', data: {} }] }).ok).toBe(false)
+    expect(parseMessageContent({ text: 'x', parts: [{ type: 'x-other', data: {} }] }).ok).toBe(true)
+  })
   it('rejects oversized parts', () => {
     const res = parseMessageContent({ text: 'x', parts: [{ type: 'x-blob', data: 'a'.repeat(MAX_PARTS_BYTES) }] })
     expect(res).toEqual({ ok: false, error: 'parts too large' })

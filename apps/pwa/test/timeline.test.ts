@@ -38,3 +38,19 @@ it('adopts stable message ids and replaces drafts with the definitive answer wit
     progress(beginTurn('s', 'a', 'q'), { type: 'error', code: 'BAD', retry: true }).answer.retry,
   ).toBe(true)
 })
+
+it('keeps image parts on the user message through start events', () => {
+  const part = {
+    type: 'x-image' as const,
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'a'.repeat(43),
+    iv: 'b'.repeat(16),
+    mime: 'image/png' as const,
+    width: 10,
+    height: 20,
+  }
+  const ids = { turnId: 't', userId: 'u', messageId: 'm', createdAt: 24 }
+  const turn = beginTurn('s', 'a', '[图片]', undefined, [part])
+  expect(turn.user.parts).toEqual([part])
+  expect(progress(turn, { type: 'start', ...ids }).user.parts).toEqual([part])
+})

@@ -10,8 +10,10 @@ import {
   Users,
 } from 'lucide'
 import type { DirectState } from '../direct'
+import type { Part } from '@friday/schema'
 import { dayLabel, shortNpub } from '../lib/format'
 import type { LocalDraft } from '../lib/drafts'
+import { claimImages, estimateImageHeight, imageParts } from '../lib/images'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
 import { narrow, palette, themeOf } from '../theme'
@@ -125,14 +127,17 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
         () => notify('复制失败'),
       )
     const toEnd = () => requestAnimationFrame(() => list.current?.scrollToEnd())
-    async function send(text: string) {
+    async function send(text: string, parts?: Part[]) {
       if (!peer) {
-        const sent = await chat.ask(text)
+        const sent = await chat.ask(text, parts)
         toEnd()
         return sent
       }
       try {
-        await direct.send(id, text, replyTo.value?.id)
+        if (parts?.length) {
+          await direct.send(id, text, replyTo.value?.id, parts)
+          void claimImages(imageParts(parts).map((part) => part.id))
+        } else await direct.send(id, text, replyTo.value?.id)
         replyTo.value = undefined
         toEnd()
         return true
@@ -240,7 +245,8 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
           {
             gap: MESSAGE_GAP,
             marker: m.mine,
-            estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)),
+            estimate: () =>
+              m.consent ? 330 : 60 + textHeight(m.text) + estimateImageHeight(m.parts),
           },
         ),
       )
@@ -286,7 +292,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
                 {slot('before')}
                 <MessageItem
                   mine={mine}
-                  message={{ id: key, createdAt, text: content }}
+                  message={{ id: key, createdAt, text: content, parts: message.parts }}
                   header={slot('header')}
                   onCopy={content ? () => copy(content) : undefined}
                   memory={memory}
@@ -311,7 +317,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
             gap: MESSAGE_GAP,
             marker: mine,
             pinned: status === 'running' || status === 'waiting',
-            estimate: () => 60 + textHeight(content),
+            estimate: () => 60 + textHeight(content) + estimateImageHeight(message.parts),
           },
         ),
       )

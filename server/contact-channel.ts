@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { ImagePartSchema, type ImagePart } from '../packages/schema/src/message'
+import type { ImageAttachment } from './images'
 import type { Authorization, Channel, ChannelPort } from '@kinyo/being/client'
 import {
   consentAnswer,
@@ -28,6 +30,10 @@ export interface ContactChannelOptions {
   state: ChannelState
   maxBytes?: number
   readiness?(ready: boolean): void
+  images?: {
+    owner: string
+    store: { attachments(owner: string, parts: readonly ImagePart[]): ImageAttachment[] }
+  }
 }
 
 const REQUEST = 'x-a2a-request'
@@ -42,6 +48,16 @@ const busy = '现在无法回复，请稍后再试。'
 const failed = '这次没有完成。'
 
 type Part = { text?: string }
+function readImages(message: Pick<ChatMessage, 'parts'>): ImagePart[] | undefined {
+  if (!message.parts?.length) return []
+  const images: ImagePart[] = []
+  for (const part of message.parts) {
+    const parsed = ImagePartSchema.safeParse(part)
+    if (!parsed.success) return undefined
+    images.push(parsed.data)
+  }
+  return images
+}
 type Task = {
   status: { state: string; message?: { parts: Part[] } }
   artifacts?: { parts: Part[] }[]
@@ -214,10 +230,21 @@ export function contactChannel(options: ContactChannelOptions): Channel {
 
   // Messages from people
   const lines = new Map<string, { active: number; waiting: ChatMessage[] }>()
-  async function answer({ id, author, text, createdAt }: ChatMessage) {
+  async function answer(message: ChatMessage) {
     // The same ID after a restart finds the same task, so nothing runs twice.
-    const message = { messageId: id, role: 'ROLE_USER', contextId: 'direct', parts: [{ text }] }
-    const body = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message } }
+    const { id, author, text, createdAt } = message
+    const images = readImages(message)!
+    const attachments = options.images
+      ? options.images.store.attachments(options.images.owner, images)
+      : []
+    const content = {
+      messageId: id,
+      role: 'ROLE_USER',
+      contextId: 'direct',
+      parts: [{ text: text || '[图片]' }, ...images],
+      ...(attachments.length && { attachments }),
+    }
+    const body = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: content } }
     const reply = await port.receive(author, JSON.stringify(body), '1.0', closing.signal)
     // Count code points here, so an emoji never splits between two messages.
     for (const page of answerText(JSON.parse(reply as string).result?.task).match(/[^]{1,8000}/gu)!)
@@ -267,7 +294,8 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     if (wanted) attempt(sign(message, wanted))
     if (incoming) attempt(request(author, incoming.frame, message.createdAt))
     // Agents never get an automatic answer to plain text, so two of them cannot talk forever.
-    if (speaker === 'agent' || parts) return
+    const images = readImages(message)
+    if (speaker === 'agent' || !images || (parts && !images.length)) return
     const line = lines.get(author) ?? { active: 0, waiting: [] }
     lines.set(author, line)
     line.waiting.push(message)

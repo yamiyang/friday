@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { openBeing } from '@kinyo/being'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
   mkdir,
@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
+import { createImages, ORPHAN_AGE_MS } from '../server/images'
 import type { PersonalOptions } from '../server/personal'
 
 const owner = randomUUID()
@@ -2123,4 +2124,140 @@ test('the paired owner can assign a subscription plan per Being and send without
     200,
   )
   expect(await (await settings({ op: 'list' })).json()).toEqual({ accounts: [] })
+})
+
+const imageHeaders = {
+  'content-type': 'image/png',
+  'x-image-width': '10',
+  'x-image-height': '20',
+  'x-image-magic': '89504e470d0a1a0a',
+}
+const imagePart = (id: string) => ({
+  type: 'x-image' as const,
+  id,
+  key: 'a'.repeat(43),
+  iv: 'b'.repeat(16),
+  mime: 'image/png' as const,
+  width: 10,
+  height: 20,
+})
+async function upload(
+  f: Awaited<ReturnType<typeof fixture>>,
+  data: Uint8Array | string = 'ciphertext',
+  headers: Record<string, string> = {},
+) {
+  return f.request('/local/v1/images', {
+    method: 'POST',
+    headers: { origin: f.base, ...f.auth(), ...imageHeaders, ...headers },
+    body: data as BodyInit,
+  })
+}
+
+test('image upload stores ciphertext, enforces request limits and serves only its owner', async () => {
+  const f = await fixture()
+  const created = await upload(f)
+  expect(created.status).toBe(201)
+  const saved = await created.json()
+  expect(saved).toMatchObject({ mime: 'image/png', width: 10, height: 20, size: 10 })
+  expect(saved.id).toMatch(/^[0-9a-f-]{36}$/)
+  const downloaded = await f.request('/local/v1/images/' + saved.id, { headers: f.auth() })
+  expect(downloaded.status).toBe(200)
+  expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
+  expect(Buffer.from(await downloaded.arrayBuffer()).toString()).toBe('ciphertext')
+  expect((await f.request('/local/v1/images/' + saved.id, { headers: f.auth(other) })).status).toBe(403)
+  expect((await upload(f, 'x', { authorization: 'Bearer ' + other })).status).toBe(403)
+  expect((await f.request('/local/v1/images/' + randomUUID(), { headers: f.auth() })).status).toBe(404)
+  expect((await f.request('/local/v1/images/..%2F..', { headers: f.auth() })).status).toBe(404)
+  expect((await upload(f, 'x', { 'content-type': 'image/gif' })).status).toBe(415)
+  expect((await upload(f, 'x', { 'x-image-magic': '00000000' })).status).toBe(400)
+  expect((await upload(f, 'x', { 'x-image-width': '0' })).status).toBe(400)
+  expect((await upload(f, Buffer.alloc(0))).status).toBe(400)
+  expect((await upload(f, Buffer.alloc(2 * 1024 * 1024 + 1))).status).toBe(413)
+  const claim = (body: unknown, headers = f.auth()) =>
+    f.request('/local/v1/images/claim', {
+      method: 'POST',
+      headers: { origin: f.base, ...headers, 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+  expect((await claim({ ids: [saved.id] }, f.auth(other))).status).toBe(403)
+  expect((await claim('{bad')).status).toBe(400)
+  expect((await claim({ ids: 'bad' })).status).toBe(400)
+  expect((await claim({ ids: [] })).status).toBe(400)
+  expect((await claim({ ids: Array.from({ length: 5 }, () => saved.id) })).status).toBe(400)
+  expect((await claim({ ids: [1] })).status).toBe(400)
+  expect(await (await claim({ ids: [saved.id] })).json()).toEqual({ claimed: 1 })
+  expect(await (await claim({ ids: [saved.id] })).json()).toEqual({ claimed: 0 })
+  const claimedRow = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  expect(claimedRow.prepare('SELECT agent,session,message_id FROM images WHERE id=?').get(saved.id)).toEqual({
+    agent: 'direct',
+    session: 'direct',
+    message_id: 'direct',
+  })
+  claimedRow.close()
+  expect((await f.request('/local/v1/images', { method: 'GET', headers: f.auth() })).status).toBe(404)
+  expect((await f.request('/local/v1/images/' + saved.id, { method: 'POST', headers: { origin: f.base, ...f.auth(), 'content-type': 'application/json' }, body: '{}' })).status).toBe(404)
+})
+
+async function encryptedImage() {
+  const plain = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+  const key = await webcrypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt'])
+  const iv = webcrypto.getRandomValues(new Uint8Array(12))
+  const ciphertext = Buffer.from(
+    await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain),
+  )
+  const raw = Buffer.from(await webcrypto.subtle.exportKey('raw', key))
+  return {
+    ciphertext,
+    key: raw.toString('base64url'),
+    iv: Buffer.from(iv).toString('base64url'),
+  }
+}
+test('personal runs carry image parts through history, Being and session cleanup', async () => {
+  const f = await fixture()
+  await f.save()
+  const encrypted = await encryptedImage()
+  const created = await (await upload(f, encrypted.ciphertext)).json()
+  const part = { ...imagePart(created.id), key: encrypted.key, iv: encrypted.iv }
+  const started = await f.post('/local/default/v1/run', { session, message: '', parts: [part] })
+  expect(started.status).toBe(200)
+  expect(await started.text()).toContain('"type":"done"')
+  expect(String(f.transport.mock.calls.at(-1)![1]!.body)).toContain('[图片]')
+  const page = await (await f.post(historyPath, read)).json()
+  expect(page.messages[0]).toMatchObject({ content: '[图片]', parts: [part] })
+  const db = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  const row = db.prepare('SELECT agent,session,message_id FROM images WHERE id=?').get(created.id)
+  expect(row).toEqual({ agent: 'default', session, message_id: page.messages[0].id })
+  db.close()
+  expect((await f.post(historyPath, forget)).status).toBe(200)
+  const after = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  expect(after.prepare('SELECT count(*) AS n FROM images').get()).toEqual({ n: 0 })
+  after.close()
+  await expect(stat(join(f.files.root, 'data', 'images', created.id))).rejects.toThrow()
+  // Invalid run parts are rejected before reaching the Being.
+  for (const parts of [[], [{ type: 'x-image' }], Array.from({ length: 17 }, () => part), 'bad'])
+    expect((await f.post('/local/default/v1/run', { session, message: '', parts })).status).toBe(400)
+  expect((await f.post('/local/default/v1/run', { session, message: '   ' })).status).toBe(400)
+})
+
+test('personal startup cleans unsent image orphans older than a day', async () => {
+  const files = await prepare()
+  const root = join(files.root, 'data')
+  await mkdir(root, { recursive: true })
+  const store = openAgentStore(root)
+  store.close()
+  const db = new DatabaseSync(join(root, 'agent.db'))
+  const images = createImages(db, root, { now: () => Date.now() - ORPHAN_AGE_MS - 1 })
+  const saved = images.save(digest(owner), Buffer.from('orphan'), {
+    mime: 'image/png',
+    width: 1,
+    height: 1,
+  })
+  db.close()
+  expect((await stat(join(root, 'images', saved.id))).size).toBe(6)
+  const f = await fixture(files)
+  await expect(stat(join(root, 'images', saved.id))).rejects.toThrow()
+  const check = new DatabaseSync(join(root, 'agent.db'))
+  expect(check.prepare('SELECT count(*) AS n FROM images').get()).toEqual({ n: 0 })
+  check.close()
+  await f.stop()
 })

@@ -80,7 +80,7 @@ export type BodyMode = NonNullable<BodySettings['policy']>['relationship']
 // Preserve the avatar used by the first local Agent and the standalone gateway.
 export const agentSeed = (id: string) => (id === 'default' || id === 'agent' ? 'friday-agent' : id)
 
-function token(): string {
+export function personalToken(): string {
   const key = 'friday.personal.v1'
   const saved = localStorage.getItem(key)
   if (saved) return saved
@@ -100,7 +100,7 @@ export function postPersonal(action: string, body: object, signal: AbortSignal, 
     redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + token(),
+      Authorization: 'Bearer ' + personalToken(),
       ...(ticket && { 'X-Friday-Link': ticket }),
     },
     body: JSON.stringify(body),
@@ -116,7 +116,7 @@ export function readPersonal(action: string, signal: AbortSignal) {
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',
-    headers: { Authorization: 'Bearer ' + token() },
+    headers: { Authorization: 'Bearer ' + personalToken() },
     signal,
   })
 }
@@ -188,7 +188,7 @@ export function localConnection(
   return {
     config: {
       url: location.origin + '/local/' + profile.id,
-      token: token(),
+      token: personalToken(),
       personal: true,
     },
     info: {

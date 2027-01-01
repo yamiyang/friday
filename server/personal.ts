@@ -1,4 +1,5 @@
 import { HEX64 } from '../packages/core/src/index'
+import { ImagePartSchema, type ImagePart } from '../packages/schema/src/message'
 import { randomUUID } from 'node:crypto'
 import {
   openLibrary,
@@ -28,6 +29,14 @@ import { createBoards } from './cards/boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
 import { changeBook, connectOptions, contactBook, publicBook } from './contacts'
 import { transcripts } from './conversation/transcripts'
+import {
+  createImages,
+  ImageError,
+  readImageBody,
+  validateImageHeaders,
+  MAX_IMAGE_PARTS,
+  type ImageAttachment,
+} from './images'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
@@ -188,6 +197,8 @@ export function createPersonal(
   if (/^agent\.db(?:-wal|-shm|-journal)?$/i.test(basename(launch.db)))
     throw Error('FRIDAY_PERSONAL requires separate relay and Agent databases')
   const database = openAgentStore(dirname(launch.db))
+  const images = createImages(database.db, dirname(launch.db))
+  images.cleanup()
   const toolsFor = organizationTools(database.db)
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
@@ -212,7 +223,68 @@ export function createPersonal(
   const retiring = new Set<Promise<void>>()
 
   function archive(store: BrowserStore, id: string) {
-    return transcripts(database.db, store.owner, id, store.codec)
+    return transcripts(database.db, store.owner, id, store.codec, {
+      claim: (session, messageId, parts) => {
+        const ids = parts.map((part) => (part as ImagePart).id)
+        images.claim(store.owner, ids, { agent: id, session, messageId })
+      },
+      remove: (session) => images.removeSession(store.owner, id, session),
+    })
+  }
+  function parseRunParts(value: unknown): ImagePart[] | undefined {
+    if (value === undefined) return undefined
+    check(Array.isArray(value) && value.length > 0 && value.length <= MAX_IMAGE_PARTS)
+    return value.map((part) => {
+      const parsed = ImagePartSchema.safeParse(part)
+      check(parsed.success)
+      return parsed.data
+    })
+  }
+  async function uploadImage(req: IncomingMessage, res: ServerResponse, token: string) {
+    const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    try {
+      const info = validateImageHeaders(req.headers, req.headers['content-type'])
+      const data = await readImageBody(req)
+      if (!data) return reply(res, 413, { error: 'TOO_LARGE' })
+      return reply(res, 201, images.save(store.owner, data, info))
+    } catch (error) {
+      const failure = error as ImageError
+      return reply(res, failure.status, { error: failure.code })
+    }
+  }
+  function downloadImage(res: ServerResponse, token: string, id: string) {
+    const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    const image = images.get(store.owner, id)
+    if (!image) return reply(res, 404, { error: 'NOT_FOUND' })
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': image.size })
+    res.end(image.data)
+  }
+  async function claimImages(req: IncomingMessage, res: ServerResponse, token: string) {
+    const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    let body: Record<string, unknown>
+    try {
+      body = (await readBody(req, 4096))!
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    const ids = body.ids
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > MAX_IMAGE_PARTS ||
+      ids.some((id) => typeof id !== 'string')
+    )
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    return reply(res, 200, {
+      claimed: images.claim(store.owner, ids as string[], {
+        agent: 'direct',
+        session: 'direct',
+        messageId: 'direct',
+      }),
+    })
   }
   const linkedProvider = agent
   async function history(
@@ -431,6 +503,7 @@ export function createPersonal(
         relay,
         () => localPeers(database.db, store.owner, entry.id),
         (recipient) => maySendToReport(database.db, store.owner, entry.id, recipient),
+        { owner: store.owner, store: images },
       ),
       ownerTools: () => extraTools(entry.personName, store.owner),
     })
@@ -607,8 +680,9 @@ export function createPersonal(
       const provider = model ? { ...providerFor(model), transport } : undefined
       const person = library().open(selected, provider, undefined, transport)
       const bridge = createBridge({
-        send: (session, message, emit, signal, ids) =>
+        send: (session, message, emit, signal, ids, parts) =>
           boards.turn(store, id, session, async (note) => {
+            const attachments = images.attachments(store.owner, parts as ImagePart[] | undefined)
             const redact = redactor(model?.apiKey ?? '', token)
             const trace = traces.start(
               { owner: store.owner, codec: store.codec, agent: id, session, turnId: ids.turnId },
@@ -630,25 +704,33 @@ export function createPersonal(
             try {
               trace.run()
               const task = { name: selected.name, session, id: ids.turnId }
+              const submission = {
+                ...task,
+                message,
+                identity: selected,
+                device: store.owner,
+                model: provider,
+                cwd: process.cwd(),
+                ...person.restrictions,
+                ...(attachments.length && { attachments }),
+              }
+              const send = person.send as (
+                session: string,
+                user: string,
+                emit: Parameters<typeof person.send>[2],
+                signal: AbortSignal,
+                event?: string,
+                channel?: Parameters<typeof person.send>[5],
+                plugins?: Parameters<typeof person.send>[6],
+                attachments?: readonly ImageAttachment[],
+              ) => ReturnType<typeof person.send>
               const result =
                 runtime && !message
                   ? await runtime.follow(task, publish, signal)
                   : runtime
-                    ? await runtime.send(
-                        {
-                          ...task,
-                          message,
-                          identity: selected,
-                          device: store.owner,
-                          model: provider,
-                          cwd: process.cwd(),
-                          ...person.restrictions,
-                        },
-                        publish,
-                        signal,
-                        person.channel,
-                      )
-                    : await person.send(
+                    ? await runtime.send(submission, publish, signal, person.channel)
+                    : await send.call(
+                        person,
                         session,
                         message,
                         publish,
@@ -656,6 +738,7 @@ export function createPersonal(
                         undefined,
                         undefined,
                         extraTools(selected.name, store.owner),
+                        attachments.length ? attachments : undefined,
                       )
               trace.finish(result)
               return result
@@ -704,22 +787,35 @@ export function createPersonal(
     const plan = planAccounts().selected(selected.name)
     if (!model && !plan) return reply(res, 409, { error: 'MODEL_REQUIRED' })
 
-    let turn: { session: string; message: string; requestId?: string } | undefined
+    let turn:
+      | { session: string; message: string; requestId?: string; parts?: ImagePart[] }
+      | undefined
     if (action === 'run') {
       const body = input!
       const { session, message, requestId } = body
+      let parts: ImagePart[] | undefined = undefined
+      try {
+        fields(body, requestId !== undefined ? ['session', 'message', 'requestId', 'parts'] : ['session', 'message', 'parts'])
+        parts = parseRunParts(body.parts)
+      } catch {
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      }
       if (
         (requestId !== undefined && !uuid(requestId)) ||
-        Object.keys(body).length !== (requestId ? 3 : 2) ||
         !uuid(session) ||
         typeof message !== 'string' ||
-        !message.trim() ||
-        message.length > 4096
+        message.length > 4096 ||
+        (!message.trim() && !parts?.length)
       )
         return reply(res, 400, { error: 'BAD_REQUEST' })
       if (requestId && archive(store, id).submitted(requestId))
         return reply(res, 409, { error: 'DUPLICATE_TURN', turnId: requestId })
-      turn = { session, message, requestId }
+      turn = {
+        session,
+        message: message.trim() ? message : '[图片]',
+        requestId,
+        ...(parts && { parts }),
+      }
     }
 
     const entry = obtain(store, selected, model, token)
@@ -741,7 +837,7 @@ export function createPersonal(
     if (entry.bridge.busy() || entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
     entry.live.add(res)
     res.once('close', () => entry.live.delete(res))
-    return entry.bridge.run(turn.session, turn.message, res, turn.requestId)
+    return entry.bridge.run(turn.session, turn.message, res, turn.requestId, turn.parts)
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -765,6 +861,12 @@ export function createPersonal(
     if (req.headersDistinct.authorization?.length !== 1 || !uuid(token) || token[14] !== '4')
       return reply(res, 401, { error: 'UNAUTHORIZED' })
 
+    if (req.url === '/local/v1/images' && req.method === 'POST')
+      return uploadImage(req, res, token)
+    if (req.url === '/local/v1/images/claim' && req.method === 'POST')
+      return claimImages(req, res, token)
+    const image = /^\/local\/v1\/images\/([^/]+)$/.exec(req.url!)
+    if (image && req.method === 'GET') return downloadImage(res, token, image[1]!)
     const proxy = /^\/local\/([^/]+)\/v1\/(info|run|attach|stop|approve)$/.exec(req.url!)
     if (req.url === '/local/v1/boards' && req.method === 'GET') {
       const store = database.browser(token)

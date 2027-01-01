@@ -32,7 +32,7 @@ export function fakeDirect() {
     add: vi.fn(async (_id: string, _name?: string) => 'a'.repeat(64)),
     show: vi.fn(async (_board: Board, _peer?: string) => {}),
     read: vi.fn(async (_id: string) => {}),
-    send: vi.fn(async (_id: string, _text: string, _reply?: string) => {}),
+    send: vi.fn(async (_id: string, _text: string, _reply?: string, _parts?: import('@friday/schema').Part[]) => {}),
     decide: vi.fn(async (_id: string, _message: string, _allow: boolean) => {}),
   }
 }

@@ -62,11 +62,11 @@ function memory(age = 0): ChannelState {
   const since = Math.floor(Date.now() / 1000) - age
   return { since: () => since, has: (id) => seen.has(id), add: (id) => void seen.add(id) }
 }
-type Setup = { identity?: Identity; state?: ChannelState; maxBytes?: number }
+type Setup = { identity?: Identity; state?: ChannelState; maxBytes?: number; images?: { owner: string; store: { attachments: (owner: string, parts: readonly unknown[]) => { mime: 'image/png'; data: string }[] } } }
 async function being(
   contacts: Record<string, 'human' | 'agent'>,
   port: Partial<ChannelPort> = {},
-  { identity = person(), state = memory(), maxBytes }: Setup = {},
+  { identity = person(), state = memory(), maxBytes, images }: Setup = {},
 ) {
   const channel = contactChannel({
     name: 'chat',
@@ -75,6 +75,7 @@ async function being(
     kind: (id) => contacts[id],
     state,
     maxBytes,
+    ...(images && { images }),
   })
   const receive = vi.fn<ChannelPort['receive']>(async () => task('COMPLETED', 'hello'))
   const authorize = vi.fn<ChannelPort['authorize']>(async () => undefined)
@@ -491,4 +492,40 @@ test('an addressed A2A exchange can receive its correlated response without a se
     expect.any(AbortSignal),
   )
   expect(local.receive).not.toHaveBeenCalled()
+})
+
+test('a person can send validated image parts to the Being and invalid parts stay ignored', async () => {
+  const ann = human()
+  const river = await being({ [ann.identity.pubkey]: 'human' })
+  const image = {
+    type: 'x-image' as const,
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'a'.repeat(43),
+    iv: 'b'.repeat(16),
+    mime: 'image/webp' as const,
+    width: 640,
+    height: 480,
+  }
+  await ann.box.send(river.identity.pubkey, { text: '', parts: [image] }).sent
+  await soon(() => expect(river.receive).toHaveBeenCalledOnce())
+  const body = JSON.parse(vi.mocked(river.receive).mock.calls[0]![1])
+  expect(body.params.message.parts).toEqual([{ text: '[图片]' }, image])
+  const loader = vi.fn(() => [{ mime: 'image/png' as const, data: 'aGVsbG8=' }])
+  const second = await being(
+    { [ann.identity.pubkey]: 'human' },
+    {},
+    { images: { owner: 'owner', store: { attachments: loader } } },
+  )
+  await ann.box.send(second.identity.pubkey, { text: '', parts: [image] }).sent
+  await soon(() => expect(second.receive).toHaveBeenCalledOnce())
+  expect(JSON.parse(vi.mocked(second.receive).mock.calls[0]![1]).params.message).toMatchObject({
+    attachments: [{ mime: 'image/png', data: 'aGVsbG8=' }],
+  })
+  expect(loader).toHaveBeenCalledWith('owner', [image])
+  await ann.box.send(river.identity.pubkey, { text: '', parts: [{ type: 'x-other', data: {} }] }).sent
+  await ann.box.send(river.identity.pubkey, { text: 'after' }).sent
+  await soon(() => expect(river.receive).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(vi.mocked(river.receive).mock.calls[1]![1]).params.message.parts).toEqual([
+    { text: 'after' },
+  ])
 })

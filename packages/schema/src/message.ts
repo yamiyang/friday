@@ -21,6 +21,7 @@ export type ChatMessage = {
   errorText?: string
   retry?: true
   resume?: string
+  parts?: Part[]
 }
 
 export const MAX_TEXT_LENGTH = 64_000
@@ -35,6 +36,20 @@ export const AgentCapabilitySchema = z.object({
 export const MAX_PARTS = 16
 export const MAX_PARTS_BYTES = 32_000
 
+/** A client-encrypted image stored by the Chat service. */
+export const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const
+export const ImagePartSchema = z
+  .object({
+    type: z.literal('x-image'),
+    id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+    key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/),
+    mime: z.enum(IMAGE_MIMES),
+    width: z.number().int().positive().max(8192),
+    height: z.number().int().positive().max(8192),
+  })
+  .strict()
+export type ImagePart = z.infer<typeof ImagePartSchema>
 export const CardPartSchema = z.object({ type: z.literal('card'), ui: UiNodeSchema })
 export const StatusPartSchema = z.object({
   type: z.literal('status'),
@@ -53,11 +68,19 @@ export const PairPartSchema = z.object({
 })
 export type PairPart = z.infer<typeof PairPartSchema>
 /** Plugin-defined part, e.g. `x-vote` or `x-vote@plugin.id`. Rendered by the owning plugin. */
-export const CustomPartSchema = z.object({
-  type: z.string().regex(/^x-[a-z0-9-]{1,32}(@[a-z0-9.-]{1,64})?$/),
-  data: z.unknown(),
-})
-export const PartSchema = z.union([CardPartSchema, StatusPartSchema, PairPartSchema, CustomPartSchema])
+export const CustomPartSchema = z
+  .object({
+    type: z.string().regex(/^x-[a-z0-9-]{1,32}(@[a-z0-9.-]{1,64})?$/),
+    data: z.unknown(),
+  })
+  .refine((part) => part.type !== 'x-image', { message: 'x-image requires image fields' })
+export const PartSchema = z.union([
+  CardPartSchema,
+  StatusPartSchema,
+  PairPartSchema,
+  ImagePartSchema,
+  CustomPartSchema,
+])
 export type Part = z.infer<typeof PartSchema>
 
 export const MessageContentSchema = z.object({

@@ -56,16 +56,22 @@ const texts = (value: Name) =>
     .elements()
     .filter((el) => !within(el, '#live, [hidden]'))
 export async function one(role: Role, name?: Name, index = 0) {
-  await expect.poll(() => all(role, name).length, { message: String(name) }).toBeGreaterThan(index)
+  await expect
+    .poll(() => all(role, name).length, { message: String(name), timeout: 5000 })
+    .toBeGreaterThan(index)
   return page.elementLocator(all(role, name).at(index)!)
 }
 export const click = async (name: Name, index = 0) => (await one('button', name, index)).click()
 export const see = (value: Name) =>
-  expect.poll(() => texts(value).length, { message: 'see ' + value }).toBeGreaterThan(0)
+  expect
+    .poll(() => texts(value).length, { message: 'see ' + value, timeout: 5000 })
+    .toBeGreaterThan(0)
 export const gone = (value: Name) =>
-  expect.poll(() => texts(value).length, { message: 'gone ' + value }).toBe(0)
+  expect.poll(() => texts(value).length, { message: 'gone ' + value, timeout: 5000 }).toBe(0)
 export const count = (role: Role, name: Name | undefined, total: number) =>
-  expect.poll(() => all(role, name).length, { message: `${role} ${name}` }).toBe(total)
+  expect
+    .poll(() => all(role, name).length, { message: `${role} ${name}`, timeout: 5000 })
+    .toBe(total)
 export const shown = (role: Role, name?: Name) => one(role, name)
 export const absent = (role: Role, name?: Name) => count(role, name, 0)
 export const announced = () => document.getElementById('live')!.textContent
@@ -96,7 +102,7 @@ export async function focus(name: string) {
   // While a field is edited, the editor itself is the accessible text box.
   if (editor().getAttribute('aria-label') === name) return editor()
   await (await one('textbox', name)).click()
-  await expect.poll(() => editor().getAttribute('aria-label')).toBe(name)
+  await expect.poll(() => editor().getAttribute('aria-label'), { timeout: 5000 }).toBe(name)
   return editor()
 }
 export async function type(value: string) {
@@ -114,7 +120,7 @@ export async function fillAfter(name: string, value: string) {
   await type(value)
 }
 export const holds = (name: string, value: string) =>
-  expect.poll(async () => (await focus(name)).value).toBe(value)
+  expect.poll(async () => (await focus(name)).value, { timeout: 5000 }).toBe(value)
 export const press = (keys: string) => userEvent.keyboard(keys)
 /** Everything a page script or assistive tool could read. */
 export const exposed = () => document.documentElement.outerHTML

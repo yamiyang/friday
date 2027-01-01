@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { TurnIds } from '../../../packages/schema/src/message'
+import type { Part, TurnIds } from '../../../packages/schema/src/message'
 import { redactor, withoutReasoning, type History, type StreamEvent } from './recording'
 
 type Failure = { type: 'error'; code: string; text?: string; retry?: true; resume?: string }
@@ -11,6 +11,7 @@ export type Sender = (
   emit: (event: StreamEvent) => void,
   signal: AbortSignal,
   ids: TurnIds,
+  parts?: readonly Part[],
 ) => Promise<Failure | Success>
 type Options = { send: Sender; history: History; token: string; apiKey: string }
 type Active = {
@@ -44,6 +45,7 @@ export function createBridge({ send, history, apiKey, token }: Options) {
     message: string,
     res: ServerResponse | TurnIds,
     requestId?: string,
+    parts?: readonly Part[],
   ) {
     const ids =
       'turnId' in res
@@ -56,7 +58,9 @@ export function createBridge({ send, history, apiKey, token }: Options) {
           }
     let log
     try {
-      log = history.begin(session, redact(message), ids)
+      log = parts?.length
+        ? history.begin(session, redact(message), ids, parts)
+        : history.begin(session, redact(message), ids)
     } catch {
       if ('turnId' in res) throw Error('HISTORY_UNAVAILABLE')
       return reply(res, 503, { error: 'HISTORY_UNAVAILABLE' })
@@ -106,7 +110,9 @@ export function createBridge({ send, history, apiKey, token }: Options) {
     if (!('turnId' in res)) follow(turn, res)
     let terminal: Success | Failure = { type: 'error', code: 'RUN_FAILED' }
     try {
-      const response = await send(session, message, emit, signal, ids)
+      const response = parts?.length
+        ? await send(session, message, emit, signal, ids, parts)
+        : await send(session, message, emit, signal, ids)
       if (response.type === 'error')
         terminal = { ...response, ...(response.text && { text: redact(response.text) }) }
       else {

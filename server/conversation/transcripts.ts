@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ChatMessage, TurnIds } from '../../packages/schema/src/message'
+import type { ChatMessage, Part, TurnIds } from '../../packages/schema/src/message'
 import { atomic } from '../atomic'
 import type { Codec } from '../codec'
 
@@ -34,7 +34,17 @@ function preview(text: string) {
 }
 const where = 'owner=? AND agent=? AND session=?'
 const limit = 20
-export function transcripts(db: DatabaseSync, owner: string, agent: string, codec: Codec) {
+export type TranscriptHooks = {
+  claim?(session: string, messageId: string, parts: readonly Part[]): void
+  remove?(session: string): void
+}
+export function transcripts(
+  db: DatabaseSync,
+  owner: string,
+  agent: string,
+  codec: Codec,
+  hooks: TranscriptHooks = {},
+) {
   const label = (session: string, field: string) =>
     JSON.stringify(['chat', owner, agent, session, field])
   function begin(
@@ -46,6 +56,7 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
       turnId: randomUUID(),
       createdAt: Math.floor(Date.now() / 1000),
     },
+    parts?: readonly Part[],
   ) {
     const { createdAt, turnId, userId, messageId } = ids
     const base = { sessionId: session, turnId, createdAt }
@@ -83,8 +94,16 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
         userId,
         ...scope,
         turnId,
-        seal({ ...base, id: userId, senderId: 'self', status: 'completed', content }),
+        seal({
+          ...base,
+          id: userId,
+          senderId: 'self',
+          status: 'completed',
+          content,
+          ...(parts?.length && { parts: [...parts] }),
+        }),
       )
+      if (parts?.length) hooks.claim?.(session, userId, parts)
       const result = insert.run(messageId, ...scope, turnId, seal(placeholder))
       db.prepare('UPDATE chat_sessions SET latest=? WHERE ' + where).run(
         result.lastInsertRowid,
@@ -169,10 +188,11 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
     return { messages }
   }
   function remove(session: string) {
-    return (
+    const removed =
       db.prepare('DELETE FROM chat_sessions WHERE ' + where).run(owner, agent, session).changes ===
       1
-    )
+    if (removed) hooks.remove?.(session)
+    return removed
   }
   function submitted(id: string) {
     return !!db
