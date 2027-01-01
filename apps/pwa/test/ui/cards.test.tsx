@@ -45,11 +45,12 @@ beforeEach(() => {
   direct = fakeDirect()
   stream = stubFetch(http)
 })
-afterEach(() => {
+afterEach(async () => {
   leave()
   leavePersonalMode()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  await page.viewport(1180, 1400)
 })
 
 const peer = {
@@ -400,54 +401,82 @@ async function being() {
 }
 const last = () => JSON.parse(String(http.mock.calls.at(-1)![1]!.body))
 
-it('shows the model, scoped context and Body grants above a local Being composer', async () => {
-  stream.composer.mockImplementation(async () =>
-    Response.json({
-      effort: 'high',
-      context: { used: 920, limit: 1000 },
-      bodies: [
-        { name: 'local', type: 'local', active: true, available: true, relationship: 'shared' },
-        { name: 'remote', type: 'remote', active: true, available: true, relationship: 'borrowed' },
-        {
-          name: 'docker',
-          type: 'docker',
-          active: false,
-          available: false,
-          relationship: 'private',
-        },
-      ],
-    }),
-  )
-  const session = await being()
-  const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
-  await see('思考 高')
-  const effort = page.getByText('思考 高', { exact: true }).element()
-  const ring = (await shown('img', /上下文历史占用 92%/)).element()
-  const button = (await shown('button', /Body 权限/)).element()
-  const model = page
-    .getByText('m', { exact: true })
-    .elements()
-    .find((element) => {
-      const { top, bottom } = element.getBoundingClientRect()
-      return top >= status.top && bottom <= status.bottom
+it.each([1180, 320])(
+  'aligns composer status and paints only the context ring at %ipx',
+  async (width) => {
+    await page.viewport(width, 900)
+    stream.composer.mockImplementation(async () =>
+      Response.json({
+        effort: 'high',
+        context: { used: 920, limit: 1000 },
+        bodies: [
+          { name: 'local', type: 'local', active: true, available: true, relationship: 'shared' },
+          {
+            name: 'remote',
+            type: 'remote',
+            active: true,
+            available: true,
+            relationship: 'borrowed',
+          },
+          {
+            name: 'docker',
+            type: 'docker',
+            active: false,
+            available: false,
+            relationship: 'private',
+          },
+        ],
+      }),
+    )
+    const session = await being()
+    const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
+    await see('思考 高')
+    const effort = page.getByText('思考 高', { exact: true }).element()
+    const ring = (await shown('img', /上下文历史占用 92%/)).element()
+    const button = (await shown('button', /Body 权限/)).element()
+    const model = page
+      .getByText('m', { exact: true })
+      .elements()
+      .find((element) => {
+        const { top, bottom } = element.getBoundingClientRect()
+        return top >= status.top && bottom <= status.bottom
+      })
+    expect(model).toBeDefined()
+    const positions = [model!, effort, ring, button].map((element) =>
+      element.getBoundingClientRect(),
+    )
+    const centers = positions.map(({ top, height }) => top + height / 2)
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+    expect(status.height).toBe(32)
+    const [modelBox, effortBox, ringBox, bodyBox] = positions
+    const field = (await shown('textbox', '消息')).element().getBoundingClientRect()
+    expect(modelBox!.left - field.left).toBeCloseTo(13, 0)
+    expect(ringBox!.width).toBe(16)
+    expect(field.right - ringBox!.right).toBeCloseTo(13, 0)
+    expect(status.bottom).toBeCloseTo(field.top, 0)
+    const ratio = canvasOf('stage').width / canvasOf('stage').clientWidth
+    const ringPixels = new Uint32Array(pixels(ring).buffer)
+    const rowSize = Math.ceil(ringBox!.width * ratio)
+    const center = Math.floor(rowSize / 2)
+    const surface = ringPixels[0]
+    for (let y = center - 2; y <= center + 2; y++) {
+      for (let x = center - 2; x <= center + 2; x++) {
+        expect(ringPixels[y * rowSize + x]).toBe(surface)
+      }
+    }
+    expect(ringPixels.some((pixel) => pixel !== surface)).toBe(true)
+    expect(modelBox!.left).toBeLessThan(effortBox!.left)
+    expect(bodyBox!.left).toBeGreaterThan(status.left + status.width / 2)
+    expect(ringBox!.left).toBeGreaterThan(bodyBox!.right)
+    expect(JSON.parse(String(stream.composer.mock.calls[0]![1]?.body))).toEqual({
+      agent: 'default',
+      session,
     })
-  expect(model).toBeDefined()
-  const positions = [model!, effort, ring, button].map((element) => element.getBoundingClientRect())
-  const centers = positions.map(({ top, height }) => top + height / 2)
-  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
-  expect(status.height).toBeLessThanOrEqual(32)
-  const [modelBox, effortBox, ringBox, bodyBox] = positions
-  expect(modelBox!.left).toBeLessThan(effortBox!.left)
-  expect(bodyBox!.left).toBeGreaterThan(status.left + status.width / 2)
-  expect(ringBox!.left).toBeGreaterThan(bodyBox!.right)
-  expect(JSON.parse(String(stream.composer.mock.calls[0]![1]?.body))).toEqual({
-    agent: 'default',
-    session,
-  })
-  await click('Body 权限，本机 · 共享 / 远程 · 租借')
-  await shown('dialog', 'Being 设置')
-  await shown('heading', 'Body 权限')
-})
+    await click('Body 权限，本机 · 共享 / 远程 · 租借')
+    await shown('dialog', 'Being 设置')
+    await shown('heading', 'Body 权限')
+  },
+)
 
 it.each([
   [{ used: 0, limit: 1000 }, '上下文历史占用 0%，0 / 1000 UTF-16 单位', null, true, '待选择'],
