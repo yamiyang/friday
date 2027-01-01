@@ -26,22 +26,58 @@ test('a transactional move changes same-parent peers and direct reports immediat
   tree.move('bob', 'alice')
   tree.move('eve', 'alice')
   tree.move('kate', 'bob')
-  expect(tree.relations('bob')).toMatchObject({ manager: alice, peers: [eve], reports: [kate] })
-  expect(tree.relations('alice')).toMatchObject({ manager: null, peers: [], reports: [bob, eve] })
+  expect(tree.relations('bob')).toMatchObject({
+    self: bob,
+    manager: alice,
+    siblings: [eve],
+    peers: [eve],
+    reports: [kate],
+  })
+  expect(tree.relations('alice')).toMatchObject({
+    self: alice,
+    manager: null,
+    siblings: [],
+    peers: [],
+    reports: [bob, eve],
+  })
   expect(() => tree.move('alice', 'kate')).toThrow('CYCLE')
   expect(() => tree.move('bob', 'bob')).toThrow('CYCLE')
   expect(() => tree.move('bob', 'missing')).toThrow('MEMBER_NOT_FOUND')
   expect(() => tree.move('unknown', null)).toThrow('MEMBER_NOT_FOUND')
   expect(() => tree.add(alice)).toThrow('MEMBER_EXISTS')
-  expect(tree.relations('unknown')).toEqual({ manager: null, peers: [], reports: [] })
+  expect(tree.relations('unknown')).toEqual({
+    self: null,
+    manager: null,
+    siblings: [],
+    peers: [],
+    reports: [],
+  })
+  expect(tree.relations('eve')?.siblings).toEqual([{ ...bob, parent: 'alice' }])
   expect(tree.relations('eve')?.peers).toEqual([{ ...bob, parent: 'alice' }])
   tree.move('bob', null)
+  expect(tree.relations('eve')?.siblings).toEqual([])
   expect(tree.relations('eve')?.peers).toEqual([])
+  expect(tree.relations('bob')?.self).toEqual({ ...bob, parent: null })
+  expect(tree.relations('bob')?.siblings).toEqual([{ ...alice, parent: null }])
   expect(tree.relations('bob')?.peers).toEqual([{ ...alice, parent: null }])
   tree.address('alice', null)
   expect(tree.relations('eve')?.manager?.address).toBeNull()
   expect(organization(db, 'another profile').list()).toEqual([])
 })
+test('root owner relations include self and siblings without inventing a manager', () => {
+  using db = new DatabaseSync(':memory:')
+  db.exec(organizationSchema)
+  const tree = organization(db, 'profile')
+  tree.add(alice)
+  tree.add(bob)
+  tree.move('bob', null)
+  const root = tree.relations('alice')
+  expect(root.self).toEqual({ ...alice, parent: null })
+  expect(root.manager).toBeNull()
+  expect(root.siblings).toEqual([{ ...bob, parent: null }])
+  expect(root.reports).toEqual([])
+})
+
 test('a tool only returns the caller’s relations in the approved Chat profile', async () => {
   using db = new DatabaseSync(':memory:')
   db.exec(organizationSchema)
@@ -55,8 +91,13 @@ test('a tool only returns the caller’s relations in the approved Chat profile'
   expect(entries({ name: 'Alice', device: 'different profile' })).toBeUndefined()
   const tool = entries({ name: 'Alice', device: 'profile' })!.tools[0]!
   expect(tool).toMatchObject({ name: 'org.relations', fields: [], write: false, approval: false })
+  expect(tool.description).toContain('self')
+  expect(tool.description).toContain('siblings')
+  expect(tool.description).toContain('reports')
   expect(JSON.parse(await tool.execute({}, {} as never))).toMatchObject({
+    self: { ...alice, parent: null },
     manager: null,
+    siblings: [],
     peers: [],
     reports: [bob],
   })

@@ -92,14 +92,17 @@ export function organization(db: DatabaseSync, owner: string) {
     },
     relations(id: string) {
       const members = list()
-      const member = members.find((entry) => entry.id === id)
-      const manager = members.find(({ id }) => id === member?.parent) ?? null
+      const self = members.find((entry) => entry.id === id) ?? null
+      const manager = members.find(({ id }) => id === self?.parent) ?? null
+      const siblings = self
+        ? members.filter((entry) => entry.id !== id && entry.parent === self.parent)
+        : []
       return {
+        self,
         manager,
-        peers: member
-          ? members.filter((entry) => entry.id !== id && entry.parent === member.parent)
-          : [],
-        reports: members.filter((entry) => entry.parent === member?.id),
+        siblings,
+        peers: siblings,
+        reports: members.filter((entry) => entry.parent === self?.id),
       }
     },
   }
@@ -151,7 +154,7 @@ export function organizationTools(db: DatabaseSync) {
         {
           name: 'org.relations',
           description:
-            'Find your direct manager, peers with the same manager, and direct reports. Return the address of each member when it is known.',
+            'Find your place in the organization: self (your own member entry), manager (the member whose id is your parent), siblings (members sharing your parent), and reports (members whose parent is you). Member ids and addresses are included when known; parent ids refer to organization members.',
           fields: [],
           write: false,
           approval: false,
