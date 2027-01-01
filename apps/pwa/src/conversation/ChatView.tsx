@@ -379,27 +379,26 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
         <Rule />
         {peer?.request && <Request add={(name) => void accept(name)} />}
         <MessageList key={'messages:' + (history?.session ?? '')} list={list} items={items} />
-        {!restoring &&
-          (profile ? (
-            chat.composerCard({
-              key: JSON.stringify([
-                'composer-status',
-                id,
-                composerSession,
-                !!stop,
-                chat.panel.value === 'Being 设置',
-              ]),
-              agent: id,
-              session: composerSession,
-              model: link?.info.model,
-              onBody: () => chat.preferences('agents', id),
-            })
-          ) : (
-            <Cards key="cards" boards={boards} slot="composer.top" />
-          ))}
+        {!restoring && !profile && <Cards key="cards" boards={boards} slot="composer.top" />}
         {!restoring && !peer?.request && (
           <Composer
             key={draft.key}
+            status={
+              profile &&
+              chat.composerCard({
+                key: JSON.stringify([
+                  'composer-status',
+                  id,
+                  composerSession,
+                  !!stop,
+                  chat.panel.value === 'Being 设置',
+                ]),
+                agent: id,
+                session: composerSession,
+                model: link?.info.model,
+                onBody: () => chat.preferences('agents', id),
+              })
+            }
             draft={draft}
             maxLength={profile ? 4096 : 12000}
             sendDisabled={history?.read === 'loading'}

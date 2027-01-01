@@ -1,5 +1,6 @@
 import { mot, Paint, Row } from 'motmot'
-import { Line, Tap, Txt } from '../../../components/ui'
+import { ChevronRight } from 'lucide'
+import { Icon, Line, Tap, Txt } from '../../../components/ui'
 import { loadComposerState, type ComposerState } from '../../../personal'
 import { palette, SANS } from '../../../theme'
 
@@ -86,27 +87,27 @@ export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
     const c = palette.value
     return (
       <Row
-        className="h-8 shrink-0 items-center gap-1.5 px-4"
+        className="h-8 shrink-0 items-center gap-2 px-4"
         semantics={{ role: 'group', name: '会话状态' }}
       >
-        <Ring context={value?.context} />
-        <Line size={12} weight={500} color={c.muted} minWidth={0} flexShrink={1} maxWidth="60%">
-          {model}
-        </Line>
-        <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>
-          ·
-        </Txt>
-        <Txt muted fontSize={11} lineHeight={16} flexShrink={0}>{`思考 ${effort}`}</Txt>
-        <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>
-          ·
-        </Txt>
+        <Row className="flex-1 min-w-0 items-center gap-1.5">
+          <Line size={12} weight={500} minWidth={0} flexShrink={1}>
+            {model}
+          </Line>
+          <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>
+            ·
+          </Txt>
+          <Txt muted fontSize={11} lineHeight={16} flexShrink={0}>{`思考 ${effort}`}</Txt>
+        </Row>
         <Tap label={`Body 权限，${body}`} onClick={props.onBody} maxWidth="42%" flexShrink={0}>
-          <Row className="h-6 items-center">
-            <Line size={12} color={c.muted} minWidth={0} flexShrink={1}>
+          <Row className="h-6 items-center gap-1">
+            <Line size={11} color={c.muted} minWidth={0} flexShrink={1}>
               {body}
             </Line>
+            <Icon icon={ChevronRight} size={10} />
           </Row>
         </Tap>
+        <Ring context={value?.context} />
       </Row>
     )
   }

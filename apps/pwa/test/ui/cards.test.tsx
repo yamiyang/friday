@@ -436,6 +436,10 @@ it('shows the model, scoped context and Body grants above a local Being composer
   const centers = positions.map(({ top, height }) => top + height / 2)
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
   expect(status.height).toBeLessThanOrEqual(32)
+  const [modelBox, effortBox, ringBox, bodyBox] = positions
+  expect(modelBox!.left).toBeLessThan(effortBox!.left)
+  expect(bodyBox!.left).toBeGreaterThan(status.left + status.width / 2)
+  expect(ringBox!.left).toBeGreaterThan(bodyBox!.right)
   expect(JSON.parse(String(stream.composer.mock.calls[0]![1]?.body))).toEqual({
     agent: 'default',
     session,

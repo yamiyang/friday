@@ -1,4 +1,4 @@
-import { Column, mot, Row, Textarea } from 'motmot'
+import { Column, mot, Row, Textarea, type Node } from 'motmot'
 import { Send, Square, X } from 'lucide'
 import type { Draft, LocalDraft } from '../lib/drafts'
 import { palette, themeOf } from '../theme'
@@ -6,6 +6,7 @@ import { Alert, IconButton, Line, Rule } from '../components/ui'
 
 export interface ComposerProps {
   draft: LocalDraft
+  status?: Node
   /** Resolve true after durable local acceptance or successful delivery. */
   onSend(text: string): Promise<boolean>
   reply?: { name: string; text: string }
@@ -77,9 +78,10 @@ export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
     }
     const blocked = sending.value || sendDisabled || !text.value.trim()
     return (
-      <Column className="shrink-0">
-        <Rule />
-        <Column className="p-3 px-4 gap-2">
+      <Column className="shrink-0" backgroundColor={props.status ? c.bg : undefined}>
+        <Rule key="top" />
+        {props.status}
+        <Column key="input" className="p-3 px-4 gap-2" paddingTop={props.status ? 2 : 12}>
           {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
           {reply && (
             <Row key="reply" className="gap-2 items-center">
