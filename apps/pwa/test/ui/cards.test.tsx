@@ -478,15 +478,11 @@ it('keeps the configured model visible when its local status read fails', async 
   stream.composer.mockImplementation(async () => Response.json({}, { status: 503 }))
   await being()
   const status = (await shown('group', '会话状态')).element().getBoundingClientRect()
-  expect(
-    page
-      .getByText('m', { exact: true })
-      .elements()
-      .some((element) => {
-        const { top, bottom } = element.getBoundingClientRect()
-        return top >= status.top && bottom <= status.bottom
-      }),
-  ).toBe(true)
+  const [model, ...duplicates] = page.getByText('m', { exact: true }).elements()
+  expect(duplicates).toEqual([])
+  const rect = model!.getBoundingClientRect()
+  expect(rect.top).toBeGreaterThanOrEqual(status.top)
+  expect(rect.bottom).toBeLessThanOrEqual(status.bottom)
   await see('思考 —')
   await shown('img', '上下文尚无测量')
   await shown('button', 'Body 权限，—')

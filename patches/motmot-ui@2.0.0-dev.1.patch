@@ -1,0 +1,67 @@
+diff --git a/dist/theme.d.ts b/dist/theme.d.ts
+--- a/dist/theme.d.ts
++++ b/dist/theme.d.ts
+@@ -1,5 +1,7 @@
+ export interface Theme {
+     /** Opt in to inset focus rings and elevated menus. Defaults to flat. */
++    /** Draw the background and outline for text editors. Defaults to true. */
++    fieldChrome?: boolean;
+     appearance?: 'flat' | 'web';
+     accent: string;
+     hover: string;
+diff --git a/dist/input.js b/dist/input.js
+--- a/dist/input.js
++++ b/dist/input.js
+@@ -313,14 +313,16 @@
+             this.shift = Math.max(0, Math.min(dx, Math.max(this.shift, dx - w + 29)));
+             const visible = this.multiline ? Math.max(1, Math.floor((h - 14) / lineHeight)) : 1;
+             this.top = Math.max(0, Math.min(row, Math.max(this.top, row - visible + 1)));
+-            if (t.appearance === 'web')
+-                (0, popup_1.webField)(b, this, t, error);
+-            else
+-                b.circleRect([1, 1, w - 2, h - 2, 8], {
+-                    fillStyle: disabled ? t.soft : t.surface,
+-                    strokeStyle: error ? '#d04635' : focused || this.state.hover ? t.accent : t.border,
+-                    lineWidth: (focused ? 1.7 : 1) * this.PR,
+-                });
++            if (t.fieldChrome !== false) {
++                if (t.appearance === 'web')
++                    (0, popup_1.webField)(b, this, t, error);
++                else
++                    b.circleRect([1, 1, w - 2, h - 2, 8], {
++                        fillStyle: disabled ? t.soft : t.surface,
++                        strokeStyle: error ? '#d04635' : focused || this.state.hover ? t.accent : t.border,
++                        lineWidth: (focused ? 1.7 : 1) * this.PR,
++                    });
++            }
+             const ctx = b.ctx;
+             ctx.save();
+             ctx.beginPath();
+diff --git a/dist/esm/input.js b/dist/esm/input.js
+--- a/dist/esm/input.js
++++ b/dist/esm/input.js
+@@ -310,14 +310,16 @@
+             this.shift = Math.max(0, Math.min(dx, Math.max(this.shift, dx - w + 29)));
+             const visible = this.multiline ? Math.max(1, Math.floor((h - 14) / lineHeight)) : 1;
+             this.top = Math.max(0, Math.min(row, Math.max(this.top, row - visible + 1)));
+-            if (t.appearance === 'web')
+-                webField(b, this, t, error);
+-            else
+-                b.circleRect([1, 1, w - 2, h - 2, 8], {
+-                    fillStyle: disabled ? t.soft : t.surface,
+-                    strokeStyle: error ? '#d04635' : focused || this.state.hover ? t.accent : t.border,
+-                    lineWidth: (focused ? 1.7 : 1) * this.PR,
+-                });
++            if (t.fieldChrome !== false) {
++                if (t.appearance === 'web')
++                    webField(b, this, t, error);
++                else
++                    b.circleRect([1, 1, w - 2, h - 2, 8], {
++                        fillStyle: disabled ? t.soft : t.surface,
++                        strokeStyle: error ? '#d04635' : focused || this.state.hover ? t.accent : t.border,
++                        lineWidth: (focused ? 1.7 : 1) * this.PR,
++                    });
++            }
+             const ctx = b.ctx;
+             ctx.save();
+             ctx.beginPath();

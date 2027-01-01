@@ -91,7 +91,7 @@ export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
         semantics={{ role: 'group', name: '会话状态' }}
       >
         <Row className="flex-1 min-w-0 items-center gap-1.5">
-          <Line size={12} weight={500} minWidth={0} flexShrink={1}>
+          <Line size={11} color={c.muted} minWidth={0} flexShrink={1}>
             {model}
           </Line>
           <Txt muted fontSize={11} lineHeight={16} flexShrink={0} semantics={{ private: true }}>

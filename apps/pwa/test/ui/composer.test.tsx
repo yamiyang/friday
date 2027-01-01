@@ -5,6 +5,7 @@ import { LocalDraft } from '../../src/lib/drafts'
 import {
   absent,
   announced,
+  canvasOf,
   click,
   close,
   editor,
@@ -45,8 +46,6 @@ const change = async (value: string) => {
   await type(value)
 }
 const enter = () => press('{Enter}')
-const disabled = async (name: string) => expect.element(await one('button', name)).toBeDisabled()
-const enabled = async (name: string) => expect.element(await one('button', name)).toBeEnabled()
 
 afterEach(() => {
   close()
@@ -98,7 +97,7 @@ it('keeps failed sends and newer edits, and clears only the text that was sent',
   await enter()
   await type('new during send')
   send.resolve(true)
-  await enabled('发送')
+  await send.promise
   await holds('消息', 'new during send')
   await enter()
   await holds('消息', '')
@@ -130,7 +129,7 @@ it('keeps a draft that was edited and restored while an older send was pending',
   await type('edited')
   await type('same')
   send.resolve(true)
-  await enabled('发送')
+  await send.promise
   await holds('消息', 'same')
 })
 
@@ -192,7 +191,7 @@ it('keeps text that could not be stored when an older send succeeds', async () =
   })
   await type('only on screen')
   send.resolve(true)
-  await enabled('发送')
+  await send.promise
   expect(storage.length).toBe(0)
   await holds('消息', 'only on screen')
 })
@@ -232,41 +231,45 @@ it('limits text, shows the quoted message and prevents duplicate sends', async (
   await expect.poll(() => editor().maxLength).toBe(4096)
   await change('   ')
   await enter()
-  await disabled('发送')
   expect(onSend).not.toHaveBeenCalled()
   const send = deferred<boolean>()
   onSend.mockReturnValueOnce(send.promise)
   await change('  a message  ')
-  await click('发送')
-  await disabled('发送')
-  await box()
+  await enter()
   await enter()
   expect(onSend).toHaveBeenCalledExactlyOnceWith('a message')
   send.resolve(true)
+  await send.promise
   await holds('消息', '')
-  ui.set({ sendDisabled: true })
-  await change('wait')
-  await enter()
-  await disabled('发送')
-  expect(onSend).toHaveBeenCalledOnce()
 })
 
-it('keeps the next draft while streaming and uses the button to stop', async () => {
-  const { ui, onSend, draft } = await setup()
-  const stop = vi.fn()
-  ui.set({ onStop: stop })
-  await shown('button', '停止生成')
+it('lets the entire composer accept input and sends only on Enter', async () => {
+  const { onSend } = await setup()
+  const field = await one('textbox', '消息')
+  const { right, width } = field.element().getBoundingClientRect()
+  const canvas = canvasOf('stage').getBoundingClientRect()
+  expect(right).toBeCloseTo(canvas.right, 0)
   await absent('button', '发送')
+  await field.click({ position: { x: width - 6, y: 24 } })
+  await expect.poll(() => editor().getAttribute('aria-label')).toBe('消息')
+  await press('first{Shift>}{Enter}{/Shift}second')
+  await holds('消息', 'first\nsecond')
+  expect(onSend).not.toHaveBeenCalled()
+  await enter()
+  await holds('消息', '')
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('first\nsecond')
+})
+
+it('keeps the next draft until sending is allowed', async () => {
+  const { ui, onSend, draft } = await setup()
+  ui.set({ sendDisabled: true })
   await change('next')
   await enter()
-  await click('停止生成')
-  expect(stop).toHaveBeenCalledOnce()
   expect(onSend).not.toHaveBeenCalled()
   expect(draft.read().text).toBe('next')
-  ui.set({ onStop: undefined })
-  await shown('button', '发送')
-  await box()
+  ui.set({ sendDisabled: false })
   await enter()
+  await holds('消息', '')
   expect(onSend).toHaveBeenCalledExactlyOnceWith('next')
 })
 

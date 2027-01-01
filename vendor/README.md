@@ -22,4 +22,6 @@ The interface uses Motmot packages that are not on npm yet. They were built from
 | `motmot-ui-2.0.0-dev.1-ddefc4c.tgz` | `6271cc26e0c212c0f9e61ffa4aa0d7c3bf0aefbf6e0174cc0f384a48a29ab95e` |
 
 
+The workspace applies a small Motmot UI patch so the chat composer can omit its background and outline while keeping the native caret and selection. Remove the patch entry when the upstream package supports this option.
+
 Once the packages are published, replace the four `file:` references in `apps/pwa/package.json` with exact versions, delete the archives and the `.gitignore` exception, then run `pnpm install`. Run the type checks, coverage and both browser suites.

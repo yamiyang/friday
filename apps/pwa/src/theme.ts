@@ -63,12 +63,14 @@ const themes = computed(() => {
     soft: c.hover,
     font: '500 13pr ' + SANS,
   }
+  const field = { ...outline, font: '400 14pr ' + SANS }
   return {
     outline,
     primary: { ...outline, accent: c.primary, surface: c.onPrimary },
     ghost: { ...outline, border: 'transparent', surface: 'transparent', text: c.muted },
     danger: { ...outline, text: c.err },
-    field: { ...outline, font: '400 14pr ' + SANS },
+    field,
+    composer: { ...field, fieldChrome: false },
   }
 })
-export const themeOf = (tone: Tone | 'field') => themes.value[tone]
+export const themeOf = (tone: Tone | 'field' | 'composer') => themes.value[tone]

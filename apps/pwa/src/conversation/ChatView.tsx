@@ -1,5 +1,14 @@
 import { Column, Input, mot, Row, View } from 'motmot'
-import { Activity, ArrowLeft, History, LayoutTemplate, Settings, SquarePen, Users } from 'lucide'
+import {
+  Activity,
+  ArrowLeft,
+  History,
+  LayoutTemplate,
+  Settings,
+  Square,
+  SquarePen,
+  Users,
+} from 'lucide'
 import type { DirectState } from '../direct'
 import { dayLabel, shortNpub } from '../lib/format'
 import type { LocalDraft } from '../lib/drafts'
@@ -321,15 +330,37 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
               </Line>
               <Cards key="cards" boards={boards} slot="name.right" />
             </Row>
-            <Line size={12} color={stop ? c.ok : c.muted}>
-              {peer
-                ? `ID: ${shortNpub(id)} · 端到端加密`
-                : stop
-                  ? '正在处理…'
-                  : link
-                    ? link.info.model
-                    : '未连接'}
-            </Line>
+            <Row className="gap-1 items-center">
+              {stop && (
+                <IconButton
+                  key="stop"
+                  icon={Square}
+                  label="停止生成"
+                  color={c.err}
+                  size={12}
+                  width={20}
+                  height={20}
+                  onClick={stop}
+                />
+              )}
+              <Line
+                key="status"
+                size={12}
+                color={stop ? c.ok : c.muted}
+                minWidth={0}
+                flexShrink={1}
+              >
+                {peer
+                  ? `ID: ${shortNpub(id)} · 端到端加密`
+                  : stop
+                    ? '正在处理…'
+                    : link
+                      ? profile
+                        ? '已连接'
+                        : link.info.model
+                      : '未连接'}
+              </Line>
+            </Row>
           </Column>
           <Row key="actions" className="gap-0.5 shrink-0">
             {profile && (
@@ -401,13 +432,12 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             }
             draft={draft}
             maxLength={profile ? 4096 : 12000}
-            sendDisabled={history?.read === 'loading'}
+            sendDisabled={!!stop || history?.read === 'loading'}
             reply={reply && { name: nameOf(reply.mine), text: reply.text.slice(0, 80) }}
             onCancelReply={() => {
               replyTo.value = undefined
             }}
             onSend={send}
-            onStop={stop}
           />
         )}
       </Column>

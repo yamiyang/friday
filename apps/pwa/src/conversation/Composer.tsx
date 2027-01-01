@@ -1,5 +1,5 @@
 import { Column, mot, Row, Textarea, type Node } from 'motmot'
-import { Send, Square, X } from 'lucide'
+import { X } from 'lucide'
 import type { Draft, LocalDraft } from '../lib/drafts'
 import { palette, themeOf } from '../theme'
 import { Alert, IconButton, Line, Rule } from '../components/ui'
@@ -11,7 +11,6 @@ export interface ComposerProps {
   onSend(text: string): Promise<boolean>
   reply?: { name: string; text: string }
   onCancelReply(): void
-  onStop?(): void
   sendDisabled?: boolean
   maxLength?: number
 }
@@ -55,11 +54,11 @@ export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
   return (props) => {
     draft = props.draft
     const c = palette.value
-    const { onStop, sendDisabled, reply } = props
+    const { sendDisabled, reply } = props
     async function submit() {
       const { text: content, version } = current
       const value = content.trim()
-      if (!value || sending.value || onStop || sendDisabled) return
+      if (!value || sending.value || sendDisabled) return
       sending.value = true
       try {
         const ok = await props.onSend(value)
@@ -76,51 +75,37 @@ export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
         sending.value = false
       }
     }
-    const blocked = sending.value || sendDisabled || !text.value.trim()
     return (
-      <Column className="shrink-0" backgroundColor={props.status ? c.bg : undefined}>
+      <Column className="shrink-0">
         <Rule key="top" />
         {props.status}
-        <Column key="input" className="p-3 px-4 gap-2" paddingTop={props.status ? 2 : 12}>
-          {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
-          {reply && (
-            <Row key="reply" className="gap-2 items-center">
-              <Line flex={1} size={12} color={c.muted}>
-                {`回复 ${reply.name}：${reply.text}`}
-              </Line>
-              <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply} />
-            </Row>
-          )}
-          {storageError.value && (
-            <Alert
-              key="alert"
-              text="本地草稿保存或读取失败，请勿刷新或关闭页面；草稿不会以明文保存。"
-            />
-          )}
-          <Row key="entry" className="gap-2 items-end">
-            <Textarea
-              testId="composer"
-              label="消息"
-              placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-              theme={themeOf('field')}
-              maxLength={props.maxLength ?? 12000}
-              className="flex-1 h-[78px]"
-              submitOnEnter
-              value={text.value}
-              onChange={change}
-              onSubmit={() => void submit()}
-            />
-            <IconButton
-              icon={onStop ? Square : Send}
-              label={onStop ? '停止生成' : '发送'}
-              color={c.fg}
-              width={40}
-              height={40}
-              disabled={!onStop && blocked}
-              onClick={onStop ?? (() => void submit())}
-            />
+        {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
+        {reply && (
+          <Row key="reply" className="gap-2 items-center px-4">
+            <Line flex={1} size={12} color={c.muted}>
+              {`回复 ${reply.name}：${reply.text}`}
+            </Line>
+            <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply} />
           </Row>
-        </Column>
+        )}
+        {storageError.value && (
+          <Column key="alert" className="px-4">
+            <Alert text="本地草稿保存或读取失败，请勿刷新或关闭页面；草稿不会以明文保存。" />
+          </Column>
+        )}
+        <Textarea
+          key="entry"
+          testId="composer"
+          label="消息"
+          placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+          theme={themeOf('composer')}
+          maxLength={props.maxLength ?? 12000}
+          className="w-full h-[92px]"
+          submitOnEnter
+          value={text.value}
+          onChange={change}
+          onSubmit={() => void submit()}
+        />
       </Column>
     )
   }

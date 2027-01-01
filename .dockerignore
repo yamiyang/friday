@@ -10,6 +10,8 @@
 !packages/**
 !vendor/
 !vendor/**
+!patches/
+!patches/**
 !server/
 !server/**
 !scripts/
