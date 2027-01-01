@@ -61,6 +61,11 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
       error: 'INTERRUPTED',
     }
     const seq = atomic(db, () => {
+      // Rebind the last placeholder by its original IDs after a host restart.
+      const saved = db
+        .prepare('SELECT seq FROM chat_messages WHERE ' + where + ' AND id=? AND turn=?')
+        .get(...scope, messageId, turnId)
+      if (saved) return Number(saved.seq)
       const snippet = preview(content)
       db.prepare(
         `INSERT INTO chat_sessions VALUES(?,?,?,?,?,?,0) ON CONFLICT(owner,agent,session)
@@ -169,5 +174,10 @@ export function transcripts(db: DatabaseSync, owner: string, agent: string, code
       1
     )
   }
-  return { begin, latest, list, read, remove }
+  function submitted(id: string) {
+    return !!db
+      .prepare('SELECT 1 FROM chat_messages WHERE owner=? AND agent=? AND turn=? LIMIT 1')
+      .get(owner, agent, id)
+  }
+  return { begin, latest, list, read, remove, submitted }
 }

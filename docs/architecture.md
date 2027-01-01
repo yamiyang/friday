@@ -17,7 +17,7 @@ flowchart LR
     C --> F[Native Friday Being]
     CLI[Friday Being CLI] --> F
     F --> M[(memory.sqlite)]
-    F --> E[Friday Agent SDK]
+    F --> E[Friday Harness SDK]
     SDK <-->|Authenticated HTTPS stream| GW[External service]
     E --> P[Configured model]
 ```
@@ -26,7 +26,7 @@ flowchart LR
 
 The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
-Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. Chat runs each turn on the host, independent of the connection that asked for it, records only user messages and definitive outcomes, forwards an explicit stop and drains outstanding work on shutdown. A lost connection only detaches its reader; a new connection can follow the running turn, and a transcript remains readable after a restart. Chat never sends it back as model context. Being keeps its own record of each conversation and condenses it when the context fills.
+Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. The personal server submits the owner intent once with a stable request ID. Being records the turn and runs it independently of the reader. Chat stores the transcript and forwards explicit approval or cancellation. After a server restart the host can reattach to a pending turn or read its final outcome. Being manages the model context independently of the Chat transcript.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
 
@@ -93,7 +93,7 @@ Personal history returns `messages` and optional `active` identifiers. A `start`
 
 `apps/pwa/src/conversation` supplies message context to the host. `cards/host` renders templates and isolates message extensions; `cards/catalog.ts` registers trusted components from `cards/plugins/<id>/`. Each component declares its slot (`message.before`, `message.active` or `message.after`). Public board JSON can disable installed IDs but cannot supply code. Private contacts cannot install local message actions. `controls/` owns decisions even with no plugins. The server catalog supplies declarative board templates from `server/cards/plugins/<id>/`.
 
-The Agent Host stores observable events separately from the transcript and native context. `POST /local/v1/trace` requires a paired owner and `{agent,session,turnId,after}`; automated continuations increment the run number under the original turn. Only the history card queries trace pages, on demand. The live projection keeps up to five recent tools and a 2,000-character tail, coalesces deltas for 200 ms and clears on termination.
+The Agent Host stores observable events separately from the transcript and native context. `POST /local/v1/trace` requires a paired owner and `{agent,session,turnId,after}`. Reconnecting uses the original turn ID. Only the history card queries trace pages, on demand. The live projection keeps up to five recent tools and a 2,000-character tail, coalesces deltas for 200 ms and clears on termination.
 
 The agent supplies the wording in `text`, `title` and `note`, and Chat shows it unchanged. Chat words only its own failures, such as a lost connection, a timeout or a transcript that cannot be saved. A new tool or agent error therefore needs no change in Chat.
 

@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process'
 import runtime from 'node:process'
 
 vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn(), browserLink: vi.fn() }))
+const boot = vi.hoisted(() => vi.fn())
+vi.mock('friday-being/client', () => ({ ensureRuntime: boot }))
 vi.mock('../server/host', () => ({ startChat: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 vi.mock('node:os', () => ({ homedir: () => resolve('../../work/desktop-home') }))
@@ -25,6 +27,7 @@ vi.mock('node:process', async () => {
 const browserTicket = crypto.randomUUID()
 const binding = { owner: '', pair: vi.fn() }
 const basicOptions = {
+  runtime: expect.any(Object),
   agent: undefined,
   binding,
 }
@@ -36,6 +39,7 @@ const shell = Object.assign(new EventEmitter(), { unref: vi.fn() })
 beforeEach(() => {
   vi.resetModules()
   vi.resetAllMocks()
+  boot.mockResolvedValue({})
   Object.assign(runtime, {
     argv: ['node', 'friday-chat'],
     platform: 'linux',
@@ -267,4 +271,17 @@ it.each(['--trust', '--workspace'])('rejects removed personal host flag %s', asy
   await launch()
   expect(runtime.exitCode).toBe(1)
   expect(startChat).not.toHaveBeenCalled()
+})
+
+it('launches the bundled Being without forwarding command line inputs', async () => {
+  boot.mockImplementation(async (_home, launch) => {
+    launch()
+    return {}
+  })
+  await launch()
+  expect(spawn).toHaveBeenCalledWith(
+    runtime.execPath,
+    [expect.stringMatching(/being.mjs$/), 'serve'],
+    { detached: true, stdio: 'ignore' },
+  )
 })

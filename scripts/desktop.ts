@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ensureRuntime } from 'friday-being/client'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
@@ -90,6 +91,10 @@ async function main() {
       ? { ticket: link.ticket, binding: link.agent }
       : browserLink(home)
     const url = origin + '/#/link?ticket=' + ticket
+    const runtime = await ensureRuntime(homedir(), () => {
+      const worker = fileURLToPath(new URL('./being.mjs', import.meta.url))
+      spawn(process.execPath, [worker, 'serve'], { detached: true, stdio: 'ignore' }).unref()
+    })
     const host = await startChat(
       {
         HOST: '127.0.0.1',
@@ -100,7 +105,7 @@ async function main() {
         FRIDAY_RELAY: process.env.FRIDAY_RELAY,
       },
       assets,
-      { agent: link?.agent, binding },
+      { agent: link?.agent, binding, runtime },
     )
     function stop() {
       process.off('SIGINT', stop)

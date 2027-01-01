@@ -20,8 +20,6 @@ import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
 import type { PersonalOptions } from '../server/personal'
 
-import { RESUME_TASK_MESSAGE } from '../packages/schema/src/index'
-
 const owner = randomUUID()
 const other = randomUUID()
 const model = {
@@ -986,27 +984,22 @@ test('a failed exchange affects Being across sessions without carrying the faile
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
 })
 
-test('continues a task automatically when the model response cannot be parsed', async () => {
+test('a broken response never creates a synthetic user turn or auto-continues', async () => {
   const f = await fixture()
   await f.save()
   f.transport.mockResolvedValueOnce(new Response('unreadable', { status: 200 }))
   const text = await (await f.run('default', 'long task')).text()
-  const events = text
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  expect(events.at(-1)).toMatchObject({ type: 'done' })
-  expect(text).not.toContain('正在自动继续任务')
-  expect(f.transport).toHaveBeenCalledTimes(2)
-  const first = JSON.parse(String(f.transport.mock.calls[0]![1]!.body))
-  const second = JSON.parse(String(f.transport.mock.calls[1]![1]!.body))
-  expect(first.messages.at(-1).content).toBe('long task')
-  expect(second.messages.at(-1).content).toBe(RESUME_TASK_MESSAGE)
+  expect(f.transport).toHaveBeenCalledOnce()
+  expect(JSON.parse(text.trim().split('\n').at(-1)!)).toMatchObject({
+    type: 'error',
+    code: 'PROVIDER_RESPONSE',
+  })
   const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
   expect(saved.messages).toMatchObject([
     { content: 'long task' },
-    { content: 'hello', status: 'completed' },
+    { error: 'PROVIDER_RESPONSE', retry: true },
   ])
+  expect(saved.messages[1]).not.toHaveProperty('resume')
   const trace = await (
     await f.post(home + 'trace', {
       agent: 'default',
@@ -1015,27 +1008,7 @@ test('continues a task automatically when the model response cannot be parsed', 
       after: 0,
     })
   ).json()
-  expect(trace.items.at(-1).run).toBe(2)
-  expect(JSON.stringify(trace)).toContain('正在自动继续任务')
-})
-
-test('reports a recoverable failure after one automatic continuation and keeps a manual retry', async () => {
-  const f = await fixture()
-  await f.save()
-  const unreadable = () => new Response('unreadable', { status: 200 })
-  f.transport.mockResolvedValueOnce(unreadable()).mockResolvedValueOnce(unreadable())
-  const text = await (await f.run('default', 'long task')).text()
-  const events = text
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  expect(events.at(-1)).toMatchObject({ type: 'error', code: 'PROVIDER_RESPONSE' })
-  expect(events.filter((event: { type: string }) => event.type === 'system')).toHaveLength(0)
-  expect(f.transport).toHaveBeenCalledTimes(2)
-  const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
-  expect(saved.messages).toHaveLength(2)
-  expect(saved.messages[1]).toMatchObject({ error: 'PROVIDER_RESPONSE', retry: true })
-  expect(saved.messages[1].errorText).toContain('无法解析')
+  expect(trace.items.at(-1).run).toBe(1)
 })
 
 test('does not continue a task after a provider request that cannot clear', async () => {
@@ -1481,4 +1454,218 @@ test('a transfer that cannot be saved reports a service failure', async () => {
     relationship: 'private',
   })
   expect(response.status).toBe(503)
+})
+
+import { listenRuntime, runtimeClient } from 'friday-being/client'
+test.each([true, false])(
+  'Chat restores an existing runtime turn after restart, finished=%s',
+  async (finished) => {
+    const files = await prepare()
+    let finish!: (response: Response) => void
+    const transport = vi.fn<typeof fetch>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    const service = await listenRuntime(files.root, {}, transport)
+    const runtime = runtimeClient(files.root)
+    const open = () => fixture(files, 64, undefined, { runtime })
+    try {
+      const first = await open()
+      await first.save()
+      const started = await first.run('default', 'one request')
+      await started.body!.cancel()
+      await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+      const turn = (await runtime.call({ op: 'recent', name: 'Friday' }))[0]!
+      await first.stop()
+      if (finished) {
+        finish(answer('still here'))
+        await vi.waitFor(async () =>
+          expect(await runtime.call({ op: 'recent', name: 'Friday' })).toMatchObject([
+            { state: 'done' },
+          ]),
+        )
+      }
+      const next = await open()
+      const page = async () => (await next.post(historyPath, read)).json()
+      if (!finished) {
+        expect((await page()).active.turnId).toBe(turn.id)
+        const attached = await next.post('/local/default/v1/attach', { session })
+        finish(answer('still here'))
+        expect(await attached.text()).toContain('still here')
+      }
+      expect((await page()).messages).toMatchObject([
+        { content: 'one request' },
+        { status: 'completed', turnId: turn.id, content: 'still here' },
+      ])
+      expect(transport).toHaveBeenCalledOnce()
+      expect(next.transport).not.toHaveBeenCalled()
+      expect((await next.post(historyPath, forget)).status).toBe(200)
+      expect(await runtime.call({ op: 'recent', name: 'Friday' })).toEqual([])
+    } finally {
+      await service.close()
+    }
+  },
+)
+
+test('runtime approvals bind to the live turn and reject stale votes', async () => {
+  const files = await prepare()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(toolResponse('sandbox_exec', { command: 'node -v' }))
+  const service = await listenRuntime(files.root, {}, transport)
+  const runtime = runtimeClient(files.root)
+  try {
+    const f = await fixture(files, 64, undefined, { runtime })
+    await f.save()
+    const request = await f.run()
+    const reader = request.body!.getReader()
+    let data = ''
+    while (!data.includes('"approval"')) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      data += new TextDecoder().decode(chunk.value)
+    }
+    const vote = JSON.parse(data.trim().split('\n').at(-1)!)
+    expect(vote.type).toBe('approval')
+    const decide = () => f.post('/local/default/v1/approve', { session, id: vote.id, allow: false })
+    expect((await decide()).status).toBe(200)
+    await vi.waitFor(async () =>
+      expect((await runtime.call({ op: 'recent', name: 'Friday' }))[0]!.state).toBe('DENIED'),
+    )
+    expect((await decide()).status).toBe(409)
+  } finally {
+    await service.close()
+  }
+})
+
+import { createIdentity } from '../packages/core/src/index'
+test('an online Being still uses its shared runtime and can access its channel', async () => {
+  const files = await prepare()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(toolResponse('contact_list', {}))
+    .mockResolvedValueOnce(answer('online'))
+  const service = await listenRuntime(files.root, {}, transport)
+  const runtime = runtimeClient(files.root)
+  try {
+    const f = await fixture(files, 64, undefined, { runtime })
+    await f.save()
+    expect(
+      (
+        await f.post(home + 'contacts', {
+          agent: 'default',
+          op: 'enable',
+          name: 'Owner',
+          owner: createIdentity().identity.pubkey,
+        })
+      ).status,
+    ).toBe(200)
+    expect(await (await f.run()).text()).toContain('online')
+    expect(String(transport.mock.calls.at(-1)![1]!.body)).toContain('Owner')
+    expect(f.transport).not.toHaveBeenCalled()
+    await f.stop()
+  } finally {
+    await service.close()
+  }
+})
+
+test('competing history readers share one observer and cannot recreate an unknown turn', async () => {
+  const files = await prepare()
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(toolResponse('sandbox_exec', { command: 'node -v' }))
+  const service = await listenRuntime(files.root, {}, transport)
+  const runtime = runtimeClient(files.root)
+  try {
+    const first = await fixture(files, 64, undefined, { runtime })
+    await first.save()
+    const response = await first.run()
+    await response.body!.cancel()
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+    await first.stop()
+    const full = await fixture(files, 0, undefined, { runtime })
+    expect((await full.post(historyPath, read)).status).toBe(429)
+    await full.stop()
+    const next = await fixture(files, 64, undefined, { runtime })
+    const send = runtime.call
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let requests = 0
+    runtime.call = async (c) => {
+      const result = await send(c)
+      if (++requests === 2) release()
+      await gate
+      return result
+    }
+    const pages = await Promise.all(
+      [1, 2].map(async () => (await next.post(historyPath, read)).json()),
+    )
+    expect(pages[0].active.turnId).toBe(pages[1].active.turnId)
+    await next.stop()
+    await service.close()
+    const another = await listenRuntime(files.root, {}, transport)
+    try {
+      await runtime.call({ op: 'forget', name: 'Friday', session })
+      const other = await fixture(files, 64, undefined, { runtime })
+      expect((await (await other.post(historyPath, read)).json()).messages.at(-1).error).toBe(
+        'INTERRUPTED',
+      )
+      expect(transport).toHaveBeenCalledOnce()
+    } finally {
+      await another.close()
+    }
+  } finally {
+    await service.close()
+  }
+})
+
+test('the original browser request ID survives a lost response and prevents duplicate writes', async () => {
+  const f = await fixture()
+  await f.save()
+  const requestId = randomUUID()
+  const path = '/local/default/v1/run'
+  const body = { session, requestId, message: 'write once' }
+  expect((await f.post(path, { ...body, requestId: 'invalid' })).status).toBe(400)
+  const first = await f.post(path, body)
+  expect(first.status).toBe(200)
+  expect(JSON.parse((await first.text()).split('\n')[0]!).turnId).toBe(requestId)
+  const g = await fixture(f.files)
+  for (const message of ['write once', 'another write']) {
+    const repeated = await g.post(path, { ...body, message })
+    expect(repeated.status).toBe(409)
+    expect(await repeated.json()).toMatchObject({ error: 'DUPLICATE_TURN', turnId: requestId })
+  }
+  expect(g.transport).not.toHaveBeenCalled()
+  expect((await (await g.post(historyPath, read)).json()).messages).toHaveLength(2)
+})
+
+test('a Chat host with no workspace keeps the opt-out when the runtime has a local Body', async () => {
+  const files = await prepare()
+  const transport = vi.fn<typeof fetch>(async () => answer())
+  const service = await listenRuntime(files.root, {}, transport)
+  try {
+    const f = await fixture(files, 64, undefined, {
+      runtime: runtimeClient(files.root),
+      env: { FRIDAY_BEING_BODY: 'none' },
+    })
+    await f.save()
+    await (await f.run()).text()
+    expect(String(transport.mock.calls[0]![1]!.body)).not.toContain('fs_write')
+  } finally {
+    await service.close()
+  }
+})
+
+test('a browser cannot erase a runtime session outside its own Chat history', async () => {
+  const files = await prepare()
+  const runtime = runtimeClient(files.root)
+  const call = vi.spyOn(runtime, 'call').mockResolvedValue(true)
+  const f = await fixture(files, 64, undefined, { runtime })
+  await f.save()
+  expect((await f.post(historyPath, forget)).status).toBe(404)
+  expect(call).not.toHaveBeenCalledWith(expect.objectContaining({ op: 'forget' }))
 })

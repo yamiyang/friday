@@ -318,8 +318,12 @@ export async function runAgent(
 ): Promise<void> {
   if (!uuid(session) || !label(message) || message.length > (config.personal ? 4096 : 12000))
     throw new AgentError('INVALID_REQUEST')
-  await request(config, 'run', { session, message }, signal, (response, active) =>
-    readEvents(response, active, onEvent),
+  await request(
+    config,
+    'run',
+    { session, message, ...(config.personal ? { requestId: crypto.randomUUID() } : {}) },
+    signal,
+    (response, active) => readEvents(response, active, onEvent),
   )
 }
 

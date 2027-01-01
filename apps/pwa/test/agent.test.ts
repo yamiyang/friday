@@ -516,3 +516,20 @@ test('attach caps a response without events or errors safely', async () => {
     attachAgent(config, session, vi.fn(), new AbortController().signal),
   ).rejects.toMatchObject({ code: 'TRUNCATED_RESPONSE' })
 })
+
+test('a personal submission carries a fresh request ID before the host accepts the message', async () => {
+  const send = async () => {
+    respond(stream(JSON.stringify({ type: 'done', output: 'hello' })))
+    await runAgent(
+      { ...config, personal: true },
+      session,
+      'hello',
+      vi.fn(),
+      new AbortController().signal,
+    )
+    return JSON.parse(String(transport.mock.calls.at(-1)![1]!.body)).requestId
+  }
+  const id = await send()
+  expect(id).toMatch(/^[0-9a-f-]{36}$/)
+  expect(await send()).not.toBe(id)
+})

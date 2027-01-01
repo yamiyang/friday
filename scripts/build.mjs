@@ -21,7 +21,10 @@ await build({
 const license = await readFile(new URL('../node_modules/ws/LICENSE', import.meta.url), 'utf8')
 await build({
   ...settings,
-  entryPoints: { desktop: 'scripts/desktop.ts' },
+  entryPoints: {
+    desktop: 'scripts/desktop.ts',
+    being: 'node_modules/friday-being/bin/friday-being.mjs',
+  },
   banner: {
     js: `/* ws\n${license}*/\nimport { createRequire } from 'node:module'; const require = createRequire(import.meta.url);`,
   },

@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { openLibrary, validateProvider, type Connection } from 'friday-being/client'
+import {
+  openLibrary,
+  validateProvider,
+  type Connection,
+  type runtimeClient,
+} from 'friday-being/client'
 import { executionTrace } from './agent-host/execution-trace'
 import { liveProjection } from './cards/live'
 import { cards } from './cards/catalog'
 import { redactor } from '../apps/bridge/src/recording'
-import { recovery } from './agent-host/resume-turn'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -18,8 +22,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
-import { resilientTransport } from './agent-host/model-transport'
-import { resumeTurn } from './agent-host/resume-turn'
 
 type LinkedAgent = Readonly<Model> &
   Binding & {
@@ -33,6 +35,7 @@ type Binding = {
 }
 type Launch = { host: string; port: number; origin: string; db: string; relay?: string }
 export type PersonalOptions = {
+  runtime?: ReturnType<typeof runtimeClient>
   transport?: typeof fetch
   maxBridges?: number
   agent?: LinkedAgent
@@ -147,6 +150,7 @@ type Entry = {
 export function createPersonal(
   launch: Launch,
   {
+    runtime,
     transport = fetch,
     maxBridges = 64,
     agent,
@@ -185,12 +189,12 @@ export function createPersonal(
   const traces = executionTrace(join(beingHome, '.friday', 'being', 'execution.sqlite'))
   const cache = new Map<string, Entry>()
   const retiring = new Set<Promise<void>>()
-  const providerTransport = resilientTransport(transport)
 
   function archive(store: BrowserStore, id: string) {
     return transcripts(database.db, store.owner, id, store.codec)
   }
-  function history(
+  const linkedProvider = agent
+  async function history(
     res: ServerResponse,
     store: BrowserStore,
     profile: Profile,
@@ -211,9 +215,31 @@ export function createPersonal(
     const entry = cache.get(key)
     if (op === 'list') return reply(res, 200, log.list(before))
     if (op === 'read') {
-      const page = log.read(session, before)
+      let page = log.read(session, before)
       if (!page) return reply(res, 404, { error: 'NOT_FOUND' })
-      const active = before === undefined ? entry?.bridge.active(session) : undefined
+      let active = before === undefined ? entry?.bridge.active(session) : undefined
+      const last = page.messages.at(-1)!
+      if (runtime && !active && before === undefined && last.error === 'INTERRUPTED') {
+        const model = activeModel(profile, linkedProvider)
+        const task = { name: selected.name, session, id: last.turnId }
+        const known = await runtime.call({ op: 'read', task, after: 0 })
+        if (known && model) {
+          const current = obtain(store, selected, model, token)
+          if (!current) return reply(res, 429, { error: 'AGENT_LIMIT' })
+          if (!current.bridge.busySession(session)) {
+            const ids = {
+              turnId: last.turnId,
+              userId: page.messages.at(-2)!.id,
+              messageId: last.id,
+              createdAt: last.createdAt,
+            }
+            const watching = current.bridge.run(session, '', ids)
+            if (known.reply) await watching
+          }
+          active = current.bridge.active(session)
+          page = log.read(session)!
+        }
+      }
       if (active) {
         const pending = page.messages.find((item) => item.id === active.messageId)!
         pending.status = 'running'
@@ -224,6 +250,10 @@ export function createPersonal(
     if (entry?.bridge.busySession(session)) return reply(res, 409, { error: 'SESSION_BUSY' })
     // Being keeps its own record of the conversation, with or without a live connection.
     // If it cannot erase that record, the transcript stays so the owner can try again.
+    if (runtime) {
+      if (!log.read(session)) return reply(res, 404, { error: 'NOT_FOUND' })
+      await runtime.call({ op: 'forget', name: selected.name, session })
+    }
     const removed = atomic(database.db, () => {
       if (!log.remove(session)) return false
       const person = entry?.person ?? library().open(selected)
@@ -411,11 +441,11 @@ export function createPersonal(
         if (!idle) return
         evict(...idle)
       }
-      const person = library().open(selected, {
+      const provider = {
         baseURL: model.baseURL,
         apiKey: model.apiKey,
         model: model.model,
-        transport: providerTransport,
+        transport,
         ...(model === agent
           ? {
               stream: agent.stream,
@@ -423,7 +453,8 @@ export function createPersonal(
               timeoutMs: agent.timeoutMs,
             }
           : {}),
-      })
+      }
+      const person = library().open(selected, provider)
       const bridge = createBridge({
         send: (session, message, emit, signal, ids) =>
           boards.turn(store, id, session, async (note) => {
@@ -435,9 +466,7 @@ export function createPersonal(
             const live = liveProjection(ids, redact, (value) =>
               boards.project(store, id, session, value),
             )
-            let acted = false
             const publish = (event: StreamEvent) => {
-              if (event.type === 'tool') acted = true
               emit(event)
               trace.event(event)
               try {
@@ -448,18 +477,28 @@ export function createPersonal(
               }
             }
             try {
-              const reply = await resumeTurn(
-                async (text, active) => {
-                  trace.run()
-                  const result = await person.send(session, text, publish, active)
-                  trace.finish(result)
-                  return result
-                },
-                message,
-                publish,
-                signal,
-              )
-              return recovery(reply, acted)
+              trace.run()
+              const task = { name: selected.name, session, id: ids.turnId }
+              const result =
+                runtime && !message
+                  ? await runtime.follow(task, publish, signal)
+                  : runtime
+                    ? await runtime.send(
+                        {
+                          ...task,
+                          message,
+                          identity: selected,
+                          model: provider,
+                          cwd: process.cwd(),
+                          ...person.restrictions,
+                        },
+                        publish,
+                        signal,
+                        person.channel,
+                      )
+                    : await person.send(session, message, publish, signal)
+              trace.finish(result)
+              return result
             } finally {
               live.close()
             }
@@ -504,19 +543,22 @@ export function createPersonal(
     const model = activeModel(profile, agent)
     if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
 
-    let turn: { session: string; message: string } | undefined
+    let turn: { session: string; message: string; requestId?: string } | undefined
     if (action === 'run') {
       const body = input!
-      const { session, message } = body
+      const { session, message, requestId } = body
       if (
-        Object.keys(body).length !== 2 ||
+        (requestId !== undefined && !uuid(requestId)) ||
+        Object.keys(body).length !== (requestId ? 3 : 2) ||
         !uuid(session) ||
         typeof message !== 'string' ||
         !message.trim() ||
         message.length > 4096
       )
         return reply(res, 400, { error: 'BAD_REQUEST' })
-      turn = { session, message }
+      if (requestId && archive(store, id).submitted(requestId))
+        return reply(res, 409, { error: 'DUPLICATE_TURN', turnId: requestId })
+      turn = { session, message, requestId }
     }
 
     const entry = obtain(store, selected, model, token)
@@ -526,7 +568,7 @@ export function createPersonal(
     if (entry.bridge.busy() || entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
     entry.live.add(res)
     res.once('close', () => entry.live.delete(res))
-    return entry.bridge.run(turn.session, turn.message, res)
+    return entry.bridge.run(turn.session, turn.message, res, turn.requestId)
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -606,8 +648,17 @@ export function createPersonal(
         return reply(res, 400, { error: 'BAD_REQUEST' })
       // Decisions can only reach the connected instance. Never open a new one on a vote.
       const connection = cache.get(store.owner + ':' + proxy![1])
-      if (!connection?.person.approve(session, id, allow))
-        return reply(res, 409, { error: 'APPROVAL_EXPIRED' })
+      const turn = connection?.bridge.active(session)
+      const decided =
+        runtime && turn
+          ? await runtime.call({
+              op: 'approve',
+              task: { name: lookup(store.load(), proxy![1]!)!.name, session, id: turn.turnId },
+              id,
+              allow,
+            })
+          : connection?.person.approve(session, id, allow)
+      if (!connection || !decided) return reply(res, 409, { error: 'APPROVAL_EXPIRED' })
       connection.bridge.decided(session)
       return reply(res, 200, { ok: true })
     }

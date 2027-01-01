@@ -41,6 +41,7 @@ try {
   await mkdir(join(stage, web, 'assets'), { recursive: true })
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
   await include(executable)
+  await include('dist/being.mjs')
   await chmod(join(stage, executable), 0o755)
 
   // Stage only generated client assets. Never copy a working directory, credentials or databases.

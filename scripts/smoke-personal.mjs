@@ -421,5 +421,12 @@ try {
   await browser?.close()
   provider.closeAllConnections()
   provider.close()
+  try {
+    execFileSync(
+      process.execPath,
+      [join(prefix, 'lib/node_modules/fridai-chat/dist/being.mjs'), 'shutdown'],
+      { cwd: scratch, env, stdio: 'ignore', timeout: 5000 },
+    )
+  } catch {}
   await rm(scratch, { recursive: true, force: true })
 }

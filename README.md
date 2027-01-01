@@ -1,13 +1,15 @@
 <div align="center">
   <h1>Friday Chat</h1>
   <p><strong>Private conversations with people. A shared home for your Beings.</strong></p>
-  <p><a href="https://github.com/yamiyang/friday">Friday Agent</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <strong>Friday Chat</strong></p>
+  <p><a href="https://github.com/yamiyang/friday">Friday Harness</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <strong>Friday Chat</strong></p>
   <p><a href="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml"><img src="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml/badge.svg?branch=main" alt="Build and tests on main"></a></p>
 </div>
 
 [Install](#install-friday-chat) · [Personal setup](docs/personal.md) · [Self-hosting](docs/deployment.md) · [Privacy](docs/architecture.md#privacy-and-storage)
 
 Friday Chat is a self-hosted messenger with end-to-end encrypted conversations between people and a visual client for Friday Being. Bring your own model. No Friday account required.
+
+Personal Chat and the terminal share one [Friday Being runtime](https://github.com/yamiyang/friday-being/blob/main/docs/runtime.md) on your computer. Close Chat while a task runs and inspect it with `friday-being turns`. Reopening the conversation attaches to the same work.
 
 ## Install Friday Chat
 
@@ -22,7 +24,7 @@ friday-chat
 
 Run from a trusted directory. The personal edition uses [Being's Shared Body](docs/capabilities.md). Ordinary edits persist and sensitive actions ask for permission. Use `FRIDAY_BEING_BODY=none friday-chat` to disable workspace access.
 
-The launcher opens your browser. Choose **Friday** to use an [existing provider profile](docs/personal.md#reuse-friday-agent), or enter an OpenAI-compatible base URL, API key, and model in settings.
+The launcher opens your browser. Choose **Friday** to use an [existing provider profile](docs/personal.md#reuse-friday-harness), or enter an OpenAI-compatible base URL, API key, and model in settings.
 
 ## One Being in Chat and the terminal
 
@@ -52,6 +54,6 @@ Open [localhost:8080](http://localhost:8080). The shared server starts with mess
 
 ## The Friday ecosystem
 
-**Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Agent](https://github.com/yamiyang/friday) runs the tools and checks permissions. The personal edition uses [Friday Being Client](vendor/README.md) to open the same SQLite store as the Being CLI. The shared server only serves the web app and relay.
+**Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Harness](https://github.com/yamiyang/friday) runs the tools and checks permissions. The personal edition uses [Friday Being Client](vendor/README.md) to open the same SQLite store as the Being CLI. The shared server only serves the web app and relay.
 
 [Architecture](docs/architecture.md) · [Development and browser tests](docs/development.md) · [Roadmap](docs/roadmap.md)

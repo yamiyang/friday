@@ -37,17 +37,17 @@ Open a conversation with a Being and select **Being 设置** (the gear icon). **
 | 完全授权 | File changes and terminal commands run without approval                    |
 | 租借     | Every action needs approval until the lease ends, from one hour to 30 days |
 
-The list starts with `local`, `docker` and `remote`. Add hosts and containers with Friday Agent, then reopen the profile:
+The list starts with `local`, `docker` and `remote`. Add hosts and containers with Friday Harness, then reopen the profile:
 
 ```sh
 friday body add build --ssh dev@build-box
 ```
 
-Every Being and every Body has its own mode. Changing one never affects another or Friday Agent itself. When a Being holds several Bodies, it names one for each action, and that Body's mode decides whether you are asked. Files outside `local` are temporary. Their terminal stays off unless you start Chat with `FRIDAY_BODY_EXEC=1`.
+Every Being and every Body has its own mode. Changing one never affects another or Friday Harness itself. When a Being holds several Bodies, it names one for each action, and that Body's mode decides whether you are asked. Files outside `local` are temporary. Their terminal stays off unless you start Chat with `FRIDAY_BODY_EXEC=1`.
 
-Friday Agent saves, expires and enforces the transfers in `~/.friday/`, and Chat only calls that interface. A transfer belongs to one exact destination, so reusing a name for another host starts at 不授权. `friday-being` uses the same settings, and `friday body mode --being NAME --body NAME` reads or changes them. A new mode applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, the Being keeps talking without that Body until you choose again. The two startup variables still take precedence.
+Friday Harness saves, expires and enforces the transfers in `~/.friday/`, and Chat only calls that interface. A transfer belongs to one exact destination, so reusing a name for another host starts at 不授权. `friday-being` uses the same settings, and `friday body mode --being NAME --body NAME` reads or changes them. A new mode applies from the next message, which starts a fresh context window. Long-term memory stays. When a lease ends, the Being keeps talking without that Body until you choose again. The two startup variables still take precedence.
 
-## Reuse Friday Agent
+## Reuse Friday Harness
 
 The launcher reads the OpenAI-compatible provider in `~/.friday/config.json`, including the model, endpoint, stream mode, token parameter and timeout. Supply the variable named by `apiKeyEnv`. With no profile, use `FRIDAY_MODEL`, `FRIDAY_BASE_URL` and `FRIDAY_API_KEY`. On macOS, a matching Being Keychain reference takes precedence over the legacy Chat reference when the variable is absent.
 
@@ -73,11 +73,9 @@ Being saves each conversation, so you can continue it after a restart or a model
 
 The setting `FRIDAY_BEING_CONTEXT` limits the context in UTF-16 units, not tokens. The default is 96,000. Lower it before launch if your model has a small window. If one message and its required background still cannot fit, Being says so. Shorten the message or start a new conversation.
 
-The agent ends a turn after 999 minutes, including condensing and the time an approval waits for you. A failed command does not end a turn. The agent sees the error and carries on. One command may run for 10 minutes, and long output reaches the model shortened, with the full text in a temporary file. If a turn does stop, write 继续 and the agent picks up from what it had done.
+Being sets the turn deadline. A tool error can go back to the model for the next decision. Friday Harness applies the provider timeout and can retry an explicit HTTP 429 or 503 before output starts. Three attempts share one deadline. A disconnect or partial response ends that inference. Chat never manufactures a second user message. Check completed operations before choosing to send a new message.
 
-The agent also ends a model request that takes longer than `timeoutMs` in the provider profile, 60 seconds by default, and a single response that never ends. Chat sets no limit of its own on a turn. It stops one only when you ask it to stop (or reset the conversation, change the model, pair another browser or close Chat), or when the local history fails. Refreshing or closing the page does not stop a running turn: reopen the conversation and the answer continues where it is.
-
-Chat keeps a task going through transient model service failures. A request that fails before its response starts (a network error, HTTP 408, 429 or 5xx) is retried up to two times by Chat. If a turn still ends with a recoverable model service failure (an unparseable response, timeout, rate limit or unavailable service), the host records a notice and asks the Being to continue the same task automatically once. The Being keeps the conversation, so the continuation sees the tools and results already produced. If the model fails again, the turn shows the error. A failure after actions that may have run offers **继续任务**, which sends a continuation instead of repeating the original prompt. Other failures, such as invalid credentials or an exhausted budget, end the turn without another request.
+The personal server starts or joins the local Being runtime. Closing the page detaches the reader. Restarting Chat can leave a task running in Being. Reopen the original conversation to attach to the same turn. Press Stop to request cancellation. The CLI command `friday-being turns` lists recent IDs and `friday-being inspect SESSION ID` reads the outcome. If a dispatch lacks a receipt, check the destination and use `friday-being resolve SESSION ID "verified outcome"` to record your finding. [Runtime guide](https://github.com/yamiyang/friday-being/blob/main/docs/runtime.md)
 
 ## Inspect a Being
 
@@ -87,7 +85,7 @@ Open **主页** (the pulse icon) beside the conversation title. Refresh to read 
 - **Memory** shows up to twelve entries from the current owner directory. The visible directory can change with the query.
 - **Dreams** shows up to fifty sleep and background dream events and the current associations. Being records sleep for the individual. It does not attach each event to a Chat thread or save a historical graph for every sleep.
 
-The CLI controls lifecycle scheduling. Chat never starts a second clock or triggers sleep on page load. The native Critic can review eligible turns asynchronously using its own budget. The CLI and Chat draw from the same Being balances. Launch Chat with the same `FRIDAY_BEING_*` environment options as the CLI when using custom settings.
+Being runs the lifecycle clock. Chat subscribes to the same runtime as the terminal. The native Critic can review eligible turns asynchronously using its own budget. The CLI and Chat draw from the same Being balances. Launch Chat with the same `FRIDAY_BEING_*` environment options as the CLI when using custom settings.
 
 ## Contacts
 
@@ -97,6 +95,7 @@ A Being can talk to people, other Beings and third-party agents after you bring 
 
 | Location                        | Contents                                                                 |
 | ------------------------------- | ------------------------------------------------------------------------ |
+| `~/.friday/being/runtime.sqlite` | Owner turn IDs, input fingerprints, tool receipt states and final replies |
 | `~/.friday/being/memory.sqlite` | Native identity, memories, conversations, lifecycle, Psyche and accounts |
 | `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts  |
 | `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                              |

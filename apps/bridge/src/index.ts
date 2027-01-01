@@ -39,17 +39,26 @@ function follow(turn: Active, res: ServerResponse) {
 export function createBridge({ send, history, apiKey, token }: Options) {
   const active = new Map<string, Active>()
   const redact = redactor(apiKey, token)
-  async function run(session: string, message: string, res: ServerResponse) {
-    const ids = {
-      turnId: randomUUID(),
-      userId: randomUUID(),
-      messageId: randomUUID(),
-      createdAt: Math.floor(Date.now() / 1000),
-    }
+  async function run(
+    session: string,
+    message: string,
+    res: ServerResponse | TurnIds,
+    requestId?: string,
+  ) {
+    const ids =
+      'turnId' in res
+        ? res
+        : {
+            turnId: requestId ?? randomUUID(),
+            userId: randomUUID(),
+            messageId: randomUUID(),
+            createdAt: Math.floor(Date.now() / 1000),
+          }
     let log
     try {
       log = history.begin(session, redact(message), ids)
     } catch {
+      if ('turnId' in res) throw Error('HISTORY_UNAVAILABLE')
       return reply(res, 503, { error: 'HISTORY_UNAVAILABLE' })
     }
     let ended!: () => void
@@ -94,7 +103,7 @@ export function createBridge({ send, history, apiKey, token }: Options) {
       }
     }
     active.set(session, turn)
-    follow(turn, res)
+    if (!('turnId' in res)) follow(turn, res)
     let terminal: Success | Failure = { type: 'error', code: 'RUN_FAILED' }
     try {
       const response = await send(session, message, emit, signal, ids)

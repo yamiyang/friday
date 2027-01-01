@@ -24,7 +24,6 @@ import {
   press,
   see,
   shown,
-  type,
 } from './canvas'
 import { deferred } from './fixture'
 
@@ -273,11 +272,12 @@ it.each([
   ['角色设定', 2001, /最多 2000 个字符/],
 ] as const)('checks the length of %s again on submit', async (label, size, notice) => {
   open('new')
-  await fill('名字', 'Mia')
+  if (label !== '名字') await fill('名字', 'Mia')
   const field = await focus(label)
-  // Scripts and extensions can write past maxlength.
-  field.removeAttribute('maxlength')
-  await type('x'.repeat(size))
+  // Assign synchronously like an extension. A repaint can restore maxlength between browser actions.
+  field.value = 'x'.repeat(size)
+  field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  expect(field.value).toHaveLength(size)
   await click('保存并聊天')
   await see(notice)
   expect(saveAgent).not.toHaveBeenCalled()

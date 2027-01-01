@@ -271,3 +271,23 @@ test('silence, a review and a large output last as long as the sender allows', a
   expect(f.lines().at(-1)).toEqual(done)
   expect(vi.getTimerCount()).toBe(0)
 })
+
+test('reattachment cannot start a new job when the original archive is unavailable', async () => {
+  const send = vi.fn()
+  const { bridge } = fixture(send, {
+    history: {
+      begin: () => {
+        throw Error()
+      },
+    },
+  })
+  await expect(
+    bridge.run(session, '', {
+      turnId: randomUUID(),
+      messageId: randomUUID(),
+      userId: randomUUID(),
+      createdAt: 10,
+    }),
+  ).rejects.toThrow('HISTORY_UNAVAILABLE')
+  expect(send).not.toHaveBeenCalled()
+})
