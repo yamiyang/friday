@@ -6,7 +6,7 @@ The personal build imports `@kinyo/being/client` from the same distribution as t
 
 | Archive | SHA-256 |
 | --- | --- |
-| `kinyo-being-0.10.0-alpha.8.tgz` | `3bbe10854065ca99e5224df88c927e133bf287a687a1fcce255ffb70e435faf6` |
+| `kinyo-being-0.10.0-alpha.8.tgz` | `679ea3dc49cf4810996a420c991fb524f134f88992d6f52a1c225b5aeba67cff` |
 
 Build the distribution with `pnpm pack:npm` in Friday Being. Update the archive, package reference, ignore exception, lockfile and digest together. Run Chat's type checks, coverage and both browser suites. With the same CLI on PATH, `CHECK_BEING_CLI=1 pnpm smoke:personal` compares complete provider requests in a temporary home against a local model double.
 

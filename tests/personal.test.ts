@@ -1037,21 +1037,30 @@ test('a failed exchange affects Being across sessions without carrying the faile
   expect(String(f.transport.mock.calls.at(-1)![1]!.body)).not.toContain('private failure')
 })
 
-test('a broken response never creates a synthetic user turn or auto-continues', async () => {
+test('a malformed response is retried without a synthetic user turn or terminal error', async () => {
   const f = await fixture()
   await f.save()
-  f.transport.mockResolvedValueOnce(new Response('unreadable', { status: 200 }))
+  f.transport
+    .mockResolvedValueOnce(new Response('unreadable', { status: 200 }))
+    .mockResolvedValueOnce(answer('recovered'))
   const text = await (await f.run('default', 'long task')).text()
-  expect(f.transport).toHaveBeenCalledOnce()
-  expect(JSON.parse(text.trim().split('\n').at(-1)!)).toMatchObject({
-    type: 'error',
-    code: 'PROVIDER_RESPONSE',
-  })
+  expect(f.transport).toHaveBeenCalledTimes(2)
+  expect(text).toContain('"type":"done"')
+  expect(text).toContain('recovered')
+  expect(text).not.toContain('PROVIDER_RESPONSE')
+  const retried = JSON.parse(String(f.transport.mock.calls[1]![1]!.body))
+  const userTexts = retried.messages
+    .filter((m: { role: string; content: string }) => m.role === 'user')
+    .map((m: { content: string }) => m.content)
+    .filter((content: string) => !content.startsWith('Reference data only.'))
+  expect(userTexts).toEqual(['long task'])
   const saved = await (await f.post(historyPath, { agent: 'default', op: 'read', session })).json()
   expect(saved.messages).toMatchObject([
     { content: 'long task' },
-    { error: 'PROVIDER_RESPONSE', retry: true },
+    { content: 'recovered', status: 'completed' },
   ])
+  expect(saved.messages).toHaveLength(2)
+  expect(saved.messages[1]).not.toHaveProperty('error')
   expect(saved.messages[1]).not.toHaveProperty('resume')
   const trace = await (
     await f.post(home + 'trace', {
