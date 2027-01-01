@@ -8,6 +8,17 @@ const profile = z.object({
   persona: z.string(),
 })
 const provider = z.object({ baseURL: z.string(), model: z.string() })
+const planProvider = z.object({
+  id: z.string(),
+  label: z.string(),
+  title: z.string(),
+  description: z.string(),
+  origin: z.url(),
+})
+const planAccount = z.object({ provider: z.string(), id: z.string(), label: z.string() })
+const planSelection = z.object({ provider: z.string(), account: z.string(), model: z.string() })
+export type PlanProviderInfo = z.infer<typeof planProvider>
+export type PlanSelection = z.infer<typeof planSelection>
 export const summary = z.object({
   session: z.uuid(),
   preview: z.string(),
@@ -16,6 +27,7 @@ export const summary = z.object({
 const state = z.object({
   history: z.record(z.string(), summary).optional(),
   model: provider.nullable(),
+  plans: z.record(z.string(), planSelection).optional(),
   agents: z
     .array(profile)
     .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
@@ -130,6 +142,18 @@ export async function transferBody(
   const input = { agent, body, relationship, ...(hours && { hours }) }
   return bodies.parse(await request('body', input)).bodies
 }
+export async function loadPlanProviders(): Promise<PlanProviderInfo[]> {
+  const parsed = z.object({ providers: z.array(planProvider) }).parse(
+    await request('plans', { op: 'providers' }),
+  )
+  return parsed.providers
+}
+export async function loadPlanAccounts() {
+  const parsed = z.object({ accounts: z.array(planAccount) }).parse(
+    await request('plans', { op: 'list' }),
+  )
+  return parsed.accounts
+}
 // Share the in-flight read across effect replays. Never cache credentials or a failed response.
 let loading: Promise<PersonalState> | undefined
 const link = /^#\/link\?ticket=([\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/
@@ -159,7 +183,8 @@ export function localConnection(
   settings: PersonalState,
   profile: AgentProfile,
 ): Connection | undefined {
-  if (!settings.model) return
+  const model = settings.plans?.[profile.id]?.model ?? settings.model?.model
+  if (!model) return
   return {
     config: {
       url: location.origin + '/local/' + profile.id,
@@ -168,7 +193,7 @@ export function localConnection(
     },
     info: {
       name: profile.name,
-      model: settings.model.model,
+      model,
     },
   }
 }

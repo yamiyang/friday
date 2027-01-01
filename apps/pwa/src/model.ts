@@ -32,7 +32,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const snapshot = signal<DirectState>({ connected: false, peers: [] })
   const selected = signal<string | undefined>(undefined)
   const panel = signal<Panel | undefined>(
-    initial && !initial.model && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
+    initial && !initial.model && !initial.plans && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
   )
   const invite = signal('')
   const toast = signal('')
@@ -134,7 +134,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     const list = (state?.agents ?? []).map(({ id, name }) => ({
       id,
       name,
-      connected: !!state!.model,
+      connected: !!(state!.model || state!.plans?.[id]),
     }))
     const gateway = remote.value
     if (!state || gateway)

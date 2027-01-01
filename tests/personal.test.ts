@@ -2017,3 +2017,110 @@ test('a pending native approval can be decided after the Chat HTTP host restarts
     await service.close()
   }
 })
+
+test('the paired owner can assign a subscription plan per Being and send without an API key', async () => {
+  const f = await fixture()
+  const route = home + 'plans'
+  const settings = (body: unknown, token?: string) => f.post(route, body, token)
+  expect((await settings({ op: 'list' }, other)).status).toBe(403)
+  expect((await settings({ op: 'list', key: 'extra' })).status).toBe(400)
+  expect(await (await settings({ op: 'providers' })).json()).toEqual({
+    providers: [
+      {
+        id: 'chatgpt',
+        label: 'ChatGPT',
+        title: 'ChatGPT 订阅',
+        description: '可为该 Being 选择 ChatGPT 账号。订阅额度用于你主动发起的对话。',
+        origin: 'https://auth.openai.com',
+      },
+    ],
+  })
+  expect(await (await settings({ op: 'list' })).json()).toEqual({ accounts: [] })
+  const first = await settings({ op: 'login', provider: 'chatgpt' })
+  expect(first.status).toBe(200)
+  const url = new URL((await first.json()).url)
+  expect(url.origin).toBe('https://auth.openai.com')
+  expect((await settings({ op: 'login', provider: 'chatgpt', account: 'invalid' })).status).toBe(400)
+  expect((await settings({ op: 'login', provider: 'unknown' })).status).toBe(400)
+  const db = new DatabaseSync(join(f.files.root, '.friday', 'being', 'plans.sqlite'))
+  db.prepare(
+    'INSERT INTO plan_accounts_v1(provider,id,subject,label,credential) VALUES(?,?,?,?,?)',
+  ).run(
+    'chatgpt',
+    'pilot',
+    'fixture',
+    'Mock Account',
+    JSON.stringify({
+      access: 'fixture-access',
+      refresh: 'fixture-refresh',
+      label: 'Mock Account',
+      expires: Date.now() + 3600000,
+      client: 'fixture',
+      subject: 'fixture',
+      scope: 'chatgpt.tokens.use.direct',
+    }),
+  )
+  db.close()
+  expect(await (await settings({ op: 'list' })).json()).toEqual({
+    accounts: [{ provider: 'chatgpt', id: 'pilot', label: 'Mock Account' }],
+  })
+  f.transport.mockResolvedValueOnce(Response.json({ data: [{ id: 'model-a' }] }))
+  expect(
+    await (await settings({ op: 'models', provider: 'chatgpt', account: 'pilot' })).json(),
+  ).toEqual({ models: ['model-a'] })
+  expect(
+    (
+      await settings({
+        op: 'select',
+        agent: friend.id,
+        provider: 'chatgpt',
+        account: 'pilot',
+        model: 'model-a',
+      })
+    ).status,
+  ).toBe(400)
+  expect((await settings({ op: 'clear', agent: friend.id })).status).toBe(400)
+  expect(
+    (
+      await settings({
+        op: 'select',
+        agent: 'default',
+        provider: 'chatgpt',
+        account: 'pilot',
+        model: 'model-a',
+      })
+    ).status,
+  ).toBe(200)
+  expect((await f.create(friend)).status).toBe(200)
+  expect(await (await f.post(home + 'state')).json()).toMatchObject({
+    model: null,
+    plans: { default: { provider: 'chatgpt', account: 'pilot', model: 'model-a' } },
+  })
+  expect(await (await f.info()).json()).toMatchObject({ model: 'model-a' })
+  expect((await f.info(friend.id)).status).toBe(409)
+  f.transport.mockResolvedValueOnce(
+    new Response(
+      'data: ' +
+        JSON.stringify({
+          type: 'response.completed',
+          response: {
+            usage: { input_tokens: 1, output_tokens: 1 },
+            output: [
+              { type: 'message', content: [{ type: 'output_text', text: 'From the ChatGPT plan' }] },
+            ],
+          },
+        }) +
+        '\n\n',
+      { headers: { 'content-type': 'text/event-stream' } },
+    ),
+  )
+  const request = await f.send()
+  expect(request).toMatchObject({ model: 'model-a', store: false, stream: true })
+  expect(f.transport.mock.calls.at(-1)![0]).toBe('https://api.openai.com/v1/responses')
+  expect((await settings({ op: 'clear', agent: 'default' })).status).toBe(200)
+  expect((await f.info()).status).toBe(409)
+  expect((await settings({ op: 'disconnect', provider: 'chatgpt', account: 'pilot' })).status).toBe(
+    200,
+  )
+  expect(await (await settings({ op: 'list' })).json()).toEqual({ accounts: [] })
+})
