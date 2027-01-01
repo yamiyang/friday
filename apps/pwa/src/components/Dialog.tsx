@@ -27,13 +27,9 @@ export const Dialog = mot<{ title: string; onClose: () => void; wide?: boolean }
     const c = palette.value
     const { width, height } = viewport.value
     return (
-      <Column width={width} height={height} alignItems="center" justifyContent="center">
+      <Column width={width} height={height} className="items-center justify-center">
         <Paint
-          position="absolute"
-          left={0}
-          top={0}
-          right={0}
-          bottom={0}
+          className="absolute left-0 top-0 right-0 bottom-0"
           backgroundColor={c.backdrop}
           onClick={close}
           render={() => {}}
@@ -41,26 +37,18 @@ export const Dialog = mot<{ title: string; onClose: () => void; wide?: boolean }
         <View
           width={Math.min(width - 24, props.wide ? 620 : 460)}
           maxHeight={height - 32}
-          padding={1}
-          borderRadius={13}
+          className="p-[1px] rounded-[13px]"
           backgroundColor={c.lineStrong}
         >
-          <Column borderRadius={12} backgroundColor={c.surface}>
-            <Row
-              height={52}
-              padding={0}
-              paddingLeft={18}
-              paddingRight={10}
-              alignItems="center"
-              flexShrink={0}
-            >
+          <Column className="rounded-xl" backgroundColor={c.surface}>
+            <Row className="p-0 h-13 pl-[18px] pr-2.5 items-center shrink-0">
               <Heading flex={1} fontSize={16}>
                 {title}
               </Heading>
               <IconButton icon={X} label="关闭" onClick={close} />
             </Row>
             <Rule />
-            <ScrollView padding={18} gap={12} semantics={{ name: title }}>
+            <ScrollView className="p-[18px] gap-3" semantics={{ name: title }}>
               {props.children}
             </ScrollView>
           </Column>

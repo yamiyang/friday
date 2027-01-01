@@ -74,13 +74,13 @@ export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal,
         }}
       >
         {target ? (
-          <Column key="confirm" gap={12}>
+          <Column key="confirm" className="gap-3">
             <Txt>
               确定删除「{target.title}」的全部消息和模型上下文？Being
               的长期记忆将保留。此操作无法撤销。
             </Txt>
             {failure.value && <Alert text={failure.value} />}
-            <Row gap={8} justifyContent="end">
+            <Row className="gap-2 justify-end">
               <Button
                 disabled={deleting}
                 onClick={() => {
@@ -95,11 +95,11 @@ export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal,
             </Row>
           </Column>
         ) : (
-          <Column key="list" gap={6}>
+          <Column key="list" className="gap-1.5">
             {items.value.map((item) => {
               const title = previewText(item.title)
               return (
-                <Row key={item.session} gap={4} alignItems="center">
+                <Row key={item.session} className="gap-1 items-center">
                   <Tap
                     label={title}
                     flex={1}
@@ -109,8 +109,8 @@ export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal,
                     }
                     onClick={() => select(item.session)}
                   >
-                    <Row gap={8} padding={9} alignItems="center">
-                      <Column flex={1}>
+                    <Row className="p-[9px] gap-2 items-center">
+                      <Column className="flex-1">
                         <Line weight={500}>{title}</Line>
                         {item.preview !== item.title && (
                           <Line size={12} color={palette.value.muted}>
@@ -138,7 +138,7 @@ export const HistoryDialog = mot<{ chat: Chat; onClose: () => void }>(({ signal,
             })}
             {status.value === 'loading' && <Txt muted>正在读取历史对话…</Txt>}
             {status.value === 'failed' && (
-              <Row gap={10} alignItems="center">
+              <Row className="gap-2.5 items-center">
                 <Alert text="无法读取历史对话。" />
                 <Button small onClick={load}>
                   重试

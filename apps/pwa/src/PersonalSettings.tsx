@@ -57,7 +57,7 @@ const Remove = mot<{ disabled: boolean; onRemove: () => void }>(({ signal }) => 
         <Txt fontSize={13}>
           仅断开 Chat 的模型连接并清除 Chat 单独保存的密钥。不会修改本机 Friday 的配置。
         </Txt>
-        <Row gap={8} justifyContent="end">
+        <Row className="gap-2 justify-end">
           <Button small onClick={ask(false)}>
             取消
           </Button>
@@ -97,8 +97,8 @@ const ModelSettings = mot<{
     const linked = state.agent === 'linked' && model
     if (linked && !manual.value)
       return (
-        <Column gap={12}>
-          <Row gap={8} alignItems="center">
+        <Column className="gap-3">
+          <Row className="gap-2 items-center">
             <Icon icon={Link2} color={palette.value.ok} />
             <Txt flex={1} fontWeight={500} color={palette.value.ok}>
               正在使用本机 Friday 的模型配置
@@ -136,7 +136,7 @@ const ModelSettings = mot<{
       save(() => saveModel({ baseURL, model: modelName.trim(), ...(apiKey && { apiKey }) }))
     }
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         {linked ? (
           <Card>
             <Txt fontSize={13}>为 Chat 单独设置模型时，请填写新的 API Key。</Txt>
@@ -216,8 +216,8 @@ function AgentList({
   open: (agent: AgentProfile) => void
 }) {
   return (
-    <Column gap={10}>
-      <Row alignItems="center" justifyContent="space-between">
+    <Column className="gap-2.5">
+      <Row className="items-center justify-between">
         <Note>{agents.length + ' 个 Being'}</Note>
         <Button small tone="primary" onClick={() => open(createAgent())}>
           新建 Being
@@ -233,9 +233,9 @@ function AgentList({
       )}
       {agents.map((agent) => (
         <Tap key={agent.id} label={'查看 ' + agent.name} onClick={() => open(agent)}>
-          <Row gap={10} padding={8} alignItems="center">
+          <Row className="p-2 gap-2.5 items-center">
             <Avatar seed={agentSeed(agent.id)} size={36} />
-            <Column flex={1}>
+            <Column className="flex-1">
               <Line weight={600}>{agent.name}</Line>
               <Line size={12} color={palette.value.muted}>
                 {agent.persona || '未填写角色设定'}
@@ -266,8 +266,8 @@ function AgentEditor({
   submit: () => void
 }) {
   return (
-    <Column gap={12}>
-      <Row gap={10} alignItems="center">
+    <Column className="gap-3">
+      <Row className="gap-2.5 items-center">
         <Avatar seed={agentSeed(draft.id)} size={44} />
         <Txt flex={1} fontWeight={600}>
           {saved ? 'Being 资料' : '新建 Being'}
@@ -294,7 +294,7 @@ function AgentEditor({
         value={draft.gender}
         onChange={(gender) => edit({ ...draft, gender })}
       />
-      <Column gap={5}>
+      <Column className="gap-[5px]">
         <Txt fontSize={13} semantics={{ private: true }}>
           角色设定
         </Txt>
@@ -374,7 +374,7 @@ export const PersonalSettings = mot<Props>(({ signal }) => {
       save(() => saveAgent('create', agent), agent.id)
     }
     return (
-      <Column gap={14}>
+      <Column className="gap-3.5">
         <TabBar
           options={[
             { value: 'model', label: '模型配置' },

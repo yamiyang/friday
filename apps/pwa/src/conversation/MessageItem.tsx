@@ -44,29 +44,25 @@ export function MessageItem({
       flex={whole ? undefined : 1}
       backgroundColor={fill}
       borderRadius={first || last ? 12 : 0}
-      padding={9}
+      className="p-[9px] px-3 gap-1.5"
       paddingTop={first ? 9 : 8}
       paddingBottom={last ? 9 : 0}
-      paddingLeft={12}
-      paddingRight={12}
-      gap={6}
     >
       {/* Square off the corners that touch the next or previous row. Offsets start inside the padding. */}
       {!whole && (first || last) && (
         <View
           key="square"
-          position="absolute"
+          className="absolute h-3"
           left={-12}
           right={-12}
           top={first ? undefined : -8}
           bottom={first ? 0 : undefined}
-          height={12}
           backgroundColor={fill}
         />
       )}
       {message.replyTo && (
-        <Row key="quote" gap={8}>
-          <View width={2} flexShrink={0} backgroundColor={c.lineStrong} />
+        <Row key="quote" className="gap-2">
+          <View className="w-0.5 shrink-0" backgroundColor={c.lineStrong} />
           <Txt muted fontSize={12} flexShrink={1}>
             {replied ? `${replied.name} ${previewText(replied.text, 60)}` : '回复了一条较早的消息'}
           </Txt>
@@ -76,20 +72,20 @@ export function MessageItem({
     </Column>
   )
   const actions = (
-    <Row key="actions" flexShrink={0} width={whole ? undefined : 32}>
+    <Row key="actions" className="shrink-0" width={whole ? undefined : 32}>
       {last && onReply && <IconButton icon={Reply} size={14} label="回复" onClick={onReply} />}
       {last && onCopy && <IconButton icon={Copy} size={14} label="复制" onClick={onCopy} />}
     </Row>
   )
   return (
-    <Column key={key} alignItems={mine ? 'end' : 'start'} gap={3}>
+    <Column key={key} alignItems={mine ? 'end' : 'start'} className="gap-[3px]">
       {first && (
         <Txt key="time" muted fontSize={11} marginLeft={4} marginRight={4}>
           {clock(message.createdAt)}
           {pending && ' · 等待发送'}
         </Txt>
       )}
-      <Row key="row" width={whole ? undefined : '92%'} maxWidth="92%" gap={4} alignItems="end">
+      <Row key="row" width={whole ? undefined : '92%'} className="max-w-[92%] gap-1 items-end">
         {mine ? [actions, bubble] : [bubble, actions]}
       </Row>
     </Column>

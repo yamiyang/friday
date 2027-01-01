@@ -82,7 +82,7 @@ const Note = ({ children }: { children: string }) => (
 function Warning({ children, icon }: { children: string; icon?: IconNode }) {
   const color = palette.value.err
   return (
-    <Row gap={6}>
+    <Row className="gap-1.5">
       {icon && <Icon icon={icon} size={18} color={color} />}
       <Txt flex={1} fontSize={13} color={color}>
         {children}
@@ -120,8 +120,8 @@ const BodyItem = mot<{
       }
     }
     return (
-      <Column padding={1} borderRadius={10} backgroundColor={c.line}>
-        <Column padding={6} borderRadius={9} backgroundColor={c.surface}>
+      <Column className="p-[1px] rounded-[10px]" backgroundColor={c.line}>
+        <Column className="p-1.5 rounded-[9px]" backgroundColor={c.surface}>
           <Disclosure
             title={body.name}
             detail={place ? label + ' · ' + place : label}
@@ -129,7 +129,7 @@ const BodyItem = mot<{
             status={summary(body)}
             statusColor={body.active ? c.ok : c.muted}
           >
-            <Column gap={10} padding={6}>
+            <Column className="p-1.5 gap-2.5">
               {!body.policy && (
                 <Warning>无法读取已保存的权限，这个 Body 已关闭。请重新选择。</Warning>
               )}
@@ -145,7 +145,7 @@ const BodyItem = mot<{
               <Txt key="legend" fontSize={13} fontWeight={500}>
                 {agent.name} 可以怎样使用 {body.name}
               </Txt>
-              <Column key="modes" gap={2}>
+              <Column key="modes" className="gap-0.5">
                 {modes.map(({ id, title, text }) => (
                   <Choice
                     key={id}
@@ -182,7 +182,7 @@ const BodyItem = mot<{
               {status.value === 'failed' && (
                 <Alert key="failed" text="保存失败，权限没有改变。请检查 Chat 服务后重试。" />
               )}
-              <Row key="save" gap={12} alignItems="center" justifyContent="end">
+              <Row key="save" className="gap-3 items-center justify-end">
                 {status.value === 'saved' && <Alert key="saved" text="已保存" color={c.ok} />}
                 <Button key="submit" tone="primary" disabled={busy} onClick={() => void submit()}>
                   {busy ? '保存中…' : '保存权限'}
@@ -217,12 +217,12 @@ export const BodyPanel = mot<{ agent: AgentProfile }>(({ signal, onMount }) => {
     // This computer needs no setup, so it is only unavailable when the host disabled every Body.
     const enabled = !list?.some((body) => body.type === 'local' && !body.available)
     return (
-      <Column gap={10}>
+      <Column className="gap-2.5">
         <Rule />
         <Heading>Body 权限</Heading>
         {failed.value ? (
-          <Row key="failed" gap={10} alignItems="center">
-            <Column flex={1}>
+          <Row key="failed" className="gap-2.5 items-center">
+            <Column className="flex-1">
               <Alert text="无法读取 Body 列表，请检查 Chat 服务后重试。" />
             </Column>
             <Button small onClick={() => void load()}>
@@ -234,7 +234,7 @@ export const BodyPanel = mot<{ agent: AgentProfile }>(({ signal, onMount }) => {
             正在读取 Body 列表…
           </Txt>
         ) : (
-          <Column key="list" gap={8}>
+          <Column key="list" className="gap-2">
             <Note>{`${agent.name} 可以同时使用多个 Body，每个 Body 的权限单独设置。`}</Note>
             {!enabled && <Warning>本次启动已停用所有 Body。保存的权限会在重新启用后生效。</Warning>}
             {list.map((body) => (
@@ -249,7 +249,7 @@ export const BodyPanel = mot<{ agent: AgentProfile }>(({ signal, onMount }) => {
               />
             ))}
             <Note key="add">在终端运行 friday body add 可以添加更多 Body。</Note>
-            <Row key="scope" gap={6}>
+            <Row key="scope" className="gap-1.5">
               <Icon icon={LockKeyhole} size={18} />
               <Txt flex={1} muted fontSize={12}>
                 只对 {agent.name} 生效，终端中的同名 Being

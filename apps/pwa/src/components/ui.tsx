@@ -106,7 +106,7 @@ export function Icon({
       props={{ path: iconPath(icon), color, strokeWidth: 2 }}
       width={size}
       height={size}
-      flexShrink={0}
+      className="shrink-0"
     />
   )
 }
@@ -123,7 +123,7 @@ export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?:
       }}
       width={size}
       height={size}
-      flexShrink={0}
+      className="shrink-0"
     />
   )
 }
@@ -160,18 +160,14 @@ export type TapProps = Style & {
 export function Tap({ label, onClick, disabled, testId, children, key, ...style }: TapProps) {
   return (
     <View key={key} style={style}>
-      <View semantics={{ private: true }} flexGrow={1}>
+      <View semantics={{ private: true }} className="grow">
         {children}
       </View>
       <Control
         component={Hotspot}
         testId={testId}
         props={{ text: label, action: onClick, disabled, theme: themeOf('outline') }}
-        position="absolute"
-        left={0}
-        top={0}
-        right={0}
-        bottom={0}
+        className="absolute left-0 top-0 right-0 bottom-0"
       />
     </View>
   )
@@ -197,7 +193,7 @@ export function IconButton({
   const c = palette.value
   return (
     <Tap width={32} height={32} flexShrink={0} {...props}>
-      <Column flex={1} alignItems="center" justifyContent="center">
+      <Column className="flex-1 items-center justify-center">
         <Icon icon={icon} size={size} color={props.disabled ? c.lineStrong : (color ?? c.muted)} />
       </Column>
     </Tap>
@@ -223,7 +219,7 @@ export function Button({
       variant={tone === 'primary' ? 'solid' : 'outline'}
       theme={themeOf(tone)}
       height={small ? 32 : 38}
-      flexShrink={0}
+      className="shrink-0"
       {...props}
     >
       {children}
@@ -233,7 +229,7 @@ export function Button({
 
 export function Field({ label, ...props }: Style & EditorProps & { label: string }) {
   return (
-    <Column gap={5}>
+    <Column className="gap-[5px]">
       <Txt fontSize={13} semantics={{ private: !props.password }}>
         {label}
       </Txt>
@@ -256,7 +252,7 @@ export const Alert = mot<{ text: string; color?: string }>(({ onMount }) => {
   }
 })
 
-export const Rule = () => <View height={1} flexShrink={0} backgroundColor={palette.value.line} />
+export const Rule = () => <View className="h-[1px] shrink-0" backgroundColor={palette.value.line} />
 
 /** Motmot styles have no border. A one pixel inset draws it with the parent's background. */
 export function Card({
@@ -266,8 +262,8 @@ export function Card({
   ...style
 }: Omit<Style, 'color'> & { children?: Children; color?: string; fill?: string }) {
   return (
-    <View backgroundColor={color} borderRadius={10} padding={1}>
-      <Column backgroundColor={fill} borderRadius={9} padding={12} gap={8} {...style}>
+    <View backgroundColor={color} className="p-[1px] rounded-[10px]">
+      <Column backgroundColor={fill} className="p-3 rounded-[9px] gap-2" {...style}>
         {children}
       </Column>
     </View>
@@ -310,16 +306,16 @@ export const Disclosure = mot<{
     )
     const open = manual.value?.base === base ? manual.value.open : base
     return (
-      <Column gap={6}>
+      <Column className="gap-1.5">
         <Tap
           label={(open ? '收起' : '展开') + [title, detail, status].filter(Boolean).join('，')}
           onClick={() => {
             manual.value = { base, open: !open }
           }}
         >
-          <Row gap={8} padding={6} alignItems="center">
+          <Row className="p-1.5 gap-2 items-center">
             {icon && <Icon icon={icon} size={15} />}
-            <Column flex={1}>
+            <Column className="flex-1">
               <Line size={13} weight={500}>
                 {title}
               </Line>
@@ -393,8 +389,8 @@ export function Choice({
 }) {
   return (
     <View>
-      <Row semantics={{ private: true }} padding={8} paddingLeft={34}>
-        <Column flex={1}>
+      <Row semantics={{ private: true }} className="p-2 pl-[34px]">
+        <Column className="flex-1">
           <Txt>{label}</Txt>
           {hint && (
             <Txt muted fontSize={12}>
@@ -408,11 +404,7 @@ export function Choice({
         testId={testId}
         semantics={{ name: hint ? label + '，' + hint : label }}
         props={{ ...props, theme: themeOf('field') }}
-        position="absolute"
-        left={0}
-        top={0}
-        right={0}
-        bottom={0}
+        className="absolute left-0 top-0 right-0 bottom-0"
       />
     </View>
   )
@@ -431,7 +423,7 @@ export function Picker({
 }) {
   const current = props.options.find((option) => option.value === props.value)!
   return (
-    <Column gap={5}>
+    <Column className="gap-[5px]">
       <Txt fontSize={13} semantics={{ private: true }}>
         {label}
       </Txt>
@@ -458,7 +450,7 @@ export function TabBar<T extends string>({
 }) {
   const c = palette.value
   return (
-    <Row gap={4} padding={3} borderRadius={9} backgroundColor={c.hover}>
+    <Row className="p-[3px] gap-1 rounded-[9px]" backgroundColor={c.hover}>
       {options.map((tab) => {
         const active = tab.value === value
         return (
@@ -472,7 +464,7 @@ export function TabBar<T extends string>({
             borderRadius={7}
             backgroundColor={active ? c.surface : undefined}
           >
-            <Row flex={1} gap={6} alignItems="center" justifyContent="center">
+            <Row className="flex-1 gap-1.5 items-center justify-center">
               <Txt fontSize={13} fontWeight={active ? 600 : 400} color={active ? c.fg : c.muted}>
                 {tab.label}
               </Txt>

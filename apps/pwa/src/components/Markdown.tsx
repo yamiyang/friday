@@ -42,7 +42,7 @@ function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
   // A paragraph that is only a link needs no second copy of its label.
   const linkOnly = targets.length === 1 && runs.every((run) => run.href)
   return (
-    <Column gap={2}>
+    <Column className="gap-0.5">
       {!linkOnly &&
         (plain ? (
           <Txt selectable fontSize={size} fontWeight={weight} semantics={{ role }}>
@@ -82,7 +82,7 @@ export const Markdown = mot<{
               memory={memory}
             />
           ) : (
-            <View key={i} backgroundColor={c.code} borderRadius={8} padding={10}>
+            <View key={i} backgroundColor={c.code} className="p-2.5 rounded-lg">
               <Txt selectable mono fontSize={12.5} semantics={{ role: 'code' }}>
                 {block.text}
               </Txt>
@@ -90,33 +90,33 @@ export const Markdown = mot<{
           )
         case 'quote':
           return (
-            <Row key={i} gap={10}>
-              <View width={2} flexShrink={0} backgroundColor={c.lineStrong} />
-              <Column flex={1} gap={8}>
-                {block.blocks.map(render)}
-              </Column>
+            <Row key={i} className="gap-2.5">
+              <View className="w-0.5 shrink-0" backgroundColor={c.lineStrong} />
+              <Column className="flex-1 gap-2">{block.blocks.map(render)}</Column>
             </Row>
           )
         case 'list':
           return (
-            <Column key={i} gap={4}>
+            <Column key={i} className="gap-1">
               {block.items.map((item, j) => (
-                <Row key={j} gap={7} paddingLeft={4}>
+                <Row key={j} className="gap-[7px] pl-1">
                   <Txt flexShrink={0}>{item.marker}</Txt>
-                  <Column flex={1} gap={4}>
-                    {item.blocks.map(render)}
-                  </Column>
+                  <Column className="flex-1 gap-1">{item.blocks.map(render)}</Column>
                 </Row>
               ))}
             </Column>
           )
         case 'table':
           return (
-            <Column key={i} padding={1} gap={1} backgroundColor={c.lineStrong}>
+            <Column key={i} className="p-[1px] gap-[1px]" backgroundColor={c.lineStrong}>
               {block.rows.map((row, j) => (
-                <Row key={j} gap={1}>
+                <Row key={j} className="gap-[1px]">
                   {row.map((runs, k) => (
-                    <View key={k} flex={1} padding={6} backgroundColor={j ? c.surface : c.hover}>
+                    <View
+                      key={k}
+                      className="p-1.5 flex-1"
+                      backgroundColor={j ? c.surface : c.hover}
+                    >
                       <Paragraph runs={j ? runs : runs.map((run) => ({ ...run, bold: true }))} />
                     </View>
                   ))}
@@ -128,6 +128,6 @@ export const Markdown = mot<{
           return <Rule key={i} />
       }
     }
-    return <Column gap={8}>{parsed.map(render)}</Column>
+    return <Column className="gap-2">{parsed.map(render)}</Column>
   }
 })

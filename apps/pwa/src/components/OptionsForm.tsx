@@ -42,9 +42,9 @@ export const OptionsForm = mot<{
       }
     }
     return (
-      <Column gap={8}>
+      <Column className="gap-2">
         <Txt fontWeight={600}>{options.question}</Txt>
-        <Column gap={2}>
+        <Column className="gap-0.5">
           {[...options.choices, '其他'].map((choice, index) => (
             <Choice
               key={index}
@@ -71,7 +71,7 @@ export const OptionsForm = mot<{
             }}
           />
         )}
-        <Row key="submit" gap={10} alignItems="center">
+        <Row key="submit" className="gap-2.5 items-center">
           <Button small tone="primary" disabled={!valid || locked} onClick={() => void submit()}>
             {status.value === 'pending' ? '提交中…' : '提交'}
           </Button>

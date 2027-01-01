@@ -72,7 +72,7 @@ const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
     }
     return (
       <Card padding={10} paddingTop={6} gap={4} height={182} flexShrink={0}>
-        <Row justifyContent="space-between" alignItems="center" flexShrink={0}>
+        <Row className="justify-between items-center shrink-0">
           <Txt fontSize={12} lineHeight={17} fontWeight={500}>
             执行中
           </Txt>
@@ -82,8 +82,7 @@ const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
         </Row>
         <ScrollView
           ref={scroller}
-          flex={1}
-          gap={6}
+          className="flex-1 gap-1.5"
           semantics={{ name: '实时执行过程' }}
           maintainVisibleContentPosition
           onScroll={({ scrollTop, scrollHeight, clientHeight }) => {
@@ -92,7 +91,7 @@ const Execution = mot<{ live: Snapshot }>(({ signal, ref, onCleanup }) => {
         >
           {rows.value.map((row) =>
             'call' in row ? (
-              <Row key={row.key} gap={8} alignItems="center" justifyContent="space-between">
+              <Row key={row.key} className="gap-2 items-center justify-between">
                 <Txt fontSize={13} fontWeight={600} maxWidth="48%">
                   {row.call.name}
                 </Txt>

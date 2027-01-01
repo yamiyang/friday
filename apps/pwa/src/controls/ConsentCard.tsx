@@ -12,7 +12,7 @@ export const visible = (text: string) =>
   )
 
 const Detail = ({ label, value }: { key?: string; label: string; value: string }) => (
-  <Column gap={2}>
+  <Column className="gap-0.5">
     <Txt muted fontSize={12}>
       {label}
     </Txt>
@@ -58,7 +58,7 @@ export const ConsentCard = mot<{
     }
     return (
       <Card color={status ? c.line : c.warn}>
-        <Row gap={8} alignItems="center">
+        <Row className="gap-2 items-center">
           <Icon icon={ShieldAlert} color={status ? c.muted : c.warn} />
           <Txt fontWeight={600}>{visible(from) + ' 请求你授权'}</Txt>
         </Row>
@@ -78,7 +78,7 @@ export const ConsentCard = mot<{
             {status}
           </Txt>
         ) : (
-          <Row key="actions" gap={8} justifyContent="end">
+          <Row key="actions" className="gap-2 justify-end">
             <Button small disabled={busy.value} onClick={() => void submit(false)}>
               拒绝
             </Button>

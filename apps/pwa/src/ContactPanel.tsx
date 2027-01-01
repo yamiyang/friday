@@ -82,7 +82,7 @@ const AddContact = mot<{ busy: boolean; submit: Submit }>(({ signal }) => {
       if (await submit({ op: 'save', contact })) clear()
     }
     return (
-      <Column gap={10}>
+      <Column className="gap-2.5">
         <Heading>添加联系人</Heading>
         <TabBar
           options={[
@@ -118,7 +118,7 @@ const AddContact = mot<{ busy: boolean; submit: Submit }>(({ signal }) => {
           }}
         />
         {web ? (
-          <Column key="web" gap={10}>
+          <Column key="web" className="gap-2.5">
             <Field
               label="访问令牌（选填）"
               password
@@ -182,8 +182,8 @@ const Open = ({
       text: succeeded ? '主人检查后确认已经完成。' : '主人检查后确认这次没有完成。',
     })
   return (
-    <Column gap={12}>
-      <Row gap={8} alignItems="center">
+    <Column className="gap-3">
+      <Row className="gap-2 items-center">
         <Txt flex={1} color={book.online ? c.ok : c.warn}>
           {book.online ? '在线' : '离线。配置模型并重新打开页面后上线。'}
         </Txt>
@@ -204,7 +204,7 @@ const Open = ({
           <Txt selectable fontSize={13}>
             {task.text}
           </Txt>
-          <Row gap={8} justifyContent="end">
+          <Row className="gap-2 justify-end">
             <Button small disabled={busy} onClick={() => settle(task, false)}>
               没有完成
             </Button>
@@ -215,8 +215,8 @@ const Open = ({
         </Card>
       ))}
       {book.contacts.map((contact) => (
-        <Row key={'contact:' + contact.id} gap={8} alignItems="center">
-          <Column flex={1}>
+        <Row key={'contact:' + contact.id} className="gap-2 items-center">
+          <Column className="flex-1">
             <Txt fontWeight={500}>{contact.name}</Txt>
             <Txt fontSize={12} color={contact.channel === 'web' ? c.warn : c.muted}>
               {security(contact)}
@@ -234,7 +234,7 @@ const Open = ({
           )}
         </Row>
       ))}
-      <Column key="add" gap={12}>
+      <Column key="add" className="gap-3">
         <Rule />
         <AddContact busy={busy} submit={submit} />
       </Column>
@@ -271,15 +271,15 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
       if (next?.enabled) await direct.add(next.self, agent.name + ' · 私信')
     }
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         {!current && !problem.value && (
           <Txt key="loading" muted>
             正在读取联系人…
           </Txt>
         )}
         {problem.value === 'read' && (
-          <Row key="failed" gap={10} alignItems="center">
-            <Column flex={1}>
+          <Row key="failed" className="gap-2.5 items-center">
+            <Column className="flex-1">
               <Alert text="无法读取联系人，请检查 Chat 服务后重试。" />
             </Column>
             <Button small onClick={load}>
@@ -291,7 +291,7 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
           (current.enabled && !current.off ? (
             <Open key="open" agent={agent} book={current} busy={busy.value} submit={change} />
           ) : (
-            <Column key="closed" gap={12}>
+            <Column key="closed" className="gap-3">
               <Txt>
                 上线后，{agent.name} 会有自己的加密身份，可以和你添加的人、Being 或第三方 Agent
                 互发消息。

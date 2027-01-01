@@ -15,7 +15,7 @@ try {
   })
 } catch {
   mountCanvases(
-    <Column padding={24}>
+    <Column className="p-6">
       <Alert text="无法打开本地身份。请使用 HTTPS 或 localhost，并允许本地存储。请勿清除未备份的浏览器数据。" />
     </Column>,
     undefined,

@@ -25,9 +25,7 @@ function Gauge({ label, text, value }: { label: string; text: string; value: num
   const c = palette.value
   return (
     <Paint
-      width={92}
-      height={92}
-      flexShrink={0}
+      className="w-23 h-23 shrink-0"
       semantics={{ role: 'img', name: `${label} ${text}` }}
       render={({ ctx, width, height }) => {
         const ring = (color: string, share: number) => {
@@ -55,11 +53,11 @@ function Gauge({ label, text, value }: { label: string; text: string; value: num
 function lines(columns: number, cells: CardView[]) {
   const starts = cells.flatMap((_, i) => (i % columns ? [] : [i]))
   return starts.map((start) => (
-    <Row key={start} gap={6}>
+    <Row key={start} className="gap-1.5">
       {Array.from({ length: columns }, (_, i) => {
         const cell = cells[start + i]
         return (
-          <Column key={i} flex={1}>
+          <Column key={i} className="flex-1">
             {cell && draw(cell, 0)}
           </Column>
         )
@@ -73,7 +71,7 @@ function draw(node: CardView, key: number): Node {
   switch (node.type) {
     case 'badge':
       return (
-        <View key={key} backgroundColor={c.code} borderRadius={5} paddingLeft={6} paddingRight={6}>
+        <View key={key} backgroundColor={c.code} className="rounded-[5px] px-1.5">
           <Txt fontSize={11} lineHeight={18} color={colorOf(node.tone)}>
             {node.text}
           </Txt>
@@ -81,7 +79,7 @@ function draw(node: CardView, key: number): Node {
       )
     case 'progress':
       return (
-        <Column key={key} gap={3} minWidth={48}>
+        <Column key={key} className="gap-[3px] min-w-12">
           {node.label && (
             <Txt muted fontSize={12}>
               {node.label}
@@ -92,8 +90,8 @@ function draw(node: CardView, key: number): Node {
       )
     case 'metric':
       return (
-        <Column key={key} gap={5} padding={9} borderRadius={8} backgroundColor={c.bg}>
-          <Row justifyContent="space-between">
+        <Column key={key} className="p-[9px] gap-[5px] rounded-lg" backgroundColor={c.bg}>
+          <Row className="justify-between">
             <Txt muted fontSize={12}>
               {node.label}
             </Txt>
@@ -106,7 +104,7 @@ function draw(node: CardView, key: number): Node {
       )
     case 'gauge':
       return (
-        <View key={key} flexShrink={0}>
+        <View key={key} className="shrink-0">
           <Gauge label={node.label} text={node.text} value={node.value} />
         </View>
       )
@@ -114,20 +112,18 @@ function draw(node: CardView, key: number): Node {
       return (
         <View
           key={key}
-          flex={1}
-          height={18}
-          borderRadius={2}
+          className="flex-1 h-[18px] rounded-[2px]"
           backgroundColor={colorOf(node.tone)}
           semantics={{ role: 'img', name: node.label }}
         />
       )
     case 'row':
       return (
-        <Row key={key} gap={node.children[0]!.type === 'mark' ? 3 : 6} alignItems="center">
+        <Row key={key} gap={node.children[0]!.type === 'mark' ? 3 : 6} className="items-center">
           {node.children.map((child, i) =>
             // A column beside something else takes the space that is left.
             child.type === 'column' ? (
-              <Column key={i} flex={1} paddingLeft={10}>
+              <Column key={i} className="flex-1 pl-2.5">
                 {draw(child, 0)}
               </Column>
             ) : (
@@ -138,13 +134,13 @@ function draw(node: CardView, key: number): Node {
       )
     case 'column':
       return (
-        <Column key={key} gap={4}>
+        <Column key={key} className="gap-1">
           {node.children.map(draw)}
         </Column>
       )
     case 'grid':
       return (
-        <Column key={key} gap={6}>
+        <Column key={key} className="gap-1.5">
           {lines(node.columns, node.children)}
         </Column>
       )
@@ -157,7 +153,7 @@ function draw(node: CardView, key: number): Node {
     case 'fold':
       return (
         <Disclosure key={key} title={node.title}>
-          <Column gap={10}>{node.children.map(draw)}</Column>
+          <Column className="gap-2.5">{node.children.map(draw)}</Column>
         </Disclosure>
       )
     case 'markdown':
@@ -195,11 +191,11 @@ export const Page = mot<{ boards: BoardPair; name: string }>(() => ({ boards, na
   const cards = cardsIn(boards, 'panel').filter((card) => pageOf(card) === name)
   const views = viewsOf(boards, cards)
   return (
-    <Column gap={12}>
+    <Column className="gap-3">
       {views.map((view, i) =>
         view.type === 'column' ? (
           // The parts of a page need more room than the lines of a small card.
-          <Column key={i} gap={10}>
+          <Column key={i} className="gap-2.5">
             {view.children.map(draw)}
           </Column>
         ) : (
@@ -219,20 +215,13 @@ export const Cards = mot<{ boards?: BoardPair; slot: 'name.right' | 'composer.to
       if (!views.length) return null
       if (slot === 'name.right')
         return (
-          <Row key={slot} height={20} maxWidth={180} gap={4} alignItems="center" flexShrink={0}>
+          <Row key={slot} className="h-5 max-w-45 gap-1 items-center shrink-0">
             {views.map(draw)}
           </Row>
         )
       return (
-        <Column key={slot} flexShrink={0} backgroundColor={palette.value.bg}>
-          <ScrollView
-            maxHeight={132}
-            padding={10}
-            paddingLeft={20}
-            paddingRight={20}
-            gap={8}
-            semantics={{ name: '卡片' }}
-          >
+        <Column key={slot} className="shrink-0" backgroundColor={palette.value.bg}>
+          <ScrollView className="p-2.5 max-h-33 px-5 gap-2" semantics={{ name: '卡片' }}>
             {views.map(draw)}
           </ScrollView>
         </Column>

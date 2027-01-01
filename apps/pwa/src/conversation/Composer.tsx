@@ -77,12 +77,12 @@ export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
     }
     const blocked = sending.value || sendDisabled || !text.value.trim()
     return (
-      <Column flexShrink={0}>
+      <Column className="shrink-0">
         <Rule />
-        <Column padding={12} paddingLeft={16} paddingRight={16} gap={8}>
+        <Column className="p-3 px-4 gap-2">
           {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
           {reply && (
-            <Row key="reply" gap={8} alignItems="center">
+            <Row key="reply" className="gap-2 items-center">
               <Line flex={1} size={12} color={c.muted}>
                 {`回复 ${reply.name}：${reply.text}`}
               </Line>
@@ -95,15 +95,14 @@ export const Composer = mot<ComposerProps>(({ signal, onMount }) => {
               text="本地草稿保存或读取失败，请勿刷新或关闭页面；草稿不会以明文保存。"
             />
           )}
-          <Row key="entry" gap={8} alignItems="end">
+          <Row key="entry" className="gap-2 items-end">
             <Textarea
               testId="composer"
               label="消息"
               placeholder="输入消息，Enter 发送，Shift+Enter 换行"
               theme={themeOf('field')}
               maxLength={props.maxLength ?? 12000}
-              flex={1}
-              height={78}
+              className="flex-1 h-[78px]"
               submitOnEnter
               value={text.value}
               onChange={change}

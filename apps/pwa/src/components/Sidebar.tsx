@@ -59,8 +59,8 @@ function Badge({ label }: { label: string }) {
   const c = palette.value
   const color = label === '陌生人' ? c.warn : c.muted
   return (
-    <View backgroundColor={c.lineStrong} borderRadius={5} padding={1} flexShrink={0}>
-      <View backgroundColor={c.bg} borderRadius={4} paddingLeft={5} paddingRight={5}>
+    <View backgroundColor={c.lineStrong} className="p-[1px] rounded-[5px] shrink-0">
+      <View backgroundColor={c.bg} className="rounded px-[5px]">
         <Text fontSize={10.5} lineHeight={15} fontFamily={SANS} color={color}>
           {label}
         </Text>
@@ -83,33 +83,23 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
       (item) => !q || `${item.title} ${item.text}`.toLowerCase().includes(q),
     )
     return (
-      <Column flex={1} backgroundColor={c.bg}>
-        <Row
-          height={56}
-          paddingLeft={10}
-          paddingRight={10}
-          gap={6}
-          alignItems="center"
-          flexShrink={0}
-        >
+      <Column className="flex-1" backgroundColor={c.bg}>
+        <Row className="h-14 px-2.5 gap-1.5 items-center shrink-0">
           <Tap
             testId="profile"
             label={`我的资料与设置，${status}`}
             flex={1}
             onClick={() => chat.show('我的资料与设置')}
           >
-            <Row gap={8} padding={6} alignItems="center">
+            <Row className="p-1.5 gap-2 items-center">
               <Avatar seed={me} size={28} />
               <Line key="name" weight={600} maxWidth={160} flexShrink={1}>
                 {meName}
               </Line>
               <Cards key="cards" boards={chat.boardsOf(me)} slot="name.right" />
-              <View key="space" flex={1} />
+              <View key="space" className="flex-1" />
               <View
-                width={8}
-                height={8}
-                borderRadius={4}
-                flexShrink={0}
+                className="w-2 h-2 rounded shrink-0"
                 backgroundColor={connected ? c.ok : c.muted}
               />
             </Row>
@@ -117,7 +107,7 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
           <IconButton icon={Plus} label="新建聊天" onClick={chat.add} />
         </Row>
         <Rule />
-        <View padding={10} flexShrink={0}>
+        <View className="p-2.5 shrink-0">
           <Input
             label="搜索会话"
             placeholder="搜索会话"
@@ -129,7 +119,7 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
             }}
           />
         </View>
-        <ScrollView flex={1} padding={8} paddingTop={0} gap={2} semantics={{ name: '会话列表' }}>
+        <ScrollView className="p-2 flex-1 pt-0 gap-0.5" semantics={{ name: '会话列表' }}>
           {!list.length && (
             <Txt muted fontSize={13} margin={12}>
               没有匹配的会话
@@ -144,20 +134,20 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
               borderRadius={8}
               backgroundColor={item.id === chat.selected.value ? c.hover : undefined}
             >
-              <Row gap={10} padding={9} alignItems="center">
+              <Row className="p-[9px] gap-2.5 items-center">
                 <Avatar seed={item.seed} size={36} />
-                <Column flex={1} gap={2}>
-                  <Row gap={8} alignItems="center">
+                <Column className="flex-1 gap-0.5">
+                  <Row className="gap-2 items-center">
                     <Line key="name" weight={500} minWidth={0} flexShrink={1}>
                       {item.title}
                     </Line>
                     <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />
-                    <View key="space" flex={1} />
+                    <View key="space" className="flex-1" />
                     <Txt key="time" muted fontSize={11} flexShrink={0}>
                       {item.time}
                     </Txt>
                   </Row>
-                  <Row gap={8} alignItems="center">
+                  <Row className="gap-2 items-center">
                     <Line flex={1} size={12} color={c.muted}>
                       {item.preview}
                     </Line>

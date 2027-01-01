@@ -31,7 +31,7 @@ export const ApprovalControl = mot<{ request: Approval; vote: Vote }>(({ signal 
           icon={ShieldAlert}
           status={choice.value === undefined ? '需要授权' : choice.value ? '已允许' : '已拒绝'}
         >
-          <Column gap={6}>
+          <Column className="gap-1.5">
             <Txt selectable mono fontSize={12}>
               {visible(JSON.stringify(args, null, 2))}
             </Txt>
@@ -40,7 +40,7 @@ export const ApprovalControl = mot<{ request: Approval; vote: Vote }>(({ signal 
         </Disclosure>
         {failed.value && <Alert text={failed.value} />}
         {choice.value === undefined && (
-          <Row gap={8} justifyContent="end">
+          <Row className="gap-2 justify-end">
             <Button small onClick={() => void submit(false)}>
               拒绝
             </Button>

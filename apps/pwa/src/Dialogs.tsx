@@ -27,7 +27,7 @@ export const Connect = mot<{ link?: Connection; onChange: (v?: Connection) => vo
     return ({ link, onChange }) => {
       if (link)
         return (
-          <Column gap={10}>
+          <Column className="gap-2.5">
             <Txt fontWeight={600}>{link.info.name}</Txt>
             <Txt mono selectable fontSize={12}>
               {link.config.url}
@@ -54,7 +54,7 @@ export const Connect = mot<{ link?: Connection; onChange: (v?: Connection) => vo
         }
       }
       return (
-        <Column gap={12}>
+        <Column className="gap-3">
           <Txt>连接自己的 Friday Being 网关。请输入服务地址，或使用反向代理提供的同源地址。</Txt>
           <Field
             label="服务地址"
@@ -106,7 +106,7 @@ export const Invite = mot<{ link: string }>(({ signal, onMount }) => {
   return ({ link }) => {
     target = link
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         <Txt>分享给想聊天的人。对方打开链接后，确认添加即可开始加密私聊。</Txt>
         {image.value && (
           <Control
@@ -114,8 +114,7 @@ export const Invite = mot<{ link: string }>(({ signal, onMount }) => {
             component={Image}
             props={{ src: image.value, radius: 8, fit: 'contain' }}
             semantics={{ role: 'img', name: '邀请二维码' }}
-            width={190}
-            height={190}
+            className="w-[190px] h-[190px]"
             alignSelf="center"
           />
         )}
@@ -144,7 +143,7 @@ export const Add = mot<{ direct: Direct; invite: string; open: (id: string) => v
         }
       }
       return (
-        <Column gap={12}>
+        <Column className="gap-3">
           <Txt>请通过可信渠道核对对方的公钥，双方需要使用同一消息中继。</Txt>
           <Field
             label="邀请链接或公钥"
@@ -199,7 +198,7 @@ const Restore = mot<{ reload: () => void }>(({ signal }) => {
       }
     }
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         <Txt>
           此操作会替换当前身份并重新载入页面。请先备份当前密钥，联系人和历史记录可能无法恢复。
         </Txt>
@@ -247,8 +246,8 @@ export const Profile = mot<{ direct: Direct; close: () => void; reload: () => vo
         }
       }
       return (
-        <Column gap={12}>
-          <Row gap={10} alignItems="center">
+        <Column className="gap-3">
+          <Row className="gap-2.5 items-center">
             <Avatar seed={direct.identity.pubkey} />
             <Txt mono selectable fontSize={12} flex={1}>
               {direct.identity.npub}

@@ -27,12 +27,12 @@ const textHeight = (text: string) =>
 function Day({ label }: { label: string }) {
   const line = palette.value.line
   return (
-    <Row gap={12} alignItems="center" marginTop={8}>
-      <View flex={1} height={1} backgroundColor={line} />
+    <Row className="gap-3 items-center mt-2">
+      <View className="flex-1 h-[1px]" backgroundColor={line} />
       <Txt muted fontSize={11.5}>
         {label}
       </Txt>
-      <View flex={1} height={1} backgroundColor={line} />
+      <View className="flex-1 h-[1px]" backgroundColor={line} />
     </Row>
   )
 }
@@ -42,25 +42,18 @@ const Request = mot<{ add: (name?: string) => void }>(({ signal }) => {
   return ({ add }) => {
     const c = palette.value
     return (
-      <Column flexShrink={0}>
-        <Column
-          padding={12}
-          paddingLeft={20}
-          paddingRight={20}
-          gap={8}
-          backgroundColor={c.warnSoft}
-        >
+      <Column className="shrink-0">
+        <Column className="p-3 px-5 gap-2" backgroundColor={c.warnSoft}>
           <Txt fontSize={13} fontWeight={600}>
             对方不在你的联系人中。
           </Txt>
           <Txt fontSize={13}>确认认识对方后再添加；不要打开可疑链接，也不要透露密钥或助记词。</Txt>
-          <Row gap={8} alignItems="center">
+          <Row className="gap-2 items-center">
             <Input
               label="备注名"
               placeholder="备注名（可选）"
               theme={themeOf('field')}
-              flex={1}
-              height={36}
+              className="flex-1 h-9"
               value={name.value}
               onChange={(value) => {
                 name.value = value
@@ -169,7 +162,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     if (history?.read === 'failed')
       items.push(
         row('failed', () => (
-          <Row gap={10} alignItems="center" alignSelf="center">
+          <Row className="gap-2.5 items-center" alignSelf="center">
             <Alert text="无法读取历史消息。" />
             <Button small disabled={!!stop} onClick={history.older}>
               重试
@@ -194,7 +187,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     if (peer && !messages.length)
       items.push(
         row('empty', () => (
-          <Column padding={24} gap={4} alignItems="center">
+          <Column className="p-6 gap-1 items-center">
             <Txt muted>消息经过端到端加密，只有会话成员可以阅读。</Txt>
             <Txt muted>发一句问候开始聊天吧。</Txt>
           </Column>
@@ -240,7 +233,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     if (!restoring && !peer && !local.length)
       items.push(
         row('empty', () => (
-          <Column padding={24} gap={12} alignItems="center">
+          <Column className="p-6 gap-3 items-center">
             <Txt muted>
               {link
                 ? `已连接 ${link.info.name}，发一条消息开始对话。`
@@ -274,7 +267,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
             const slot = (position: 'before' | 'after') =>
               profile && chat.messageCards(id, message, position)
             return (
-              <Column gap={4}>
+              <Column className="gap-1">
                 {slot('before')}
                 <MessageItem
                   mine={mine}
@@ -308,22 +301,20 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
     })
 
     return (
-      <Column flex={1} backgroundColor={c.surface}>
+      <Column className="flex-1" backgroundColor={c.surface}>
         <Row
           // With the line on top of the pane, the header ends level with that of the sidebar.
           height={narrow.value ? 56 : 55}
           paddingLeft={narrow.value ? 8 : 20}
           paddingRight={narrow.value ? 8 : 20}
-          gap={8}
-          alignItems="center"
-          flexShrink={0}
+          className="gap-2 items-center shrink-0"
         >
           {narrow.value && (
             <IconButton key="back" icon={ArrowLeft} label="返回" onClick={() => chat.open()} />
           )}
           <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} />
-          <Column key="title" flex={1}>
-            <Row gap={8} alignItems="center">
+          <Column key="title" className="flex-1">
+            <Row className="gap-2 items-center">
               <Line key="name" size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {title}
               </Line>
@@ -339,7 +330,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
                     : '未连接'}
             </Line>
           </Column>
-          <Row key="actions" gap={2} flexShrink={0}>
+          <Row key="actions" className="gap-0.5 shrink-0">
             {profile && (
               <IconButton
                 key="contacts"

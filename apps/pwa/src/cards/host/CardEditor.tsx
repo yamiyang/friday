@@ -30,7 +30,7 @@ export const CardEditor = mot<{ chat: Chat }>(({ signal }) => {
     const target = chat.boardTarget()
     const current = target.session ? scope.value : 'public'
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         {target.session && (
           <TabBar
             key="scope"
@@ -120,7 +120,7 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
       [scope]: { ...board, data: target.being ? { ...board.data, being } : board.data },
     }
     return (
-      <Column gap={12}>
+      <Column className="gap-3">
         <Txt muted fontSize={12}>
           {target.being
             ? scope === 'public'
@@ -131,9 +131,9 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
               : '只有当前会话的对方能看到，内容端到端加密。'}
         </Txt>
         {target.being && scope === 'public' && board && (
-          <Column key="message-plugins" gap={6}>
+          <Column key="message-plugins" className="gap-1.5">
             <Txt fontSize={13}>消息卡片</Txt>
-            <Row gap={6}>
+            <Row className="gap-1.5">
               {chat.messagePlugins.map(({ id, name }) => {
                 const disabled = Array.isArray(board.data.disabledCards)
                   ? board.data.disabledCards
@@ -160,9 +160,9 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
             </Row>
           </Column>
         )}
-        <Column key="templates" gap={6}>
+        <Column key="templates" className="gap-1.5">
           <Txt fontSize={13}>添加卡片</Txt>
-          <Row gap={6}>
+          <Row className="gap-1.5">
             {Object.keys(templates).map((name) => (
               <Button
                 key={name}
@@ -176,9 +176,9 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Row>
         </Column>
         {removed.length > 0 && (
-          <Column key="removed" gap={6}>
+          <Column key="removed" className="gap-1.5">
             <Txt fontSize={13}>恢复自带卡片</Txt>
-            <Row gap={6}>
+            <Row className="gap-1.5">
               {removed.map((card) => (
                 <Button key={card.id} small onClick={() => add(card)}>
                   {card.name!}
@@ -188,7 +188,7 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Column>
         )}
         {board?.cards.map((card, i) => (
-          <Row key={'card:' + i} gap={8} alignItems="center">
+          <Row key={'card:' + i} className="gap-2 items-center">
             <Txt flex={1} fontSize={13}>
               {`${card.name ?? '未命名'} · ${places[card.slot]}`}
             </Txt>
@@ -200,7 +200,7 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
             />
           </Row>
         ))}
-        <Column key="data" gap={5}>
+        <Column key="data" className="gap-[5px]">
           <Txt fontSize={13} semantics={{ private: true }}>
             数据 JSON
           </Txt>
@@ -215,7 +215,7 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
           />
         </Column>
         <Disclosure key="cards" title="自己写卡片">
-          <Column gap={6}>
+          <Column className="gap-1.5">
             <Txt muted fontSize={12}>
               {`用 {{${scope}.字段}} 取数据，slot 可选 ${SLOTS.join('、')}。`}
             </Txt>
@@ -231,7 +231,7 @@ const BoardForm = mot<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Column>
         </Disclosure>
         {preview && (
-          <Column key="preview" gap={6}>
+          <Column key="preview" className="gap-1.5">
             <Txt fontSize={13}>预览</Txt>
             <Cards boards={preview} slot="name.right" />
             <Cards boards={preview} slot="composer.top" />

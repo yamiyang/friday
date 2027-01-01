@@ -119,12 +119,10 @@ export const MessageList = mot<{ items: Item[]; list: Ref<Handle> }>(({ signal, 
     wanted = mounted.value ?? new Set(items.slice(-FIRST).map((item) => item.key))
     shown = new Set(items.filter((i) => i.pinned || wanted.has(i.key)).map((i) => i.key))
     return (
-      <Column flex={1}>
+      <Column className="flex-1">
         <ScrollView
           ref={list}
-          flex={1}
-          padding={20}
-          paddingTop={6}
+          className="p-5 flex-1 pt-1.5"
           maintainVisibleContentPosition
           followEnd={FOLLOW}
           onScroll={queue}
@@ -151,9 +149,7 @@ export const MessageList = mot<{ items: Item[]; list: Ref<Handle> }>(({ signal, 
         <Control
           component={Probe}
           props={{}}
-          position="absolute"
-          left={0}
-          top={0}
+          className="absolute left-0 top-0"
           measure={() => {
             queue()
             return { width: 1, height: 1 }

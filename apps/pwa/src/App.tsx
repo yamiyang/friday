@@ -18,20 +18,20 @@ export const Main = mot<{ shell: Shell }>(() => ({ shell }) => {
   const c = palette.value
   const chat = shell.chat.value
   return (
-    <Column flex={1} backgroundColor={c.surface}>
+    <Column className="flex-1" backgroundColor={c.surface}>
       {chat ? <Workspace chat={chat} /> : <Loading shell={shell} />}
     </Column>
   )
 })
 
 const Loading = mot<{ shell: Shell }>(() => ({ shell }) => (
-  <Column flex={1} padding={24} gap={16} alignItems="center" justifyContent="center">
+  <Column className="p-6 flex-1 gap-4 items-center justify-center">
     {shell.failed.value ? (
       <>
         <Txt maxWidth={420}>
           暂时无法读取本机设置，请检查 Friday Chat 服务。如浏览器尚未配对，请使用启动器打开的链接。
         </Txt>
-        <Row gap={8}>
+        <Row className="gap-2">
           <Button tone="primary" onClick={shell.load}>
             重试
           </Button>
@@ -53,9 +53,8 @@ function Corner() {
   return (
     <Paint
       key="corner"
-      position="absolute"
+      className="absolute top-0"
       left={SIDEBAR}
-      top={0}
       width={RADIUS}
       height={RADIUS}
       render={({ ctx, width, height }) => {
@@ -83,23 +82,23 @@ const Workspace = mot<Props>(() => ({ chat }) => {
   const known = !!chat.peerOf() || chat.agents().some((a) => a.id === selected)
   const compact = narrow.value
   return (
-    <Row flex={1}>
+    <Row className="flex-1">
       {(!compact || !selected) && (
-        <View key="sidebar" width={compact ? '100%' : SIDEBAR} flexShrink={0}>
+        <View key="sidebar" width={compact ? '100%' : SIDEBAR} className="shrink-0">
           <Sidebar chat={chat} />
         </View>
       )}
-      {!compact && <View key="edge" width={1} flexShrink={0} backgroundColor={c.line} />}
+      {!compact && <View key="edge" className="w-[1px] shrink-0" backgroundColor={c.line} />}
       {(!compact || selected) && (
-        <Column key="main" flex={1}>
+        <Column key="main" className="flex-1">
           {!compact && <Rule key="top" />}
           {selected && known ? (
             <ChatView key={selected} chat={chat} id={selected} />
           ) : (
-            <Column key="none" flex={1} gap={12} alignItems="center" justifyContent="center">
+            <Column key="none" className="flex-1 gap-3 items-center justify-center">
               <Heading fontSize={18}>选择一个会话开始聊天</Heading>
               <Txt muted>或者把你的邀请链接发给朋友，让对方添加你。</Txt>
-              <Row gap={8} marginTop={8}>
+              <Row className="gap-2 mt-2">
                 <Button tone="primary" onClick={chat.add}>
                   新建聊天
                 </Button>
@@ -121,14 +120,8 @@ const Toast = mot<Props>(() => ({ chat }) => {
   const c = palette.value
   if (!chat.toast.value) return null
   return (
-    <Row position="absolute" left={0} right={0} bottom={110} justifyContent="center">
-      <View
-        backgroundColor={c.primary}
-        borderRadius={9}
-        padding={10}
-        paddingLeft={16}
-        paddingRight={16}
-      >
+    <Row className="absolute left-0 right-0 bottom-[110px] justify-center">
+      <View backgroundColor={c.primary} className="p-2.5 rounded-[9px] px-4">
         <Txt fontSize={13} color={c.onPrimary}>
           {chat.toast.value}
         </Txt>
@@ -158,7 +151,7 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
   switch (chat.panel.value) {
     case '新建聊天':
       return (
-        <Column gap={12}>
+        <Column className="gap-3">
           {personal && (
             <Button testId="new-agent" onClick={() => chat.preferences('new')}>
               新建 Being
@@ -177,7 +170,7 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
       return <Invite link={chat.direct.invite()} />
     case '我的资料与设置':
       return (
-        <Column gap={12}>
+        <Column className="gap-3">
           <Button onClick={share}>我的邀请链接</Button>
           <Button onClick={chat.myCards}>我的卡片</Button>
           {personal && <Button onClick={() => chat.preferences('agents')}>Being 管理</Button>}
@@ -186,7 +179,7 @@ const Body = mot<Props & { close: () => void }>(() => ({ chat, close }) => {
       )
     case '联系人信息':
       return (
-        <Column gap={12}>
+        <Column className="gap-3">
           <Txt>在另一个可信渠道核对完整公钥后再交流敏感信息。</Txt>
           <Txt mono selectable fontSize={12}>
             {chat.selected.value}

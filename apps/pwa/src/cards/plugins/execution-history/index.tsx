@@ -56,13 +56,13 @@ const History = mot<{ context: MessageContext }>(({ signal, onMount }) => {
       <Dialog title="执行过程" wide onClose={() => context.show()}>
         {data?.incomplete && <Txt muted>部分记录未保存或已截断。</Txt>}
         {data?.items.map((item) => (
-          <Column key={item.seq} gap={4}>
+          <Column key={item.seq} className="gap-1">
             <Txt muted fontSize={12}>
               {clock(item.at)} · 第 {item.run} 次执行
             </Txt>
             {item.detail ? (
               <Disclosure title={item.title} status={item.failed ? '失败' : undefined}>
-                <Column gap={4}>
+                <Column className="gap-1">
                   {item.detail.match(/[\s\S]{1,1600}/gu)!.map((piece, index) => (
                     <Txt key={index} selectable mono fontSize={12}>
                       {piece}
@@ -78,7 +78,7 @@ const History = mot<{ context: MessageContext }>(({ signal, onMount }) => {
         {loading.value ? (
           <Txt muted>正在读取执行过程…</Txt>
         ) : error.value ? (
-          <Column gap={6}>
+          <Column className="gap-1.5">
             <Txt muted>执行记录暂不可用或已过期。</Txt>
             <Button small onClick={() => void load(data?.next ?? 0)}>
               重试

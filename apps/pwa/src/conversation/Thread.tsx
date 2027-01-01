@@ -39,21 +39,19 @@ const Waiting = mot<{ stop?: () => void }>(({ signal, onMount }) => {
     return () => clearInterval(timer)
   })
   return ({ stop }) => (
-    <Column gap={6}>
-      <Row gap={8} alignItems="center">
+    <Column className="gap-1.5">
+      <Row className="gap-2 items-center">
         <Control
           component={Spinner}
           props={{ theme: themeOf('outline') }}
-          width={18}
-          height={18}
-          flexShrink={0}
+          className="w-[18px] h-[18px] shrink-0"
         />
         <Txt muted fontSize={13}>
           等待模型响应…
         </Txt>
       </Row>
       {seconds.value >= 10 && (
-        <Row gap={8} alignItems="center">
+        <Row className="gap-2 items-center">
           <Txt muted fontSize={12}>
             已等待 {seconds.value} 秒
           </Txt>
@@ -84,7 +82,7 @@ export function Answer({
   const c = palette.value
   const again = retry || resume || (!errorText && error === 'TIMEOUT')
   return (
-    <Column gap={8}>
+    <Column className="gap-2">
       {content.length > 0 && (
         <Markdown
           key="text"
@@ -96,8 +94,8 @@ export function Answer({
       {approval && <ApprovalControl key={approval.id} request={approval} vote={vote} />}
       {status === 'running' && !content && <Waiting key="waiting" stop={stop} />}
       {error && (
-        <Column key="failure" gap={6} alignItems="start">
-          <Row gap={8}>
+        <Column key="failure" className="gap-1.5 items-start">
+          <Row className="gap-2">
             <Icon icon={CircleAlert} color={c.err} />
             <Txt fontSize={13} color={c.err} flexShrink={1}>
               {errorText ?? errors.get(error) ?? '连接中断，请检查 Being'}
