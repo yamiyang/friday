@@ -198,11 +198,11 @@ export const TextTap = mot<
   Omit<TapProps, 'children' | 'disabled'> & { renderLabel: (color: string) => Children }
 >(({ signal }) => {
   const hovered = signal(false)
-  return ({ renderLabel, ...props }) => {
+  return ({ renderLabel, color, ...props }) => {
     const c = palette.value
     return (
       <Tap {...props} variant="text" onHoverChange={(value) => (hovered.value = value)}>
-        {renderLabel(hovered.value ? c.fg : c.muted)}
+        {renderLabel(hovered.value ? c.fg : (color ?? c.muted))}
       </Tap>
     )
   }

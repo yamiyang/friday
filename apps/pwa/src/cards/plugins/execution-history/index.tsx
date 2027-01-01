@@ -6,6 +6,7 @@ import { Dialog } from '../../../components/Dialog'
 import { Button, Disclosure, TextTap, Txt } from '../../../components/ui'
 import { postPersonal } from '../../../personal'
 import { clock } from '../../../lib/format'
+import { palette } from '../../../theme'
 
 const schema = z.object({
   items: z.array(
@@ -111,6 +112,7 @@ export default {
       <TextTap
         key="execution-history"
         label={label}
+        color={palette.value.subtle}
         paddingLeft={4}
         paddingRight={4}
         renderLabel={(color) => (
