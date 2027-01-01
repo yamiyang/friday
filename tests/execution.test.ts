@@ -10,6 +10,9 @@ import { redactor } from '../apps/bridge/src/recording'
 const ids = { turnId: randomUUID(), userId: randomUUID(), messageId: randomUUID(), createdAt: 42 }
 const redact = redactor('secret-value', 'private-token')
 const call = { id: 'call', name: 'read', args: { file: 'secret-value' } }
+test('a turn without an API key redacts only the browser token and keeps its text', () => {
+  expect(redactor('', 'private-token')('kept text private-token')).toBe('kept text [redacted]')
+})
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'execution-'))
   const store = openAgentStore(root)

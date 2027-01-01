@@ -48,6 +48,7 @@ The launcher binds to loopback. A single-use fragment ticket delivered by the la
 | GET /local/v1/boards | Follow the boards of every owned Being as newline-delimited JSON |
 | POST /local/v1/boards | Save one board of a Being or, without a board, read the Being again |
 | POST /local/v1/history | List, read or delete a Chat transcript. Deleting also ends the conversation in Being |
+| POST /local/v1/plans | List subscription account providers, connect or disconnect an account, list models and assign an account and model to a Being |
 | POST /local/v1/model | Save a Chat provider override |
 | POST /local/v1/reset | Disconnect the provider |
 | POST /local/v1/inherit | Resume the configured local provider |

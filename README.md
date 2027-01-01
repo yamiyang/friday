@@ -71,3 +71,7 @@ Open [localhost:8080](http://localhost:8080). The shared server starts with mess
 **Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Harness](https://github.com/yamiyang/friday-harness) runs the tools and checks permissions. The personal edition uses [Friday Being Client](vendor/README.md) to open the same SQLite store as the Being CLI. The shared server only serves the web app and relay.
 
 [Architecture](docs/architecture.md) · [Development and browser tests](docs/development.md) · [Roadmap](docs/roadmap.md)
+
+### Use a subscription plan
+
+In a saved Being's settings, open the subscription section (**ChatGPT 订阅** for the built-in ChatGPT provider). Connect through the provider, then choose an account and an available model for that Being. The local Friday Being CLI shares the same account and selection. A plan powers direct conversations you start. The local host keeps credentials and enforces the provider's request budget. Account providers are plugins, so another provider appears in the same section once registered. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)

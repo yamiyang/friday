@@ -25,8 +25,15 @@ export type StreamEvent =
 export function redactor(apiKey: string, token: string) {
   const literal = apiKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const key =
-    apiKey.length > 8 ? apiKey : new RegExp('(?<![a-zA-Z0-9_])' + literal + '(?![a-zA-Z0-9_])', 'g')
-  return (value: string) => value.replaceAll(token, '[redacted]').replaceAll(key, '[redacted]')
+    apiKey.length > 8
+      ? apiKey
+      : apiKey
+        ? new RegExp('(?<![a-zA-Z0-9_])' + literal + '(?![a-zA-Z0-9_])', 'g')
+        : undefined
+  return (value: string) =>
+    key
+      ? value.replaceAll(token, '[redacted]').replaceAll(key, '[redacted]')
+      : value.replaceAll(token, '[redacted]')
 }
 
 // A provider can embed hidden tags in ordinary output. Never persist a partial block.

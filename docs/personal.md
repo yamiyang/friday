@@ -55,6 +55,12 @@ The launcher reads the OpenAI-compatible provider in `~/.friday/config.json`, in
 
 A previously saved Chat model still takes precedence. Choose the local Friday configuration in model settings to return to the inherited provider. A manual override changes the destination for personal turns and native reviews. Only use a provider you trust with the conversation and any recalled content. Clearing the override does not change the CLI profile.
 
+## Use a subscription plan
+
+In a saved Being's settings, open **ChatGPT 订阅** (the built-in ChatGPT provider; other registered providers appear in the same section). Select **Continue with ChatGPT** to open the OpenAI authorization page, then choose the account and model for that Being. The choice belongs to one Being and is stored in `~/.friday/being/plans.sqlite`, so `friday-being` and Chat share the same accounts and selection.
+
+The plan powers conversations you start in Chat. The local host keeps the credential and enforces the provider's request budget; a turn that exceeds it reports a budget error instead of switching provider. A saved Chat model still takes precedence, and **恢复默认模型** removes the plan selection. **断开账号** removes the stored account. Only connect a plan you trust with the conversation and any recalled content. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)
+
 ## One Being across two clients
 
 Create a Being from the new chat menu or choose an existing one. Its exact name selects the CLI identity under the same operating system account. For a Being named River, these commands use the same private store as Chat.
@@ -105,6 +111,7 @@ The paired profile prepares each Being’s messaging address automatically. Open
 | ------------------------------- | ------------------------------------------------------------------------ |
 | `~/.friday/being/runtime.sqlite` | Owner turn IDs, input fingerprints, tool receipt states and final replies |
 | `~/.friday/being/memory.sqlite` | Native identity, memories, conversations, lifecycle, Psyche and accounts |
+| `~/.friday/being/plans.sqlite`   | Subscription accounts, credentials and per-Being selections |
 | `~/.friday-chat/agent.db`       | Browser-scoped settings, Being keys and contacts, encrypted transcripts  |
 | `~/.friday-chat/messages.db`    | Relay envelopes for encrypted conversations                              |
 

@@ -1,6 +1,7 @@
 import { Column, component, Row, Textarea } from '@kinyo/ui'
 import { ChevronRight, Link2 } from 'lucide'
 import { Alert, Avatar, Button, Card, Field, Icon, Line, TabBar, Tap, Txt } from './components/ui'
+import { PlanSettings } from './PlanSettings'
 import { BodyPanel } from './BodySettings'
 import type { SettingsTab } from './model'
 import {
@@ -256,6 +257,8 @@ function AgentEditor({
   back,
   edit,
   submit,
+  settings,
+  planChanged,
 }: {
   key?: string
   draft: AgentProfile
@@ -264,6 +267,8 @@ function AgentEditor({
   back: () => void
   edit: (draft: AgentProfile) => void
   submit: () => void
+  settings: PersonalState
+  planChanged: (state: PersonalState) => void
 }) {
   return (
     <Column className="gap-3">
@@ -321,6 +326,14 @@ function AgentEditor({
         </Button>
       )}
       {saved && <BodyPanel key="bodies" agent={draft} />}
+      {saved && (
+        <PlanSettings
+          key="plans"
+          agent={draft}
+          selected={settings.plans?.[draft.id]}
+          update={planChanged}
+        />
+      )}
     </Column>
   )
 }
@@ -399,6 +412,8 @@ export const PersonalSettings = component<Props>(({ signal }) => {
               chosen.value = draft
             }}
             submit={() => submitAgent(screen)}
+            settings={state}
+            planChanged={onChange}
           />
         )}
         {error.value && <Alert key="alert" text={error.value} />}

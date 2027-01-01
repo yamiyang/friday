@@ -2,6 +2,7 @@ import { HEX64 } from '../packages/core/src/index'
 import { randomUUID } from 'node:crypto'
 import {
   openLibrary,
+  openLocalPlans,
   validateProvider,
   type Connection,
   type ChannelSync,
@@ -190,6 +191,8 @@ export function createPersonal(
   const toolsFor = organizationTools(database.db)
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
+  let planStore: ReturnType<typeof openLocalPlans> | undefined
+  const planAccounts = () => (planStore ??= openLocalPlans(beingHome, Date.now, transport))
   const boards = createBoards(
     database.db,
     (store, id, session, create) => {
@@ -589,7 +592,7 @@ export function createPersonal(
   }
 
   /** Open a Being, or return nothing when all places are taken. */
-  function obtain(store: BrowserStore, selected: AgentProfile, model: Model, token: string) {
+  function obtain(store: BrowserStore, selected: AgentProfile, model: Model | null, token: string) {
     const { id } = selected
     const key = store.owner + ':' + id
     let entry = cache.get(key)
@@ -601,12 +604,12 @@ export function createPersonal(
         if (!idle) return
         evict(...idle)
       }
-      const provider = { ...providerFor(model), transport }
-      const person = library().open(selected, provider)
+      const provider = model ? { ...providerFor(model), transport } : undefined
+      const person = library().open(selected, provider, undefined, transport)
       const bridge = createBridge({
         send: (session, message, emit, signal, ids) =>
           boards.turn(store, id, session, async (note) => {
-            const redact = redactor(model.apiKey, token)
+            const redact = redactor(model?.apiKey ?? '', token)
             const trace = traces.start(
               { owner: store.owner, codec: store.codec, agent: id, session, turnId: ids.turnId },
               redact,
@@ -662,7 +665,7 @@ export function createPersonal(
           }),
         history: archive(store, id),
         token,
-        apiKey: model.apiKey,
+        apiKey: model?.apiKey ?? '',
       })
       entry = { owner: store.owner, id, personName: selected.name, person, bridge, live: new Set() }
     }
@@ -698,7 +701,8 @@ export function createPersonal(
       return
     }
     const model = activeModel(profile, agent)
-    if (!model) return reply(res, 409, { error: 'MODEL_REQUIRED' })
+    const plan = planAccounts().selected(selected.name)
+    if (!model && !plan) return reply(res, 409, { error: 'MODEL_REQUIRED' })
 
     let turn: { session: string; message: string; requestId?: string } | undefined
     if (action === 'run') {
@@ -725,7 +729,7 @@ export function createPersonal(
         managedChannels && (await sync(store)).find((item) => item.name === selected.name)
       return reply(res, 200, {
         name: selected.name,
-        model: model.model,
+        model: plan?.model ?? model!.model,
         tools: [
           ...(native ? native.tools : entry.person.tools),
           ...extraTools(selected.name, store.owner).flatMap(({ tools }) =>
@@ -777,7 +781,7 @@ export function createPersonal(
     const stop = proxy?.[2] === 'stop'
     const approval = proxy?.[2] === 'approve'
     const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer|organization)$/.exec(
+      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer|organization|plans)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !run && !approval && !attach && !stop) || req.method !== 'POST')
@@ -806,6 +810,57 @@ export function createPersonal(
       }
     }
     if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    if (action === 'plans') {
+      const accounts = planAccounts()
+      try {
+        if (body.op === 'providers') {
+          fields(body, ['op'])
+          return reply(res, 200, { providers: accounts.providers() })
+        }
+        if (body.op === 'list') {
+          fields(body, ['op'])
+          return reply(res, 200, { accounts: accounts.list() })
+        }
+        if (body.op === 'login') {
+          fields(body, ['op', 'provider', 'account'])
+          const { url } = await accounts.signIn(
+            text(body.provider, 64),
+            body.account === undefined ? undefined : text(body.account, 128),
+          )
+          return reply(res, 200, { url })
+        }
+        if (body.op === 'models') {
+          fields(body, ['op', 'provider', 'account'])
+          return reply(res, 200, {
+            models: await accounts.models(text(body.provider, 64), text(body.account, 128)),
+          })
+        }
+        if (body.op === 'disconnect') {
+          fields(body, ['op', 'provider', 'account'])
+          accounts.disconnect(text(body.provider, 64), text(body.account, 128))
+          return reply(res, 200, { ok: true })
+        }
+        if (body.op === 'clear') {
+          fields(body, ['op', 'agent'])
+          const profile = lookup(store.load(), agentId(body.agent))
+          check(profile)
+          accounts.select(profile.name, '', null, '')
+          return reply(res, 200, { ok: true })
+        }
+        fields(body, ['op', 'agent', 'provider', 'account', 'model'])
+        const profile = lookup(store.load(), agentId(body.agent))
+        check(body.op === 'select' && profile)
+        accounts.select(
+          profile.name,
+          text(body.provider, 64),
+          text(body.account, 128),
+          text(body.model, 128),
+        )
+        return reply(res, 200, { ok: true })
+      } catch {
+        return reply(res, 400, { error: 'PLAN_SETTINGS' })
+      }
+    }
     if (approval) {
       const { session, id, allow } = body
       if (
@@ -934,7 +989,14 @@ export function createPersonal(
       const latest = archive(store, id).latest()
       if (latest) heads[id] = latest
     }
+    const selections = Object.fromEntries(
+      next.agents.flatMap(({ id, name }) => {
+        const selected = planAccounts().selected(name)
+        return selected ? [[id, selected]] : []
+      }),
+    )
     reply(res, 200, {
+      ...(Object.keys(selections).length > 0 && { plans: selections }),
       ...(Object.keys(heads).length > 0 && { history: heads }),
       model: model && { baseURL: model.baseURL, model: model.model },
       agents: action === 'agents' ? [...roster, next.agents.at(-1)!] : roster,
@@ -952,6 +1014,7 @@ export function createPersonal(
       await Promise.all(retiring)
       database.close()
       traces.close()
+      planStore?.close()
       native?.close()
     },
   }
