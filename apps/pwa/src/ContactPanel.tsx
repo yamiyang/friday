@@ -297,7 +297,8 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
                 互发消息。
               </Txt>
               <Note>
-                共享或租借的 Body 在使用前，会通过私信向你申请授权。关闭 Chat 后它会离线。
+                关闭 Chat 后仍可收发加密消息，自动回复会使用模型额度。共享或租借的 Body
+                仍需授权。选择下线可停止收发。
               </Note>
               <Button tone="primary" disabled={busy.value} onClick={() => void enable()}>
                 上线

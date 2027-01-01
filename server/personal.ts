@@ -3,6 +3,7 @@ import {
   openLibrary,
   validateProvider,
   type Connection,
+  type ChannelSync,
   type runtimeClient,
 } from 'friday-being/client'
 import { executionTrace } from './agent-host/execution-trace'
@@ -35,6 +36,7 @@ type Binding = {
 }
 type Launch = { host: string; port: number; origin: string; db: string; relay?: string }
 export type PersonalOptions = {
+  managedChannels?: boolean
   runtime?: ReturnType<typeof runtimeClient>
   transport?: typeof fetch
   maxBridges?: number
@@ -151,6 +153,7 @@ export function createPersonal(
   launch: Launch,
   {
     runtime,
+    managedChannels,
     transport = fetch,
     maxBridges = 64,
     agent,
@@ -326,6 +329,47 @@ export function createPersonal(
   const relay = launch.relay ?? launch.origin.replace(/^http/, 'ws') + '/relay'
   const books = (store: BrowserStore, id: string) =>
     contactBook(database.db, store.owner, id, store.codec)
+  function providerFor(model: Model) {
+    return {
+      baseURL: model.baseURL,
+      apiKey: model.apiKey,
+      model: model.model,
+      ...(model === agent
+        ? {
+            stream: agent.stream,
+            tokenParameter: agent.tokenParameter,
+            timeoutMs: agent.timeoutMs,
+          }
+        : {}),
+    }
+  }
+
+  async function sync(store: BrowserStore, settle?: ChannelSync['settle']) {
+    const profile = store.load()
+    const model = activeModel(profile, agent)
+    const entries = profile.agents.flatMap((identity) => {
+      const book = books(store, identity.id).load()
+      if (!model || !book || book.off) return []
+      const { mode, ...limits } = library().open(identity).restrictions
+      return [
+        {
+          identity,
+          model: providerFor(model),
+          cwd: process.cwd(),
+          ...limits,
+          noBody: mode === '--no-body',
+          config: {
+            directory: dirname(launch.db),
+            owner: store.owner,
+            agent: identity.id,
+            book,
+            relay,
+          },
+        },
+      ]
+    })
+    return runtime!.call({ op: 'channels', scope: launch.db, owner: store.owner, entries, settle })
+  }
   async function link(store: BrowserStore, key: string, entry: Entry) {
     // The previous instance must let go of its tasks and its mailbox first.
     await Promise.all(retiring)
@@ -334,10 +378,10 @@ export function createPersonal(
     entry.connection = await entry.person.connect(connectOptions(book, book.load()!, relay))
   }
   /**
-   * Bring every enabled Being online. A connection belongs to its open Being, so it ends with
-   * eviction, a new model, a new pairing or the end of this process.
+   * Embedded hosts without a runtime own their connections until eviction or process exit.
    */
   function connect(store: BrowserStore, token: string) {
+    if (managedChannels) return
     const profile = store.load()
     const model = activeModel(profile, agent)
     return Promise.allSettled(
@@ -362,19 +406,30 @@ export function createPersonal(
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
-    if (!lookup(profile, id)) return reply(res, 404, { error: 'NOT_FOUND' })
+    const selected = lookup(profile, id)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
     const key = store.owner + ':' + id
     const book = books(store, id)
     let next
+    let settled: Awaited<ReturnType<typeof sync>> | undefined
     try {
       const { op, contact, task, succeeded, text: result } = input
       if (op === 'read') fields(input, ['op'])
       else if (op === 'settle') {
         fields(input, ['op', 'contact', 'task', 'succeeded', 'text'])
         check(typeof succeeded === 'boolean')
-        await cache
-          .get(key)!
-          .connection!.settle(text(contact, 2048), text(task, 64), succeeded, text(result, 4096))
+        if (managedChannels)
+          settled = await sync(store, {
+            name: selected.name,
+            contact: text(contact, 2048),
+            task: text(task, 64),
+            succeeded,
+            text: text(result, 4096),
+          })
+        else
+          await cache
+            .get(key)!
+            .connection!.settle(text(contact, 2048), text(task, 64), succeeded, text(result, 4096))
       } else next = changeBook(book.load(), input)
     } catch (error) {
       return (error as Error).message === 'NOT_ENABLED'
@@ -389,12 +444,19 @@ export function createPersonal(
     }
     const saved = book.load()
     if (!saved) return reply(res, 200, { enabled: false })
-    const connection = cache.get(key)?.connection
+    const connection = managedChannels
+      ? (settled ?? (await sync(store))).find((item) => item.name === selected.name)
+      : cache.get(key)?.connection
     reply(res, 200, {
       enabled: true,
       online: !!connection,
       ...publicBook(saved),
-      uncertain: (connection?.uncertain() ?? []).map(({ principal, task }) => ({
+      uncertain: (connection
+        ? typeof connection.uncertain === 'function'
+          ? connection.uncertain()
+          : connection.uncertain
+        : []
+      ).map(({ principal, task }) => ({
         contact: principal,
         task: task.id,
         // Only plain text is accepted from contacts.
@@ -468,19 +530,7 @@ export function createPersonal(
         if (!idle) return
         evict(...idle)
       }
-      const provider = {
-        baseURL: model.baseURL,
-        apiKey: model.apiKey,
-        model: model.model,
-        transport,
-        ...(model === agent
-          ? {
-              stream: agent.stream,
-              tokenParameter: agent.tokenParameter,
-              timeoutMs: agent.timeoutMs,
-            }
-          : {}),
-      }
+      const provider = { ...providerFor(model), transport }
       const person = library().open(selected, provider)
       const bridge = createBridge({
         send: (session, message, emit, signal, ids) =>
@@ -515,6 +565,7 @@ export function createPersonal(
                           ...task,
                           message,
                           identity: selected,
+                          device: store.owner,
                           model: provider,
                           cwd: process.cwd(),
                           ...person.restrictions,
@@ -541,7 +592,7 @@ export function createPersonal(
     return entry
   }
 
-  function route(
+  async function route(
     res: ServerResponse,
     token: string,
     id: string,
@@ -590,8 +641,15 @@ export function createPersonal(
 
     const entry = obtain(store, selected, model, token)
     if (!entry) return reply(res, 429, { error: 'AGENT_LIMIT' })
-    if (!turn)
-      return reply(res, 200, { name: selected.name, model: model.model, tools: entry.person.tools })
+    if (!turn) {
+      const native =
+        managedChannels && (await sync(store)).find((item) => item.name === selected.name)
+      return reply(res, 200, {
+        name: selected.name,
+        model: model.model,
+        tools: native ? native.tools : entry.person.tools,
+      })
+    }
     if (entry.bridge.busy() || entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
     entry.live.add(res)
     res.once('close', () => entry.live.delete(res))
@@ -750,6 +808,7 @@ export function createPersonal(
       invalidate(previous, next)
       for (const { id } of next.agents.slice(previous.agents.length)) boards.announce(store, id)
     }
+    if (managedChannels) await sync(store)
     const heads: Record<string, unknown> = {}
     for (const { id } of next.agents) {
       const latest = archive(store, id).latest()

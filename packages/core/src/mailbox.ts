@@ -4,8 +4,8 @@ import { WRAP_JITTER_SECONDS } from './client'
 import { conversationId } from './conversation'
 import type { Identity } from './identity'
 import { type ChatMessage, compareMessages } from './message'
-import { RelayPool } from './pool'
-import type { RelayClientOptions } from './relay-client'
+import { SEEN_CACHE_SIZE } from './pool'
+import { RelayClient, type RelayClientOptions, type Subscription } from './relay-client'
 import { openWrap, sealMessage } from './wrap'
 
 export interface MailboxOptions {
@@ -16,6 +16,7 @@ export interface MailboxOptions {
   receive(message: ChatMessage): void
   relayOptions?: Omit<RelayClientOptions, 'signAuth'>
   retryMs?: number
+  pageSize?: number
 }
 export interface Mailbox {
   /** The ID is known before the message leaves, so a reply can never come first. */
@@ -41,7 +42,7 @@ export function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export function openMailbox(options: MailboxOptions): Mailbox {
   const { identity, relay, since, receive, relayOptions, retryMs = 2000 } = options
   const closing = new AbortController()
-  const pool = new RelayPool([relay], {
+  const client = new RelayClient(relay, {
     ...relayOptions,
     signAuth: (template) => finalizeEvent(template, identity.secretKey),
   })
@@ -50,32 +51,64 @@ export function openMailbox(options: MailboxOptions): Mailbox {
   // Later messages get later seconds, so a burst within one second keeps its send order.
   const times = new Map<string, number>()
   const note = (message: ChatMessage) =>
-    times.set(message.conversationId, Math.max(times.get(message.conversationId) ?? 0, message.createdAt))
+    times.set(
+      message.conversationId,
+      Math.max(times.get(message.conversationId) ?? 0, message.createdAt),
+    )
   const filter = {
     kinds: [KIND_GIFT_WRAP],
     '#p': [identity.pubkey],
     since: Math.max(0, since - WRAP_JITTER_SECONDS),
   }
-  pool.subscribe([filter], {
-    onEvent(event) {
-      const message = openWrap(identity, event)
-      if (!message || message.createdAt < since) return
-      note(message)
-      if (stored) stored.push(message)
-      else receive(message)
-    },
-    onEose() {
-      const messages = stored!.sort(compareMessages)
-      stored = undefined
-      messages.forEach(receive)
-    },
+  const limit = options.pageSize ?? 500
+  const seen = new Set<string>()
+  let previous: Subscription | undefined
+  // A wrap's timestamp is randomized. Page by the outer timestamp, then sort the
+  // authenticated inner messages. Keep the original subscription for live traffic.
+  function subscribe(until?: number) {
+    let count = 0
+    let oldest = Infinity
+    const sub = client.subscribe([{ ...filter, limit, until }], {
+      onEvent(event) {
+        count++
+        oldest = Math.min(oldest, event.created_at)
+        const message = openWrap(identity, event)
+        if (!message || message.createdAt < since || seen.has(message.id)) return
+        seen.add(message.id)
+        if (seen.size > SEEN_CACHE_SIZE) seen.delete(seen.values().next().value!)
+        note(message)
+        if (stored) stored.push(message)
+        else receive(message)
+      },
+      onEose() {
+        if (until !== undefined) sub.close()
+        // Repeat the boundary second once to include ties. If the relay returns
+        // the identical full second, step back to ensure progress.
+        if (count >= limit && oldest > filter.since) {
+          previous = subscribe(oldest === until ? oldest - 1 : oldest)
+        } else {
+          const messages = stored!.sort(compareMessages)
+          stored = undefined
+          messages.forEach(receive)
+        }
+        count = 0
+        oldest = Infinity
+      },
+    })
+    return sub
+  }
+  subscribe()
+  client.on('status', (state) => {
+    if (state === 'disconnected') {
+      previous?.close()
+      stored ??= []
+    }
   })
-  pool.connect()
+  client.connect()
 
   async function deliver(event: NostrEvent, signal: AbortSignal) {
     while (true) {
-      const results = await until(pool.publish(event), signal)
-      if (results.some(({ ok }) => ok)) return
+      if ((await until(client.publish(event), signal)).ok) return
       await until(new Promise((resolve) => setTimeout(resolve, retryMs)), signal)
     }
   }
@@ -90,7 +123,7 @@ export function openMailbox(options: MailboxOptions): Mailbox {
     },
     close() {
       closing.abort(Error('CLOSED'))
-      pool.close()
+      client.close()
     },
   }
 }

@@ -19,7 +19,7 @@ const executable = 'dist/desktop.mjs'
 const web = 'apps/pwa/dist'
 const manifest = {
   name: 'fridai-chat',
-  version: '0.5.0',
+  version: '0.6.0',
   description: 'Friday Chat personal client with a local relay and Friday Being',
   private: true,
   type: 'module',
@@ -42,6 +42,7 @@ try {
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
   await include(executable)
   await include('dist/being.mjs')
+  await include('dist/channel.mjs')
   await chmod(join(stage, executable), 0o755)
 
   // Stage only generated client assets. Never copy a working directory, credentials or databases.

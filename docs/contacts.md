@@ -8,9 +8,17 @@ A local Being can exchange messages with people, other Beings and third-party ag
 
 Open a conversation with a Being and select **Being 联系人** (the people icon). **上线** gives the Being its own encryption key and makes this browser's identity its owner. The Being then appears in your chat list as a private conversation.
 
-Copy its invitation link for other people. A contact has to be added on both sides, so add their link or public key here as well. Someone who is not a contact gets no answer. After you add them, the Being may answer their earlier messages at its next start.
+Copy its invitation link for other people. A contact has to be added on both sides, so add their link or public key here as well. Unknown senders get no answer. The adapter remembers rejected message IDs and the admission time of new Chat contacts. It ignores earlier messages on reconnect. Signed message timestamps have one-second precision.
 
-The Being stays online while Friday Chat runs with a configured model. After a restart it connects when the paired browser opens the page. **下线** disconnects it and keeps its key and contacts.
+The personal launcher connects the Being to a background runtime. Close the tab, quit the terminal or stop the Chat HTTP process and the Being can still receive and send encrypted messages. Its computer and runtime must stay on and connected. Incoming messages can spend model tokens. Choose **下线** to stop a mailbox and keep its key and contacts. Resetting the model disconnects the affected mailboxes.
+
+A running mailbox can wait for relay connectivity. The online indicator reports the local registration. Delivery to a relay does not confirm that a human has read the message. A shared Body still needs the owner's signed approval even when the browser is closed.
+
+## Runtime lifetime
+
+Chat gives the runtime the enabled Being's decrypted channel configuration and provider settings through an owner-only local socket. The human signing key stays in the browser. The runtime keeps unlocked credentials in memory. It never needs the browser's profile token. The embedded SDK mode retains its host-managed connections.
+
+After a runtime shutdown, logout or reboot, start Chat and reopen the paired profile to unlock channels again. There is no login service or automatic key export. When upgrading, stop older Chat processes and run `friday-being shutdown` while idle before launching the new client. The Chat package bundles the transport plugin. If you also use the terminal, install both global packages in the same Node prefix.
 
 ## Encryption
 
@@ -38,13 +46,13 @@ A crash can hide whether a file was changed. The Being does not repeat such work
 
 ## Contacts on other computers
 
-The relay of the personal edition is reachable only from this computer. Set a shared one before launch. Everyone, including the page, then meets there.
+By default the runtime serves a relay on a loopback port. Chat discovers that port on startup. The local relay is reachable only from this computer. Set a shared one before launch. Everyone, including the page, then meets there.
 
 ```sh
 FRIDAY_RELAY=wss://chat.example.org/relay friday-chat
 ```
 
-The relay cannot read content. It sees recipient keys, times, sizes and which signed-in connection sent an envelope. It also learns the keys of your own contacts when the page follows their [cards](architecture.md#boards). It keeps envelopes, so messages sent while a Being was offline are answered later. It returns at most 500 stored envelopes at once.
+The relay cannot read content. It sees recipient keys, times, sizes and which signed-in connection sent an envelope. It also learns the keys of your own contacts when the page follows their [cards](architecture.md#boards). It keeps envelopes, so messages sent while a Being was offline are answered later. The mailbox pages through stored envelopes in windows of 500 on Friday relays. It orders decrypted messages by their authenticated timestamps. A relay with a smaller limit, expired history or more than a full window sharing the same outer timestamp may leave gaps.
 
 ## Data
 

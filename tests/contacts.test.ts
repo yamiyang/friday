@@ -180,15 +180,15 @@ test('contacts are checked, saved, removed and kept across a restart', async () 
   await soon(async () => expect((await again.contacts({ op: 'read' })).online).toBe(true))
   expect(await again.contacts({ op: 'read' })).toEqual({ ...renamed, self })
   await annie.box.send(self, { text: 'back' }).sent
-  // The relay still had the message from before Ann was a contact, so it is answered as well.
-  await soon(() => expect(annie.texts()).toEqual(['hello', 'hello', 'hello']))
-  expect(again.transport).toHaveBeenCalledTimes(2)
+  // Reconnecting must not turn a pre-acceptance message into a new instruction.
+  await soon(() => expect(annie.texts()).toEqual(['hello', 'hello']))
+  expect(again.transport).toHaveBeenCalledTimes(1)
 
   const removed = await again.contacts({ op: 'remove', id: ann.identity.pubkey })
   expect(removed.contacts).toHaveLength(1)
   await annie.box.send(self, { text: 'still there?' }).sent
   await new Promise((resolve) => setTimeout(resolve, 200))
-  expect(again.transport).toHaveBeenCalledTimes(2)
+  expect(again.transport).toHaveBeenCalledTimes(1)
 
   expect(await again.contacts({ op: 'disable' })).toEqual({ ...removed, online: false, off: true })
   expect(await enable(again, boss.identity)).toMatchObject({ online: true, self })
@@ -533,4 +533,127 @@ test('people on other computers meet at a shared relay', async () => {
   await soon(() => expect(boss.texts()).toEqual(['hello']))
   const page = await (await fetch(host.base)).text()
   expect(page).toContain(`<meta name="friday-relay" content="${shared.relay}">`)
+})
+
+import { createAdapter } from '../server/channel'
+import { listenRuntime, runtimeClient } from 'friday-being/client'
+test('a paired Being receives and replies over encrypted relay after the Chat HTTP server exits', async () => {
+  const root = await folder()
+  const shared = await start()
+  const transport = vi.fn<typeof fetch>(async () => say('offline assistant'))
+  const service = await listenRuntime(root, {}, transport, createAdapter())
+  clean.push(service.close)
+  const runtime = runtimeClient(root)
+  const host = await start({ runtime, managedChannels: true }, root, { FRIDAY_RELAY: shared.relay })
+  await host.setup(river)
+  const boss = human(shared)
+  const { self } = await enable(host, boss.identity)
+  await host.stop()
+  await boss.box.send(self, { text: 'still there?' }).sent
+  await vi.waitFor(() => expect(boss.texts()).toContain('offline assistant'), { timeout: 1500 })
+  expect(transport).toHaveBeenCalledOnce()
+  expect(host.transport).not.toHaveBeenCalled()
+})
+
+test('the default runtime relay lives through HTTP restarts and can be taken offline explicitly', async () => {
+  const root = await folder()
+  const transport = vi.fn<typeof fetch>(async () => say('reply after close'))
+  const service = await listenRuntime(root, {}, transport, createAdapter())
+  clean.push(service.close)
+  const runtime = runtimeClient(root)
+  const relay = await runtime.call({ op: 'relay', path: join(root, 'data', 'messages.db') })
+  expect(await runtime.call({ op: 'relay', path: join(root, 'data', 'messages.db') })).toBe(relay)
+  expect(relay).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/relay$/)
+  const open = () => start({ runtime, managedChannels: true }, root, { FRIDAY_RELAY: relay })
+  const host = await open()
+  await host.setup(river)
+  const boss = human({ ...host, relay })
+  const { self } = await enable(host, boss.identity)
+  await host.stop()
+  await boss.box.send(self, { text: 'when chat is closed' }).sent
+  await soon(() => expect(boss.texts()).toEqual(['reply after close']))
+  const next = await open()
+  await next.ask('state')
+  expect(await next.contacts({ op: 'read' })).toMatchObject({ online: true, self })
+  expect(await next.contacts({ op: 'disable' })).toMatchObject({ online: false, self })
+  await next.stop()
+  await boss.box.send(self, { text: 'do not answer' }).sent
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(transport).toHaveBeenCalledOnce()
+})
+
+test('two runtime mailboxes exchange encrypted A2A after both Chat hosts have exited', async () => {
+  const relay = await start()
+  const boss = human(relay)
+  const register = async (agent: typeof river) => {
+    const root = await folder()
+    const transport = vi.fn<typeof fetch>()
+    const service = await listenRuntime(root, {}, transport, createAdapter())
+    clean.push(service.close)
+    const options = { runtime: runtimeClient(root), managedChannels: true }
+    const host = await start(options, root, { FRIDAY_RELAY: relay.relay })
+    await host.setup(agent)
+    const { self } = await enable(host, boss.identity, agent.id)
+    return { host, transport, self }
+  }
+  const a = await register(river)
+  const b = await register(ivy)
+  await a.host.contacts(friend({ pubkey: b.self } as Identity, 'Ivy', 'agent'))
+  await b.host.contacts(friend({ pubkey: a.self } as Identity, 'River', 'agent'), ivy.id)
+  const info = await fetch(a.host.base + '/local/' + river.id + '/v1/info', {
+    headers: { authorization: 'Bearer ' + token },
+  })
+  expect((await info.json()).tools).toContain('contact.send')
+  await a.host.stop()
+  await b.host.stop()
+  a.transport
+    .mockResolvedValueOnce(use('contact_send', { to: b.self, text: 'private ping' }))
+    .mockResolvedValueOnce(say('done'))
+  b.transport.mockResolvedValueOnce(say('private pong'))
+  await boss.box.send(a.self, { text: 'ask the other Being' }).sent
+  await soon(() => expect(boss.texts()).toEqual(['done']))
+  expect(String(b.transport.mock.calls[0]![1]!.body)).toContain('private ping')
+  expect(String(a.transport.mock.calls[1]![1]!.body)).toContain('private pong')
+  const db = new DatabaseSync(join(relay.root, 'data', 'messages.db'), { readOnly: true })
+  const envelopes = db.prepare('SELECT raw FROM events').all()
+  db.close()
+  expect(envelopes.length).toBeGreaterThan(3)
+  expect(JSON.stringify(envelopes)).not.toMatch(/private ping|private pong|ask the other Being/)
+})
+
+test('an unreachable local relay releases its store before a second attempt', async () => {
+  const root = await folder()
+  const adapter = createAdapter()
+  clean.push(() => adapter.close())
+  const spy = vi
+    .spyOn((await import('node:http')).Server.prototype, 'listen')
+    .mockImplementationOnce(() => {
+      throw Error('unavailable')
+    })
+  const path = join(root, 'messages.db')
+  try {
+    await expect(adapter.relay(path)).rejects.toThrow('unavailable')
+  } finally {
+    spy.mockRestore()
+  }
+  expect(await adapter.relay(path)).toMatch(/^ws:/)
+})
+
+test('managed channel settlement only accepts a real unresolved task', async () => {
+  const root = await folder()
+  const service = await listenRuntime(root, {}, vi.fn(), createAdapter())
+  clean.push(service.close)
+  const host = await start({ managedChannels: true, runtime: runtimeClient(root) }, root)
+  await host.setup(river)
+  const owner = createIdentity().identity
+  await enable(host, owner)
+  const response = await host.post('/local/v1/contacts', {
+    agent: river.id,
+    op: 'settle',
+    contact: owner.pubkey,
+    task: 'missing',
+    succeeded: true,
+    text: 'no',
+  })
+  expect(response.status).toBe(400)
 })

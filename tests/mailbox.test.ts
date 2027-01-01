@@ -111,3 +111,38 @@ it('stops trying when the caller leaves or the mailbox closes', async () => {
   await expect(open_).rejects.toThrow('CLOSED')
   relay = await startRelay({ host: '127.0.0.1', port: 0, store: records })
 })
+
+it('pages encrypted history past one relay window, then catches up again without redelivery', async () => {
+  const [alice, bob] = [person(), person()]
+  const send = async (index: number) => {
+    const { wraps } = sealMessage(
+      alice,
+      [bob.pubkey],
+      { text: String(index) },
+      { createdAt: 100 + index },
+    )
+    await records.save(wraps[0]!.event)
+  }
+  await relay.close()
+  const port = relay.port
+  const restart = () => startRelay({ host: '127.0.0.1', port, store: records, maxLimit: 2 })
+  relay = await restart()
+  for (let i = 0; i < 5; i++) await send(i)
+  const seen: string[] = []
+  const box = openMailbox({
+    identity: bob,
+    relay: relay.url,
+    since: 0,
+    pageSize: 2,
+    receive: (m) => seen.push(m.text),
+    relayOptions: { minBackoffMs: 25, maxBackoffMs: 50 },
+  })
+  boxes.add(box)
+  await vi.waitFor(() => expect(seen).toEqual(['0', '1', '2', '3', '4']), { timeout: 2500 })
+  await relay.close()
+  for (let i = 5; i < 9; i++) await send(i)
+  relay = await restart()
+  await vi.waitFor(() => expect(seen).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8']), {
+    timeout: 2500,
+  })
+})

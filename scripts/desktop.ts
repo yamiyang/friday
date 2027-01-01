@@ -98,6 +98,7 @@ async function main() {
       const worker = fileURLToPath(new URL('./being.mjs', import.meta.url))
       spawn(process.execPath, [worker, 'serve'], { detached: true, stdio: 'ignore' }).unref()
     })
+    if (!(await runtime.call({ op: 'hasChannels' }))) throw Error('NO_CHANNEL_ADAPTER')
     const host = await startChat(
       {
         HOST: '127.0.0.1',
@@ -105,10 +106,12 @@ async function main() {
         FRIDAY_CHAT_ORIGIN: origin,
         FRIDAY_PERSONAL: '1',
         FRIDAY_DB: resolve(home, 'messages.db'),
-        FRIDAY_RELAY: process.env.FRIDAY_RELAY,
+        FRIDAY_RELAY:
+          process.env.FRIDAY_RELAY ||
+          (await runtime.call({ op: 'relay', path: resolve(home, 'messages.db') })),
       },
       assets,
-      { agent: link?.agent, binding, runtime },
+      { agent: link?.agent, binding, runtime, managedChannels: true },
     )
     function stop() {
       process.off('SIGINT', stop)
@@ -126,9 +129,11 @@ async function main() {
     if (!noOpen) openBrowser(url)
   } catch (error) {
     console.error(
-      (error as NodeJS.ErrnoException)?.code === 'EADDRINUSE'
-        ? `端口 ${port} 已被占用，请用 friday-chat --port ${port === '8081' ? '8082' : '8081'} 切换端口。`
-        : 'Friday Chat 启动失败，请检查 应用文件和本地数据目录的权限。',
+      ['NO_CHANNEL_ADAPTER', 'BAD_REQUEST'].includes((error as Error).message)
+        ? '当前 Being Runtime 缺少加密通道。请在任务结束后执行 friday-being shutdown，再启动 friday-chat。'
+        : (error as NodeJS.ErrnoException)?.code === 'EADDRINUSE'
+          ? `端口 ${port} 已被占用，请用 friday-chat --port ${port === '8081' ? '8082' : '8081'} 切换端口。`
+          : 'Friday Chat 启动失败，请检查 应用文件和本地数据目录的权限。',
     )
     process.exitCode = 1
   }

@@ -34,6 +34,7 @@ export interface Book {
   created: number
   owner: string
   contacts: Contact[]
+  admitted?: Record<string, number>
   off?: true
 }
 export type BookStore = {
@@ -62,15 +63,23 @@ export function contactBook(
         'INSERT INTO contact_books VALUES(?,?,?) ON CONFLICT DO UPDATE SET payload=excluded.payload',
       ).run(owner, agent, codec.seal(label, book))
     },
-    state: {
-      since: () => load()!.created,
-      has: (id) =>
-        !!db
-          .prepare('SELECT 1 FROM answered WHERE owner=? AND agent=? AND id=?')
-          .get(owner, agent, id),
-      add: (id) =>
-        void db.prepare('INSERT OR IGNORE INTO answered VALUES(?,?,?)').run(owner, agent, id),
-    },
+    state: deliveryState(db, owner, agent, () => load()!.created),
+  }
+}
+export function deliveryState(
+  db: DatabaseSync,
+  owner: string,
+  agent: string,
+  since: () => number,
+): ChannelState {
+  return {
+    since,
+    has: (id) =>
+      !!db
+        .prepare('SELECT 1 FROM answered WHERE owner=? AND agent=? AND id=?')
+        .get(owner, agent, id),
+    add: (id) =>
+      void db.prepare('INSERT OR IGNORE INTO answered VALUES(?,?,?)').run(owner, agent, id),
   }
 }
 
@@ -155,6 +164,12 @@ export function changeBook(book: Book | undefined, input: Record<string, unknown
   const contacts = [...book.contacts]
   const index = contacts.findIndex(({ id }) => id === contact.id)
   contacts.splice(index < 0 ? contacts.length : index, 1, contact)
+  if (index < 0 && contact.channel === 'chat')
+    return {
+      ...book,
+      contacts,
+      admitted: { ...book.admitted, [contact.id]: Math.floor(Date.now() / 1000) },
+    }
   return { ...book, contacts }
 }
 
@@ -171,7 +186,11 @@ export function publicBook({ nsec, contacts, off }: Book) {
 }
 
 /** Everything a Being needs to talk. Contacts are read again for every message. */
-export function connectOptions(books: BookStore, book: Book, relay: string): ConnectOptions {
+export function connectOptions(
+  books: Pick<BookStore, 'load' | 'state'>,
+  book: Book,
+  relay: string,
+): ConnectOptions {
   const identity = importIdentity(book.nsec)
   const contacts = () => books.load()!.contacts
   const find = (id: string) => contacts().find((contact) => contact.id === id)
@@ -185,6 +204,7 @@ export function connectOptions(books: BookStore, book: Book, relay: string): Con
         identity,
         relay,
         kind: (id) => find(id)?.kind,
+        admitted: (id) => books.load()!.admitted?.[id] ?? book.created,
         state: books.state,
       }),
       webChannel({

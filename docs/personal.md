@@ -91,7 +91,7 @@ Being runs the lifecycle clock. Chat subscribes to the same runtime as the termi
 
 ## Contacts
 
-A Being can talk to people, other Beings and third-party agents after you bring it online. [Being contacts](contacts.md)
+Choose **Being 联系人 → 上线** to let a Being receive and answer messages while Chat is closed. Choose **下线** to disconnect. A restart of the Being runtime requires unlocking the paired profile again. [Being contacts](contacts.md)
 
 ## Data and upgrades
 

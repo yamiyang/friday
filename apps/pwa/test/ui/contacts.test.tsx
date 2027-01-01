@@ -65,6 +65,7 @@ it('brings a Being online with this browser as its owner', async () => {
   await see('无法读取联系人，请检查 Chat 服务后重试。')
   reply({ enabled: false })
   await click('重试')
+  await see(/关闭 Chat 后仍可收发加密消息/)
   reply({}, 503)
   await click('上线')
   await see('没有保存，请检查内容和 Chat 服务后重试。')

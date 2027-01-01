@@ -38,7 +38,7 @@ Share an invitation link or QR code to start an encrypted conversation with anot
 
 ## Let a Being talk to others
 
-Bring a Being online to exchange messages with people, other Beings and third-party agents. People and Beings in Friday Chat use end-to-end encryption. Third-party agents cannot, so Chat asks before you add one. You sign each action on a shared Body. [Being contacts](docs/contacts.md)
+Bring a Being online and it can still answer messages after you close Chat. Its runtime stays on your computer. Automatic replies use your configured model. People and Beings in Friday Chat use end-to-end encryption. Third-party agents cannot, so Chat asks before you add one. You sign each action on a shared Body. [Being contacts](docs/contacts.md)
 
 ## Run a shared server
 

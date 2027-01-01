@@ -30,6 +30,7 @@ const browserTicket = crypto.randomUUID()
 const binding = { owner: '', pair: vi.fn() }
 const basicOptions = {
   runtime: expect.any(Object),
+  managedChannels: true,
   agent: undefined,
   binding,
 }
@@ -41,7 +42,7 @@ const shell = Object.assign(new EventEmitter(), { unref: vi.fn() })
 beforeEach(() => {
   vi.resetModules()
   vi.resetAllMocks()
-  boot.mockResolvedValue({})
+  boot.mockResolvedValue({ call: vi.fn(async () => 'ws://127.0.0.1:7123/relay') })
   vi.mocked(runtime.cwd).mockReturnValue(resolve('.'))
   Object.assign(runtime, {
     argv: ['node', 'friday-chat'],
@@ -114,6 +115,7 @@ it('supports a custom home, environment port, --no-open and SIGTERM', async () =
   expect(startChat).toHaveBeenCalledWith(
     expect.objectContaining({
       PORT: '8700',
+      FRIDAY_RELAY: 'ws://127.0.0.1:7123/relay',
       FRIDAY_CHAT_ORIGIN: 'http://localhost:8700',
       FRIDAY_DB: join(home, 'messages.db'),
     }),
@@ -286,7 +288,7 @@ it.each(['--trust', '--workspace'])('rejects removed personal host flag %s', asy
 it('launches the bundled Being without forwarding command line inputs', async () => {
   boot.mockImplementation(async (_home, launch) => {
     launch()
-    return {}
+    return { call: vi.fn(async () => 'ws://127.0.0.1:7123/relay') }
   })
   await launch()
   expect(spawn).toHaveBeenCalledWith(
@@ -294,4 +296,22 @@ it('launches the bundled Being without forwarding command line inputs', async ()
     [expect.stringMatching(/being.mjs$/), 'serve'],
     { detached: true, stdio: 'ignore' },
   )
+})
+
+it.each(['NO_CHANNEL_ADAPTER', 'BAD_REQUEST'])(
+  'gives a safe upgrade hint when an older runtime returns %s',
+  async (reason) => {
+    boot.mockResolvedValue({ call: vi.fn().mockRejectedValue(Error(reason)) })
+    await launch()
+    expect(startChat).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('friday-being shutdown'))
+    expect(runtime.exitCode).toBe(1)
+  },
+)
+it('checks the Being plugin before connecting to an external relay', async () => {
+  runtime.env.FRIDAY_RELAY = 'wss://relay.example/relay'
+  boot.mockResolvedValue({ call: vi.fn(async () => false) })
+  await launch()
+  expect(startChat).not.toHaveBeenCalled()
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining('friday-being shutdown'))
 })

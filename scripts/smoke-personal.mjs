@@ -139,8 +139,13 @@ async function openProfile(browser, origin, entry = origin, storageState) {
     if (url.pathname.endsWith('/v1/approve')) approvals.push(req.postDataJSON())
     return route.continue()
   })
+  const html = await (await fetch(origin)).text()
+  const relay = html.match(
+    /<meta name="friday-relay" content="(ws:\/\/127\.0\.0\.1:\d+\/relay)">/,
+  )?.[1]
+  assert(relay, 'A runtime-owned relay must have its own loopback port')
   await context.routeWebSocket(
-    (url) => url.href !== origin.replace(/^http/, 'ws') + '/relay',
+    (url) => url.href !== relay,
     (socket) => {
       failures.push('Unexpected WebSocket endpoint')
       return socket.close()
@@ -217,7 +222,12 @@ async function launch(executable, environment, test, port) {
     const origin = 'http://localhost:' + port
     assert(String(output).includes(origin))
     assert(!String(output).includes(linkedKey), 'Provider key exposed in launch output')
-    await test(origin, String(output))
+    await test(origin, String(output), async () => {
+      const stopped = once(child, 'exit', { signal: AbortSignal.timeout(5000) })
+      child.kill()
+      await stopped
+      await assert.rejects(fetch(origin))
+    })
   } finally {
     for (const context of browser.contexts()) await context.close()
     if (child.exitCode === null && child.signalCode === null) {
@@ -334,70 +344,85 @@ try {
     }),
     { mode: 0o600 },
   )
-  await launch(executable, { ...env, FRIDAY_API_KEY: linkedKey }, async (origin, output) => {
-    const { page, initial } = await openProfile(browser, origin, ticket(output))
-    assert.equal(initial.agent, 'linked')
-    assert.equal(initial.agents[1].name, extra.name)
-    await row(page, 'Friday').click()
-    await send(page, 'hello again', 6)
-    assert.equal(calls.at(-1).auth, 'Bearer ' + linkedKey)
-    assert(!JSON.stringify(calls.at(-1)).includes('Weekend'))
-    await send(page, 'lookup directory', 8)
-    const directory = JSON.parse(calls[7].body.messages.at(-1).content)
-    assert.equal(directory.status, 'directory')
-    assert.deepEqual(directory.entries, [])
-    await send(page, 'Show the working directory', 10)
-    assert(calls[9].body.messages.at(-1).content.includes(scratch))
-    assert.deepEqual(approvals, [])
-    await send(page, 'missing note', 12)
-    const failure = calls[11].body.messages.at(-1)
-    assert.equal(failure.tool_call_id, 'call1')
-    assert.equal(JSON.parse(failure.content).error.code, 'UNAVAILABLE')
-    await checkFailedTool(page)
-    for (const allow of [true, false]) {
-      await submit(page, '消息', 'Print a test message')
-      await message(page, terminalNote).waitFor()
-      assert.equal(calls.length, allow ? 13 : 15)
-      await button(page, allow ? '允许一次' : '拒绝').click()
-      if (allow) {
-        await message(page, 'Local answer 14').waitFor()
-        assert.match(calls[13].body.messages.at(-1).content, /approved/)
-      } else {
-        await message(page, declined).waitFor()
-        assert.equal(calls.length, 15)
+  await launch(
+    executable,
+    { ...env, FRIDAY_API_KEY: linkedKey },
+    async (origin, output, stopHTTP) => {
+      const { page, initial } = await openProfile(browser, origin, ticket(output))
+      assert.equal(initial.agent, 'linked')
+      assert.equal(initial.agents[1].name, extra.name)
+      await row(page, 'Friday').click()
+      await send(page, 'hello again', 6)
+      assert.equal(calls.at(-1).auth, 'Bearer ' + linkedKey)
+      assert(!JSON.stringify(calls.at(-1)).includes('Weekend'))
+      await send(page, 'lookup directory', 8)
+      const directory = JSON.parse(calls[7].body.messages.at(-1).content)
+      assert.equal(directory.status, 'directory')
+      assert.deepEqual(directory.entries, [])
+      await send(page, 'Show the working directory', 10)
+      assert(calls[9].body.messages.at(-1).content.includes(scratch))
+      assert.deepEqual(approvals, [])
+      await send(page, 'missing note', 12)
+      const failure = calls[11].body.messages.at(-1)
+      assert.equal(failure.tool_call_id, 'call1')
+      assert.equal(JSON.parse(failure.content).error.code, 'UNAVAILABLE')
+      await checkFailedTool(page)
+      for (const allow of [true, false]) {
+        await submit(page, '消息', 'Print a test message')
+        await message(page, terminalNote).waitFor()
+        assert.equal(calls.length, allow ? 13 : 15)
+        await button(page, allow ? '允许一次' : '拒绝').click()
+        if (allow) {
+          await message(page, 'Local answer 14').waitFor()
+          assert.match(calls[13].body.messages.at(-1).content, /approved/)
+        } else {
+          await message(page, declined).waitFor()
+          assert.equal(calls.length, 15)
+        }
       }
-    }
-    await button(page, '主页').click()
-    await button(page, '梦境').click()
-    await page.getByText(/· 后台做梦$/).waitFor()
-    assert.equal(calls.length, 15)
-    await button(page, '关闭').click()
-    // Bring the Being online and talk to it through the encrypted relay instead of the local API.
-    const runs = sessions.length
-    await button(page, 'Being 联系人').click()
-    await button(page, '上线').click()
-    await page.getByText('在线', { exact: true }).waitFor()
-    await button(page, '关闭').click()
-    await button(page, 'Friday · 私信').click()
-    await submit(page, '消息', 'Private hello')
-    await message(page, 'Local answer 16').waitFor()
-    // A shared Body asks its owner in this conversation before it runs a command.
-    await submit(page, '消息', 'Print a test message')
-    await button(page, '允许这一次').click()
-    await message(page, 'Local answer 18').waitFor()
-    assert.match(calls[17].body.messages.at(-1).content, /approved/)
-    await page.locator('#stage p').filter({ hasText: '已允许' }).first().waitFor()
-    assert.equal(sessions.length, runs)
-    await page.reload()
-    await row(page, 'Friday').click()
-    await message(page, declined).waitFor()
-    // Only messages on screen are mirrored, so scroll back a little to the earlier failure.
-    await page.mouse.move(700, 350)
-    await page.mouse.wheel(0, -200)
-    await checkFailedTool(page)
-    await message(page, 'Local answer 12').waitFor()
-  })
+      await button(page, '主页').click()
+      await button(page, '梦境').click()
+      await page.getByText(/· 后台做梦$/).waitFor()
+      assert.equal(calls.length, 15)
+      await button(page, '关闭').click()
+      // Bring the Being online and talk to it through the encrypted relay instead of the local API.
+      const runs = sessions.length
+      await button(page, 'Being 联系人').click()
+      await button(page, '上线').click()
+      await page.getByText('在线', { exact: true }).waitFor()
+      await button(page, '关闭').click()
+      await button(page, 'Friday · 私信').click()
+      await submit(page, '消息', 'Private hello')
+      await message(page, 'Local answer 16').waitFor()
+      // A shared Body asks its owner in this conversation before it runs a command.
+      await submit(page, '消息', 'Print a test message')
+      await button(page, '允许这一次').click()
+      await message(page, 'Local answer 18').waitFor()
+      assert.match(calls[17].body.messages.at(-1).content, /approved/)
+      await page.locator('#stage p').filter({ hasText: '已允许' }).first().waitFor()
+      assert.equal(sessions.length, runs)
+      await page.reload()
+      await row(page, 'Friday').click()
+      await message(page, declined).waitFor()
+      // Only messages on screen are mirrored, so scroll back a little to the earlier failure.
+      await page.mouse.move(700, 350)
+      await page.mouse.wheel(0, -200)
+      await checkFailedTool(page)
+      await message(page, 'Local answer 12').waitFor()
+      await row(page, 'Friday · 私信').click()
+      await stopHTTP()
+      await submit(page, '消息', 'Still online?')
+      await message(page, 'Local answer 19').waitFor()
+      console.log('PASS  Encrypted round trip after the Chat process exited')
+    },
+  )
   if (process.env.CHECK_BEING_CLI) {
+    // Return to the same locked-channel state as the original parity fixture.
+    execFileSync(
+      process.execPath,
+      [join(prefix, 'lib/node_modules/fridai-chat/dist/being.mjs'), 'shutdown'],
+      { cwd: scratch, env },
+    )
     const cli = spawn('friday-being', ['run', 'hello again'], {
       cwd: scratch,
       env: { ...env, FRIDAY_API_KEY: linkedKey },
@@ -405,8 +430,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 19)
-    assert.deepEqual(calls[18], calls[5])
+    assert.equal(calls.length, 20)
+    assert.deepEqual(calls[19], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(

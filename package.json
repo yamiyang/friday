@@ -33,7 +33,7 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "friday-being": "file:vendor/friday-being-0.10.0-alpha.2.tgz",
+    "friday-being": "file:vendor/friday-being-0.10.0-alpha.3.tgz",
     "ws": "^8.22.0"
   }
 }

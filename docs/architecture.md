@@ -12,8 +12,9 @@ flowchart LR
     SDK --> H[Personal host]
     H --> A[(agent.db)]
     H --> C[friday-being/client]
-    H <-->|Encrypted envelopes for each Being| R
-    H -->|A2A over HTTPS| T[Third-party agent]
+    F <-->|Channel plugin| B[Background mailbox]
+    B <-->|Encrypted envelopes| R
+    B -->|A2A over HTTPS| T[Third-party agent]
     C --> F[Native Friday Being]
     CLI[Friday Being CLI] --> F
     F --> M[(memory.sqlite)]
@@ -29,6 +30,12 @@ The personal host resolves a browser conversation reference and forwards the ses
 Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. The personal server submits the owner intent once with a stable request ID. Being records the turn and runs it independently of the reader. Chat stores the transcript and forwards explicit approval or cancellation. After a server restart the host can reattach to a pending turn or read its final outcome. Being manages the model context independently of the Chat transcript.
 
 The [pinned Being package](../vendor/README.md) provides roster and timeline views and manages the same workspace policy used by its CLI. The shared Chat process loads neither the personal client nor the runtime.
+
+## Mailbox lifetime
+
+The packaged desktop launcher asks the native runtime for a loopback relay unless a shared relay is configured. It publishes the chosen endpoint in the page metadata. An unlocked browser profile registers enabled channels through an OS-account socket. The native runtime serializes channel changes, shares the execution lane with owner turns and retires replaced connections before attaching new ones. Closing the HTTP host leaves the channels running. A different paired device sends a replacement roster.
+
+The adapter uses the existing encrypted mailbox and signed approvals. The persistent answered index belongs to the browser and Being pair. The runtime journal receives no channel key or browser token. See [Being contacts](contacts.md) for shutdown, cost and reconnection behavior.
 
 ## Personal HTTP service
 

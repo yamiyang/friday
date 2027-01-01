@@ -24,6 +24,7 @@ export interface ContactChannelOptions {
   identity: Identity
   relay: string
   kind(contact: string): 'human' | 'agent' | undefined
+  admitted?(id: string): number
   state: ChannelState
   maxBytes?: number
 }
@@ -233,7 +234,6 @@ export function contactChannel(options: ContactChannelOptions): Channel {
   // Signatures from the owner of a Body
   const questions = new Map<string, { contact: string; finish(signature?: string): void }>()
   async function sign({ id, author }: ChatMessage, request: Authorization) {
-    if (state.has(id)) return
     state.add(id)
     const signature = await port.authorize(author, request).catch(() => undefined)
     await box.send(author, consentAnswer(signature), { replyTo: id }).sent
@@ -246,7 +246,12 @@ export function contactChannel(options: ContactChannelOptions): Channel {
   function receive(message: ChatMessage) {
     const { id, author, parts, replyTo } = message
     const speaker = kind(author)
-    if (!speaker) return
+    if (!speaker || message.createdAt < (options.admitted?.(author) ?? 0)) {
+      // Do not accept an earlier envelope after a contact is added or re-added.
+      state.add(id)
+      return
+    }
+    if (state.has(id)) return
     const decision = readAnswer(message)
     const question = decision && questions.get(replyTo!)
     if (question?.contact === author) question.finish(decision!.signature)
@@ -256,7 +261,7 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     if (incoming?.type === REPLY) reply(author, incoming.frame)
     else if (incoming) attempt(request(author, incoming.frame))
     // Agents never get an automatic answer to plain text, so two of them cannot talk forever.
-    if (speaker === 'agent' || parts || state.has(id)) return
+    if (speaker === 'agent' || parts) return
     const line = lines.get(author) ?? { active: 0, waiting: [] }
     lines.set(author, line)
     line.waiting.push(message)

@@ -23,6 +23,7 @@ await build({
   ...settings,
   entryPoints: {
     desktop: 'scripts/desktop.ts',
+    channel: 'server/channel.ts',
     being: 'node_modules/friday-being/bin/friday-being.mjs',
   },
   banner: {
