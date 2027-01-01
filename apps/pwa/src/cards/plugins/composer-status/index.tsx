@@ -1,6 +1,6 @@
 import { mot, Paint, Row } from 'motmot'
 import { ChevronRight } from 'lucide'
-import { Icon, Line, Tap } from '../../../components/ui'
+import { Icon, Line, TextTap } from '../../../components/ui'
 import { loadComposerState, type ComposerState } from '../../../personal'
 import { palette } from '../../../theme'
 
@@ -91,14 +91,20 @@ export const ComposerStatus = mot<Props>(({ signal, onMount }) => {
           </Line>
           <Line size={11} color={c.muted} flexShrink={0}>{`思考 ${effort}`}</Line>
         </Row>
-        <Tap label={`Body 权限，${body}`} onClick={props.onBody} maxWidth="40%" flexShrink={0}>
-          <Row className="h-8 items-center gap-1 min-w-0">
-            <Line size={11} color={c.muted} minWidth={0} flexShrink={1}>
-              {body}
-            </Line>
-            <Icon icon={ChevronRight} size={10} />
-          </Row>
-        </Tap>
+        <TextTap
+          label={`Body 权限，${body}`}
+          onClick={props.onBody}
+          maxWidth="40%"
+          flexShrink={0}
+          renderLabel={(color) => (
+            <Row className="h-8 items-center gap-1 min-w-0">
+              <Line size={11} color={color} minWidth={0} flexShrink={1}>
+                {body}
+              </Line>
+              <Icon icon={ChevronRight} size={10} />
+            </Row>
+          )}
+        />
         <Ring context={value?.context} />
       </Row>
     )

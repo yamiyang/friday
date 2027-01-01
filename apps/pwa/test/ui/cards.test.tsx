@@ -478,6 +478,36 @@ it.each([1180, 320])(
   },
 )
 
+it('darkens the Body permission text on hover without tinting its background', async () => {
+  stream.composer.mockImplementation(async () =>
+    Response.json({
+      bodies: [
+        { name: 'local', type: 'local', active: true, available: true, relationship: 'private' },
+      ],
+    }),
+  )
+  await being()
+  const button = await shown('button', 'Body 权限，本机 · 完全授权')
+  const before = new Uint32Array(pixels(button.element()).buffer)
+  await button.hover()
+  const changed = () => new Uint32Array(pixels(button.element()).buffer)
+  await expect.poll(() => changed().some((value, index) => value !== before[index])).toBe(true)
+  const hovered = changed()
+  const background = before[0]
+  expect(
+    hovered.every((value, index) => before[index] !== background || value === background),
+  ).toBe(true)
+  const brightness = (rgba: number) => (rgba & 255) + ((rgba >> 8) & 255) + ((rgba >> 16) & 255)
+  expect(hovered.some((value, index) => brightness(value) < brightness(before[index]!))).toBe(true)
+
+  await button.unhover()
+  await expect.poll(() => changed().every((value, index) => value === before[index])).toBe(true)
+  ;(button.element() as HTMLElement).focus()
+  await expect.poll(() => changed().some((value, index) => value !== before[index])).toBe(true)
+  await press('{Enter}')
+  await shown('heading', 'Body 权限')
+})
+
 it.each([
   [{ used: 0, limit: 1000 }, '上下文历史占用 0%，0 / 1000 UTF-16 单位', null, true, '待选择'],
   [{ used: 0, limit: 0 }, '上下文尚无测量', 'private', false, '不可用'],

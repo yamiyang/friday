@@ -128,8 +128,23 @@ export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?:
   )
 }
 
-/** Motmot's Button without a face. It adds pointer, keyboard and semantic actions to any layout. */
-class Hotspot extends ButtonElement {
+/** Retain Motmot's pointer, keyboard and semantic actions with a focus-only outline. */
+class TextHotspot extends ButtonElement {
+  protected paintFocus(b: Brush) {
+    if (!this.showFocus) return
+    const { width, height } = this.config
+    b.circleRect([1, 1, width - 2, height - 2, 7], {
+      strokeStyle: this.props.theme!.accent,
+      lineWidth: 1.5 * this.PR,
+    })
+  }
+
+  override render() {
+    return (b: Brush) => this.paintFocus(b)
+  }
+}
+
+class Hotspot extends TextHotspot {
   override render() {
     return (b: Brush) => {
       const { width, height } = this.config
@@ -139,11 +154,7 @@ class Hotspot extends ButtonElement {
       const box = [0, 0, width, height, 8]
       if (heat) b.circleRect(box, { fillStyle, globalAlpha: 0.06 * heat })
       if (this.held) b.circleRect(box, { fillStyle, globalAlpha: 0.08 })
-      if (this.showFocus)
-        b.circleRect([1, 1, width - 2, height - 2, 7], {
-          strokeStyle: fillStyle,
-          lineWidth: 1.5 * this.PR,
-        })
+      this.paintFocus(b)
     }
   }
 }
@@ -157,14 +168,24 @@ export type TapProps = Style & {
   key?: string | number
 }
 
-export function Tap({ label, onClick, disabled, testId, children, key, ...style }: TapProps) {
+export function Tap({
+  label,
+  onClick,
+  disabled,
+  testId,
+  children,
+  key,
+  variant = 'surface',
+  onHoverChange,
+  ...style
+}: TapProps & { variant?: 'surface' | 'text'; onHoverChange?: (hovered: boolean) => void }) {
   return (
-    <View key={key} style={style}>
+    <View key={key} style={style} onHoverChange={onHoverChange}>
       <View semantics={{ private: true }} className="grow">
         {children}
       </View>
       <Control
-        component={Hotspot}
+        component={variant === 'text' ? TextHotspot : Hotspot}
         testId={testId}
         props={{ text: label, action: onClick, disabled, theme: themeOf('outline') }}
         className="absolute left-0 top-0 right-0 bottom-0"
@@ -173,14 +194,34 @@ export function Tap({ label, onClick, disabled, testId, children, key, ...style 
   )
 }
 
+export const TextTap = mot<
+  Omit<TapProps, 'children' | 'disabled'> & { renderLabel: (color: string) => Children }
+>(({ signal }) => {
+  const hovered = signal(false)
+  return ({ renderLabel, ...props }) => {
+    const c = palette.value
+    return (
+      <Tap {...props} variant="text" onHoverChange={(value) => (hovered.value = value)}>
+        {renderLabel(hovered.value ? c.fg : c.muted)}
+      </Tap>
+    )
+  }
+})
+
 export function TextButton(props: Pick<TapProps, 'label' | 'onClick' | 'key'>) {
-  const { label } = props
   return (
-    <Tap {...props} alignSelf="start" flexShrink={0} paddingLeft={4} paddingRight={4}>
-      <Txt fontSize={12} fontWeight={500} lineHeight={24} color={palette.value.muted}>
-        {label}
-      </Txt>
-    </Tap>
+    <TextTap
+      {...props}
+      alignSelf="start"
+      flexShrink={0}
+      paddingLeft={4}
+      paddingRight={4}
+      renderLabel={(color) => (
+        <Txt fontSize={12} fontWeight={500} lineHeight={24} color={color}>
+          {props.label}
+        </Txt>
+      )}
+    />
   )
 }
 
