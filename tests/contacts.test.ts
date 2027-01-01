@@ -657,3 +657,162 @@ test('managed channel settlement only accepts a real unresolved task', async () 
   })
   expect(response.status).toBe(400)
 })
+
+test('unattended startup restores the local relay on its new port without a paired page', async () => {
+  const root = await folder()
+  const transport = vi.fn<typeof fetch>(async () => say('after restart'))
+  const keys = new Map<string, string>()
+  const vault = {
+    read: (id: string) => keys.get(id)!,
+    write: (id: string, key: string) => {
+      keys.set(id, key)
+    },
+    remove: (id: string) => {
+      keys.delete(id)
+    },
+  }
+  const boot = async () => {
+    const host = await listenRuntime(root, {}, transport, createAdapter(), vault)
+    clean.push(host.close)
+    return host
+  }
+  const service = await boot()
+  const runtime = runtimeClient(root)
+  const local = () => runtime.call({ op: 'relay', path: join(root, 'data', 'messages.db') })
+  const host = await start({ runtime, managedChannels: true, localRelay: true }, root, {
+    FRIDAY_RELAY: await local(),
+  })
+  await host.setup(river)
+  const identity = createIdentity().identity
+  const { self } = await enable(host, identity)
+  expect(await runtime.call({ op: 'mailbox', action: 'enroll', name: river.name })).toMatchObject({
+    enrolled: true,
+  })
+  await host.stop()
+  await service.close()
+  await boot()
+  const boss = human({ ...host, relay: await local() }, identity)
+  await boss.box.send(self, { text: 'hello' }).sent
+  await vi.waitFor(() => expect(boss.texts()).toContain('after restart'), { timeout: 2500 })
+  expect(transport).toHaveBeenCalledOnce()
+  expect(
+    await runtime.call({ op: 'mailbox', name: river.name, action: 'channels-status' }),
+  ).toMatchObject({ relayReady: true })
+  const next = await start({ runtime, managedChannels: true, localRelay: true }, root, {
+    FRIDAY_RELAY: await local(),
+  })
+  const book = await next.contacts({ op: 'read' })
+  expect(book.relayReady).toBe(true)
+  expect(book.contacts[0].lastDelivery).toBeGreaterThan(0)
+})
+
+test('only the paired owner can assign action rights or route consent to an encrypted signer', async () => {
+  const host = await start()
+  await host.setup(river)
+  const owner = createIdentity().identity
+  await enable(host, owner)
+  const peer = createIdentity().identity
+  const id = peer.pubkey
+  const change = { op: 'rights', id, access: 'delegate' }
+  const route = { op: 'signer', id, body: 'local' }
+  const bad = async (body: object) =>
+    expect((await host.post('/local/v1/contacts', { agent: river.id, ...body })).status).toBe(400)
+  await bad(change)
+  await bad(route)
+  await host.contacts(friend(peer, 'Other', 'agent'))
+  await bad({ ...change, access: 'owner' })
+  await bad({ ...change, id: owner.pubkey })
+  await bad({ ...route, body: '../' })
+  expect((await host.contacts(change)).contacts[1].access).toBe('delegate')
+  expect((await host.contacts(friend(peer, 'Renamed', 'agent'))).contacts[1].access).toBe(
+    'delegate',
+  )
+  expect((await host.contacts(route)).bodyOwners).toEqual({ local: id })
+  await bad({ op: 'remove', id })
+  expect((await host.contacts({ ...route, id: owner.pubkey })).bodyOwners).toEqual({})
+  expect((await host.contacts({ op: 'remove', id })).contacts).toHaveLength(1)
+})
+
+import { deliveryState, contactSchema } from '../server/contacts'
+test('delivery watermarks are durable per contact, monotone and independent of late messages', async () => {
+  const file = join(await folder(), 'deliveries.db')
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA foreign_keys=OFF;' + contactSchema)
+  const state = deliveryState(db, 'alice', 'river', () => 0)
+  state.add('one', 'bob', 40)
+  state.add('two', 'bob', 30)
+  state.add('three', 'eve', 22)
+  db.close()
+  const read = new DatabaseSync(file)
+  try {
+    const restored = deliveryState(read, 'alice', 'river', () => 0)
+    expect(restored.cursor('bob')).toBe(40)
+    expect(restored.cursor('eve')).toBe(22)
+    expect(restored.has('two')).toBe(true)
+    expect(deliveryState(read, 'other', 'river', () => 0).cursor('bob')).toBeUndefined()
+  } finally {
+    read.close()
+  }
+})
+
+test('only an offline mailbox can be revoked, and reactivation generates a different identity', async () => {
+  const host = await start()
+  await host.setup(river)
+  const owner = createIdentity().identity
+  const { self } = await enable(host, owner)
+  const revoke = { op: 'revoke', self }
+  const bad = async (value: object) =>
+    expect((await host.post('/local/v1/contacts', { agent: river.id, ...value })).status).toBe(400)
+  await bad(revoke)
+  await host.contacts({ op: 'disable' })
+  await bad({ ...revoke, self: owner.pubkey })
+  expect(await host.contacts(revoke)).toEqual({ enabled: false })
+  expect((await enable(host, owner)).self).not.toBe(self)
+})
+
+test('two offline Chat hosts route a delegated action through the signing Being to its human guardian', async () => {
+  const shared = await start()
+  const [requester, firstOwner, guardian] = [human(shared), human(shared), human(shared)]
+  async function register(owner: Identity, agent: typeof river) {
+    const root = await folder()
+    const transport = vi.fn<typeof fetch>()
+    const service = await listenRuntime(
+      root,
+      { FRIDAY_BEING_CRITIC_TOKENS: '0' },
+      transport,
+      createAdapter(),
+    )
+    clean.push(service.close)
+    const host = await start({ runtime: runtimeClient(root), managedChannels: true }, root, {
+      FRIDAY_RELAY: shared.relay,
+    })
+    await host.setup(agent)
+    const { self } = await enable(host, owner, agent.id)
+    return { host, transport, self }
+  }
+  const a = await register(firstOwner.identity, river)
+  const b = await register(guardian.identity, ivy)
+  await a.host.contacts(friend({ pubkey: b.self } as Identity, 'Ivy', 'agent'))
+  await b.host.contacts(friend({ pubkey: a.self } as Identity, 'River', 'agent'), ivy.id)
+  await a.host.contacts(friend(requester.identity))
+  await a.host.contacts({ op: 'rights', id: requester.identity.pubkey, access: 'delegate' })
+  await a.host.contacts({ op: 'signer', id: b.self, body: 'local' })
+  await a.host.stop()
+  await b.host.stop()
+  a.transport
+    .mockResolvedValueOnce(use('sandbox_exec', { command: 'printf authorized' }))
+    .mockResolvedValueOnce(say('private result'))
+  await requester.box.send(a.self, { text: 'perform the task' }).sent
+  await soon(() => expect(guardian.inbox).toHaveLength(1))
+  const question = guardian.inbox[0]!
+  const { challenge, path } = readRequest(question)!
+  expect(path).toEqual([a.self, b.self])
+  expect(firstOwner.inbox).toHaveLength(0)
+  expect(requester.inbox).toHaveLength(0)
+  await guardian.box.send(b.self, consentAnswer(signConsent(guardian.identity, challenge)), {
+    replyTo: question.id,
+  }).sent
+  await soon(() => expect(requester.texts()).toEqual(['Completed. Results are private.']))
+  expect(b.transport).not.toHaveBeenCalled()
+  expect(a.transport).toHaveBeenCalledTimes(2)
+})

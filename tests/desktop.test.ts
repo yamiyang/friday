@@ -31,6 +31,7 @@ const binding = { owner: '', pair: vi.fn() }
 const basicOptions = {
   runtime: expect.any(Object),
   managedChannels: true,
+  localRelay: true,
   agent: undefined,
   binding,
 }
@@ -83,7 +84,7 @@ it('launches only the local personal server and opens the original workspace-ind
       FRIDAY_RELAY: 'wss://relay.example/relay',
     },
     resolve('apps/pwa/dist'),
-    basicOptions,
+    { ...basicOptions, localRelay: false },
   )
   expect(console.log).toHaveBeenCalledWith(expect.stringContaining('http://localhost:8080'))
   expect(spawn).toHaveBeenCalledWith(

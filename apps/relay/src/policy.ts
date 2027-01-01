@@ -24,6 +24,7 @@ export const FilterShape = z
     kinds: z.array(z.number().int().min(0).max(65535)).max(100).optional(),
     since: z.number().int().optional(),
     until: z.number().int().optional(),
+    fridayAfter: hex(64).optional(),
     limit: z.number().int().min(0).optional(),
   })
   .catchall(z.unknown())

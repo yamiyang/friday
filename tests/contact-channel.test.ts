@@ -343,9 +343,10 @@ test('malformed, expired and oversized frames are dropped', async () => {
     receive: vi.fn(),
   })
   open.push(past.close)
-  await past
-    .send(river.identity.pubkey, { text: '', parts: [{ type: 'x-a2a-request', data: { ...valid, call: 'old', data: btoa('old') } }] })
-    .sent
+  await past.send(river.identity.pubkey, {
+    text: '',
+    parts: [{ type: 'x-a2a-request', data: { ...valid, call: 'old', data: btoa('old') } }],
+  }).sent
   vi.restoreAllMocks()
   await frame({ ...valid, call: 'new', data: btoa('new') })
   await soon(() => expect(river.receive).toHaveBeenCalledTimes(2))
@@ -446,4 +447,24 @@ test('an answer that arrives while the channel closes is kept for the next start
   finish(task('COMPLETED', 'late'))
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(add).not.toHaveBeenCalled()
+})
+
+test('a completed encrypted RPC never runs again after a receiver restart', async () => {
+  const bot = human(),
+    identity = person(),
+    state = memory()
+  const peers = { [bot.identity.pubkey]: 'agent' as const }
+  const first = await being(peers, {}, { identity, state })
+  const frame = async (call: string) =>
+    bot.box.send(identity.pubkey, {
+      text: '',
+      parts: [{ type: 'x-a2a-request', data: { call, seq: 0, data: btoa(call), end: true } }],
+    }).sent
+  await frame('old')
+  await soon(() => expect(bot.inbox.length).toBeGreaterThanOrEqual(2))
+  await first.stop()
+  const second = await being(peers, {}, { identity, state })
+  await frame('new')
+  await soon(() => expect(second.receive).toHaveBeenCalled())
+  expect(vi.mocked(second.receive).mock.calls.map((call) => call[1])).toEqual(['new'])
 })

@@ -38,7 +38,7 @@ export function replaceKey(event: NostrEvent): string | null {
   return null
 }
 
-function buildQuery(filter: Filter, limit: number): { sql: string; params: SQLInputValue[] } | null {
+function buildQuery(filter: Filter & { fridayAfter?: string }, limit: number): { sql: string; params: SQLInputValue[] } | null {
   const where: string[] = []
   const params: SQLInputValue[] = []
   const inList = (column: string, values: (string | number)[]) => {
@@ -62,6 +62,10 @@ function buildQuery(filter: Filter, limit: number): { sql: string; params: SQLIn
   if (filter.until !== undefined) {
     where.push('created_at <= ?')
     params.push(filter.until)
+    if (filter.fridayAfter) {
+      where.push('(created_at < ? OR id > ?)')
+      params.push(filter.until, filter.fridayAfter)
+    }
   }
   for (const [key, values] of Object.entries(filter)) {
     if (!key.startsWith('#')) continue

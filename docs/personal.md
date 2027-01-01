@@ -91,7 +91,7 @@ Being runs the lifecycle clock. Chat subscribes to the same runtime as the termi
 
 ## Contacts
 
-Choose **Being 联系人 → 上线** to let a Being receive and answer messages while Chat is closed. Choose **下线** to disconnect. A restart of the Being runtime requires unlocking the paired profile again. [Being contacts](contacts.md)
+Choose **Being 联系人 → 上线** to let a Being receive and answer messages while Chat is closed. Choose **下线** to disconnect. After a runtime restart, reopen the paired profile unless the individual has opted into unattended restoration. [Being contacts](contacts.md)
 
 ## Data and upgrades
 

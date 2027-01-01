@@ -111,7 +111,13 @@ async function main() {
           (await runtime.call({ op: 'relay', path: resolve(home, 'messages.db') })),
       },
       assets,
-      { agent: link?.agent, binding, runtime, managedChannels: true },
+      {
+        agent: link?.agent,
+        binding,
+        runtime,
+        managedChannels: true,
+        localRelay: !process.env.FRIDAY_RELAY,
+      },
     )
     function stop() {
       process.off('SIGINT', stop)

@@ -17,7 +17,7 @@ export interface ChannelState {
   /** Unix seconds when this identity was created. */
   since(): number
   has(id: string): boolean
-  add(id: string): void
+  add(id: string, contact?: string, at?: number): void
 }
 export interface ContactChannelOptions {
   name: string
@@ -27,6 +27,7 @@ export interface ContactChannelOptions {
   admitted?(id: string): number
   state: ChannelState
   maxBytes?: number
+  readiness?(ready: boolean): void
 }
 
 const REQUEST = 'x-a2a-request'
@@ -149,7 +150,9 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     }
     await write('', 'last')
   }
-  function request(contact: string, frame: Frame) {
+  function request(contact: string, frame: Frame, createdAt: number) {
+    const receipt = JSON.stringify([contact, frame.call])
+    if (state.has(receipt)) return
     const open = requests.get(contact) ?? new Map<string, ReturnType<typeof assembler>>()
     requests.set(contact, open)
     if (!open.has(frame.call) && open.size >= MAX_REQUESTS) open.delete(open.keys().next().value!)
@@ -158,7 +161,10 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     const complete = accept(frame)
     if (complete && !complete.length) return
     open.delete(frame.call)
-    if (complete) return serve(contact, frame.call, complete[0]!.text)
+    if (complete)
+      return serve(contact, frame.call, complete[0]!.text).then(() =>
+        state.add(receipt, contact, createdAt),
+      )
   }
 
   // Replies to this Being
@@ -208,7 +214,7 @@ export function contactChannel(options: ContactChannelOptions): Channel {
 
   // Messages from people
   const lines = new Map<string, { active: number; waiting: ChatMessage[] }>()
-  async function answer({ id, author, text }: ChatMessage) {
+  async function answer({ id, author, text, createdAt }: ChatMessage) {
     // The same ID after a restart finds the same task, so nothing runs twice.
     const message = { messageId: id, role: 'ROLE_USER', contextId: 'direct', parts: [{ text }] }
     const body = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message } }
@@ -216,7 +222,7 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     // Count code points here, so an emoji never splits between two messages.
     for (const page of answerText(JSON.parse(reply as string).result?.task).match(/[^]{1,8000}/gu)!)
       if (page.trim()) await box.send(author, { text: page }, { replyTo: id }).sent
-    state.add(id)
+    state.add(id, author, createdAt)
   }
   function pump(contact: string) {
     const line = lines.get(contact)!
@@ -259,7 +265,7 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     if (wanted) attempt(sign(message, wanted))
     const incoming = readFrame(message)
     if (incoming?.type === REPLY) reply(author, incoming.frame)
-    else if (incoming) attempt(request(author, incoming.frame))
+    else if (incoming) attempt(request(author, incoming.frame, message.createdAt))
     // Agents never get an automatic answer to plain text, so two of them cannot talk forever.
     if (speaker === 'agent' || parts) return
     const line = lines.get(author) ?? { active: 0, waiting: [] }
@@ -273,7 +279,13 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     endToEnd: true,
     start(own) {
       port = own
-      box = openMailbox({ identity, relay, since: state.since(), receive })
+      box = openMailbox({
+        identity,
+        relay,
+        since: state.since(),
+        readiness: options.readiness,
+        receive,
+      })
       return () => {
         closing.abort(Error('CLOSED'))
         box.close()

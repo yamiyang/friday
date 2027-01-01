@@ -160,6 +160,62 @@ const AddContact = mot<{ busy: boolean; submit: Submit }>(({ signal }) => {
   }
 })
 
+const Rights = mot<{ contact: BeingContact; book: Enabled; busy: boolean; submit: Submit }>(
+  ({ signal }) => {
+    const open = signal(false)
+    return ({ contact, book, busy, submit }) => {
+      const signer = book.bodyOwners?.local === contact.id
+      return (
+        <Column className="gap-2">
+          <Button
+            small
+            onClick={() => {
+              open.value = !open.value
+            }}
+          >
+            {'权限 · ' + contact.name}
+          </Button>
+          {open.value && (
+            <Column className="gap-2">
+              <TabBar
+                options={[
+                  { value: 'chat', label: '仅聊天' },
+                  { value: 'delegate', label: '仅委托' },
+                  { value: 'results', label: '委托并接收结果' },
+                ]}
+                value={contact.access ?? 'results'}
+                disabled={busy}
+                onChange={(access) => void submit({ op: 'rights', id: contact.id, access })}
+              />
+              <Note>仅委托时，对方只收到完成状态。仅聊天时，对方不能调用 Body。</Note>
+              {contact.channel === 'chat' && (
+                <Column className="gap-2">
+                  <Note>
+                    共享或租借本机时，审批人可查看并批准联系人请求的操作和参数。请只指定可信联系人。
+                  </Note>
+                  <Button
+                    small
+                    disabled={busy}
+                    onClick={() =>
+                      void submit({
+                        op: 'signer',
+                        body: 'local',
+                        id: signer ? book.contacts.find((c) => c.owner)!.id : contact.id,
+                      })
+                    }
+                  >
+                    {signer ? '恢复主人审批' : '由 ' + contact.name + ' 审批本机操作'}
+                  </Button>
+                </Column>
+              )}
+            </Column>
+          )}
+        </Column>
+      )
+    }
+  },
+)
+
 const Open = ({
   agent,
   book,
@@ -185,8 +241,15 @@ const Open = ({
     <Column className="gap-3">
       <Row className="gap-2 items-center">
         <Txt flex={1} color={book.online ? c.ok : c.warn}>
-          {book.online ? '在线' : '离线。配置模型并重新打开页面后上线。'}
+          {book.relayReady === false
+            ? '已启动，正在连接中继'
+            : book.online
+              ? '在线'
+              : '离线。配置模型并重新打开页面后上线。'}
         </Txt>
+        <Button small disabled={busy} onClick={() => void submit({ op: 'read' })}>
+          刷新状态
+        </Button>
         <Button small disabled={busy} onClick={() => void submit({ op: 'disable' })}>
           下线
         </Button>
@@ -221,6 +284,14 @@ const Open = ({
             <Txt fontSize={12} color={contact.channel === 'web' ? c.warn : c.muted}>
               {security(contact)}
             </Txt>
+            {!!contact.lastDelivery && (
+              <Note>
+                {'最近完成投递 · ' +
+                  new Date(contact.lastDelivery * 1000).toLocaleString() +
+                  ' · 不代表已读'}
+              </Note>
+            )}
+            {!contact.owner && <Rights contact={contact} book={book} busy={busy} submit={submit} />}
           </Column>
           {!contact.owner && (
             <Button
@@ -247,12 +318,18 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
   const book = signal<ContactBook | undefined>(undefined)
   const problem = signal<'' | 'read' | 'save'>('')
   const busy = signal(false)
+  const revoke = signal(false)
   let id = ''
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
   async function change(input: ContactChange) {
+    clearTimeout(timer)
     problem.value = ''
     busy.value = true
     try {
-      return (book.value = await changeContacts(id, input))
+      const next = await changeContacts(id, input)
+      if (next.enabled && next.relayReady === false && !disposed) timer = setTimeout(load, 800)
+      return (book.value = next)
     } catch {
       problem.value = input.op === 'read' ? 'read' : 'save'
     } finally {
@@ -260,12 +337,19 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
     }
   }
   const load = () => void change({ op: 'read' })
-  onMount(load)
+  onMount(() => {
+    load()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  })
 
   return ({ agent, direct }) => {
     id = agent.id
     const current = book.value
     async function enable() {
+      revoke.value = false
       const { pubkey } = direct.identity
       const next = await change({ op: 'enable', owner: pubkey, name: direct.name })
       if (next?.enabled) await direct.add(next.self, agent.name + ' · 私信')
@@ -303,6 +387,28 @@ export const ContactPanel = mot<{ agent: AgentProfile; direct: Direct }>(({ sign
               <Button tone="primary" disabled={busy.value} onClick={() => void enable()}>
                 上线
               </Button>
+              {current.enabled &&
+                (revoke.value ? (
+                  <Column className="gap-2">
+                    <Alert text="这会删除本机的通信密钥和联系人。原邀请链接将失效，重新上线需要重新添加联系人。" />
+                    <Button
+                      tone="danger"
+                      disabled={busy.value}
+                      onClick={() => void change({ op: 'revoke', self: current.self })}
+                    >
+                      确认撤销
+                    </Button>
+                  </Column>
+                ) : (
+                  <Button
+                    disabled={busy.value}
+                    onClick={() => {
+                      revoke.value = true
+                    }}
+                  >
+                    撤销加密身份
+                  </Button>
+                ))}
             </Column>
           ))}
         {problem.value === 'save' && (

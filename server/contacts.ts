@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ConnectOptions, Person } from 'friday-being/client'
 import { webChannel } from 'friday-being/client'
@@ -18,6 +19,11 @@ CREATE TABLE IF NOT EXISTS contact_books (
   PRIMARY KEY(owner,agent),
   FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+ owner TEXT NOT NULL, agent TEXT NOT NULL, peer TEXT NOT NULL, latest INTEGER NOT NULL,
+ PRIMARY KEY(owner,agent,peer),
+ FOREIGN KEY(owner,agent) REFERENCES agents(owner,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS answered (
   owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL,
   PRIMARY KEY(owner,agent,id),
@@ -34,13 +40,15 @@ export interface Book {
   created: number
   owner: string
   contacts: Contact[]
+  bodyOwners?: Record<string, string>
   admitted?: Record<string, number>
   off?: true
 }
 export type BookStore = {
   load(): Book | undefined
   save(book: Book): void
-  state: ChannelState
+  state: ReturnType<typeof deliveryState>
+  revoke(): void
 }
 
 export function contactBook(
@@ -58,6 +66,11 @@ export function contactBook(
   }
   return {
     load,
+    revoke() {
+      db.prepare('DELETE FROM contact_books WHERE owner=? AND agent=?').run(owner, agent)
+      db.prepare('DELETE FROM deliveries WHERE owner=? AND agent=?').run(owner, agent)
+      db.prepare('DELETE FROM answered WHERE owner=? AND agent=?').run(owner, agent)
+    },
     save(book) {
       db.prepare(
         'INSERT INTO contact_books VALUES(?,?,?) ON CONFLICT DO UPDATE SET payload=excluded.payload',
@@ -71,15 +84,28 @@ export function deliveryState(
   owner: string,
   agent: string,
   since: () => number,
-): ChannelState {
+): ChannelState & { cursor(contact: string): number | undefined } {
+  const peer = (contact: string) =>
+    createHash('sha256')
+      .update(JSON.stringify([owner, agent, contact]))
+      .digest('hex')
   return {
+    cursor: (contact) =>
+      db
+        .prepare('SELECT latest FROM deliveries WHERE owner=? AND agent=? AND peer=?')
+        .get(owner, agent, peer(contact))?.latest as number | undefined,
     since,
     has: (id) =>
       !!db
         .prepare('SELECT 1 FROM answered WHERE owner=? AND agent=? AND id=?')
         .get(owner, agent, id),
-    add: (id) =>
-      void db.prepare('INSERT OR IGNORE INTO answered VALUES(?,?,?)').run(owner, agent, id),
+    add(id, contact, at) {
+      if (contact)
+        db.prepare(
+          'INSERT INTO deliveries VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET latest=max(latest,excluded.latest)',
+        ).run(owner, agent, peer(contact), at!)
+      db.prepare('INSERT OR IGNORE INTO answered VALUES(?,?,?)').run(owner, agent, id)
+    },
   }
 }
 
@@ -153,7 +179,30 @@ export function changeBook(book: Book | undefined, input: Record<string, unknown
     only(input, ['op'])
     return { ...book, off: true }
   }
+  if (op === 'rights') {
+    only(input, ['op', 'id', 'access'])
+    const { access, id } = input
+    check(access === 'chat' || access === 'delegate' || access === 'results')
+    const contact = book.contacts.find((c) => c.id === id)
+    check(contact && !contact.owner)
+    return {
+      ...book,
+      contacts: book.contacts.map((c) => (c === contact ? { ...contact, access } : c)),
+    }
+  }
+  if (op === 'signer') {
+    only(input, ['op', 'body', 'id'])
+    const { body, id } = input
+    check(typeof body === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(body))
+    const contact = book.contacts.find((c) => c.id === id)
+    check(contact?.channel === 'chat')
+    const bodyOwners = { ...book.bodyOwners }
+    if (contact.owner) delete bodyOwners[body]
+    else bodyOwners[body] = contact.id
+    return { ...book, bodyOwners }
+  }
   if (op === 'remove') {
+    check(!Object.values(book.bodyOwners ?? {}).includes(String(input.id)))
     only(input, ['op', 'id'])
     check(book.contacts.some(({ id, owner }) => id === input.id && !owner))
     return { ...book, contacts: book.contacts.filter(({ id }) => id !== input.id) }
@@ -163,6 +212,7 @@ export function changeBook(book: Book | undefined, input: Record<string, unknown
   const contact = parseContact(book, input.contact)
   const contacts = [...book.contacts]
   const index = contacts.findIndex(({ id }) => id === contact.id)
+  if (index >= 0) contact.access = contacts[index]!.access
   contacts.splice(index < 0 ? contacts.length : index, 1, contact)
   if (index < 0 && contact.channel === 'chat')
     return {
@@ -174,9 +224,10 @@ export function changeBook(book: Book | undefined, input: Record<string, unknown
 }
 
 /** What the page may see. Keys and credentials stay on the server. */
-export function publicBook({ nsec, contacts, off }: Book) {
+export function publicBook({ nsec, contacts, off, bodyOwners }: Book) {
   return {
     self: importIdentity(nsec).pubkey,
+    bodyOwners,
     contacts: contacts.map(({ token, ...contact }) => ({
       ...contact,
       ...(token && { credential: true }),
@@ -187,16 +238,19 @@ export function publicBook({ nsec, contacts, off }: Book) {
 
 /** Everything a Being needs to talk. Contacts are read again for every message. */
 export function connectOptions(
-  books: Pick<BookStore, 'load' | 'state'>,
+  books: { load: BookStore['load']; state: ChannelState },
   book: Book,
   relay: string,
 ): ConnectOptions {
+  let ready = false
   const identity = importIdentity(book.nsec)
   const contacts = () => books.load()!.contacts
   const find = (id: string) => contacts().find((contact) => contact.id === id)
   return {
     self: identity.pubkey,
+    relayReady: () => ready,
     owner: book.owner,
+    bodyOwners: book.bodyOwners,
     contacts: () => contacts().map(({ token: _, ...person }) => person),
     channels: [
       contactChannel({
@@ -206,6 +260,9 @@ export function connectOptions(
         kind: (id) => find(id)?.kind,
         admitted: (id) => books.load()!.admitted?.[id] ?? book.created,
         state: books.state,
+        readiness: (value) => {
+          ready = value
+        },
       }),
       webChannel({
         name: 'web',

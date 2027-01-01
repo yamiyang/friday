@@ -37,6 +37,7 @@ type Binding = {
 type Launch = { host: string; port: number; origin: string; db: string; relay?: string }
 export type PersonalOptions = {
   managedChannels?: boolean
+  localRelay?: boolean
   runtime?: ReturnType<typeof runtimeClient>
   transport?: typeof fetch
   maxBridges?: number
@@ -154,6 +155,7 @@ export function createPersonal(
   {
     runtime,
     managedChannels,
+    localRelay,
     transport = fetch,
     maxBridges = 64,
     agent,
@@ -363,7 +365,7 @@ export function createPersonal(
             owner: store.owner,
             agent: identity.id,
             book,
-            relay,
+            ...(localRelay ? { localPath: launch.db } : { relay }),
           },
         },
       ]
@@ -415,7 +417,13 @@ export function createPersonal(
     try {
       const { op, contact, task, succeeded, text: result } = input
       if (op === 'read') fields(input, ['op'])
-      else if (op === 'settle') {
+      else if (op === 'revoke') {
+        fields(input, ['op', 'self'])
+        const current = book.load()
+        check(current?.off && publicBook(current).self === input.self)
+        book.revoke()
+        return reply(res, 200, { enabled: false })
+      } else if (op === 'settle') {
         fields(input, ['op', 'contact', 'task', 'succeeded', 'text'])
         check(typeof succeeded === 'boolean')
         if (managedChannels)
@@ -439,7 +447,7 @@ export function createPersonal(
     if (next) {
       book.save(next)
       const entry = cache.get(key)
-      if (next.off && entry) evict(key, entry)
+      if ((next.off || input.op === 'signer') && entry) evict(key, entry)
       await connect(store, token)
     }
     const saved = book.load()
@@ -447,10 +455,13 @@ export function createPersonal(
     const connection = managedChannels
       ? (settled ?? (await sync(store))).find((item) => item.name === selected.name)
       : cache.get(key)?.connection
+    const visible = publicBook(saved)
     reply(res, 200, {
       enabled: true,
       online: !!connection,
-      ...publicBook(saved),
+      relayReady: connection && 'relayReady' in connection ? connection.relayReady : undefined,
+      ...visible,
+      contacts: visible.contacts.map((c) => ({ ...c, lastDelivery: book.state.cursor(c.id) })),
       uncertain: (connection
         ? typeof connection.uncertain === 'function'
           ? connection.uncertain()

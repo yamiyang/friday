@@ -17,6 +17,7 @@ export interface MailboxOptions {
   relayOptions?: Omit<RelayClientOptions, 'signAuth'>
   retryMs?: number
   pageSize?: number
+  readiness?(ready: boolean): void
 }
 export interface Mailbox {
   /** The ID is known before the message leaves, so a reply can never come first. */
@@ -65,13 +66,18 @@ export function openMailbox(options: MailboxOptions): Mailbox {
   let previous: Subscription | undefined
   // A wrap's timestamp is randomized. Page by the outer timestamp, then sort the
   // authenticated inner messages. Keep the original subscription for live traffic.
-  function subscribe(until?: number) {
+  function subscribe(until?: number, fridayAfter?: string) {
+    let last = ''
     let count = 0
     let oldest = Infinity
-    const sub = client.subscribe([{ ...filter, limit, until }], {
+    const page = { ...filter, limit, until, fridayAfter }
+    const sub = client.subscribe([page], {
       onEvent(event) {
         count++
-        oldest = Math.min(oldest, event.created_at)
+        if (event.created_at <= oldest) {
+          oldest = event.created_at
+          last = event.id
+        }
         const message = openWrap(identity, event)
         if (!message || message.createdAt < since || seen.has(message.id)) return
         seen.add(message.id)
@@ -82,13 +88,17 @@ export function openMailbox(options: MailboxOptions): Mailbox {
       },
       onEose() {
         if (until !== undefined) sub.close()
-        // Repeat the boundary second once to include ties. If the relay returns
-        // the identical full second, step back to ensure progress.
-        if (count >= limit && oldest > filter.since) {
-          previous = subscribe(oldest === until ? oldest - 1 : oldest)
+        // Friday orders equal timestamps by ascending envelope ID. A legacy relay
+        // can ignore the cursor. Detect a repeated page before advancing by time.
+        if (count >= limit && oldest >= filter.since) {
+          previous =
+            oldest === until && last <= fridayAfter!
+              ? subscribe(oldest - 1)
+              : subscribe(oldest, last)
         } else {
           const messages = stored!.sort(compareMessages)
           stored = undefined
+          options.readiness?.(true)
           messages.forEach(receive)
         }
         count = 0
@@ -100,6 +110,7 @@ export function openMailbox(options: MailboxOptions): Mailbox {
   subscribe()
   client.on('status', (state) => {
     if (state === 'disconnected') {
+      options.readiness?.(false)
       previous?.close()
       stored ??= []
     }

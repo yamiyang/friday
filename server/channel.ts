@@ -5,7 +5,14 @@ import { startRelay, SqliteEventStore } from '../apps/relay/src/index'
 import { openAgentStore } from './agent-store'
 import { type Book, connectOptions, deliveryState } from './contacts'
 
-type Attachment = { directory: string; owner: string; agent: string; book: Book; relay: string }
+type Attachment = {
+  directory: string
+  owner: string
+  agent: string
+  book: Book
+  relay: string
+  localPath?: string
+}
 
 async function localRelay(path: string) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
@@ -40,14 +47,14 @@ export function createAdapter(): ChannelAdapter {
         throw error
       }
     },
-    open(value) {
-      const { directory, owner, agent, book, relay } = value as Attachment
+    async open(value) {
+      const { directory, owner, agent, book, relay, localPath } = value as Attachment
       const store = stores.get(directory) ?? openAgentStore(directory)
       stores.set(directory, store)
       return connectOptions(
         { load: () => book, state: deliveryState(store.db, owner, agent, () => book.created) },
         book,
-        relay,
+        localPath ? await this.relay(localPath) : relay,
       )
     },
     async close() {

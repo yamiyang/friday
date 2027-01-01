@@ -180,3 +180,46 @@ it('lets the owner settle work that stopped halfway', async () => {
   await absent('button', '已经完成')
   expect(sent()).toMatchObject({ succeeded: true, text: '主人检查后确认已经完成。' })
 })
+
+it('sets contact rights independently from the signer for shared local actions', async () => {
+  const ann = { id: 'a'.repeat(64), name: 'Ann', channel: 'chat', kind: 'agent' }
+  await open(view([ann]))
+  await click('权限 · Ann')
+  reply(view([{ ...ann, access: 'delegate' }]))
+  await click('仅委托')
+  expect(sent()).toMatchObject({ op: 'rights', id: ann.id, access: 'delegate' })
+  reply(view([ann], { bodyOwners: { local: ann.id } }))
+  await click('由 Ann 审批本机操作')
+  expect(sent()).toMatchObject({ op: 'signer', body: 'local', id: ann.id })
+  reply(view([ann]))
+  await click('恢复主人审批')
+  expect(sent()).toMatchObject({ op: 'signer', body: 'local', id: direct.identity.pubkey })
+})
+
+it('distinguishes relay readiness and delivery from registration and rotates only on confirmation', async () => {
+  await open(view([], { relayReady: false }))
+  await see('已启动，正在连接中继')
+  reply(
+    view([{ id: 'a'.repeat(64), name: 'A', kind: 'human', channel: 'chat', lastDelivery: 100 }], {
+      relayReady: true,
+    }),
+  )
+  await click('刷新状态')
+  await see(/最近完成投递/)
+  reply(view([], { online: false, off: true }))
+  await click('下线')
+  await click('撤销加密身份')
+  await see(/原邀请链接/)
+  reply({ enabled: false })
+  await click('确认撤销')
+  expect(sent()).toEqual({ agent: river.id, op: 'revoke', self })
+  await absent('button', '确认撤销')
+})
+
+it('transitions from connecting to online automatically once the encrypted inbox is ready', async () => {
+  await open(view([], { relayReady: false }))
+  await see('已启动，正在连接中继')
+  reply(view([], { relayReady: true }))
+  await see('在线')
+  expect(sent()).toEqual({ agent: river.id, op: 'read' })
+})
