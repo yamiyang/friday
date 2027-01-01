@@ -2,6 +2,7 @@ import { Column, Control, component, ScrollView, type Handle, type Node } from '
 import type { Ref } from '@kinyo/ui'
 import { selecting } from '../host'
 import type { Memory } from '../lib/memory'
+import { ScrollTicks, type ScrollIndicator } from './ScrollTicks'
 
 export interface Item {
   key: string
@@ -37,9 +38,16 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     let all = false
     /** A row being read, and its distance from the top of the viewport. */
     let anchor: { key: string; top: number } | undefined
+    const indicator: ScrollIndicator = {
+      notify: (metrics) => {
+        indicator.last = metrics
+      },
+    }
 
     function check() {
       queued = false
+      const metrics = list.current?.scrollMetrics()
+      if (metrics) indicator.notify(metrics)
       const view = list.current?.measure()
       if (!view) return
       const held = anchor && handles.get(anchor.key)?.measure()
@@ -142,6 +150,12 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
               )
             })}
           </ScrollView>
+          <Control
+            component={ScrollTicks.surface}
+            props={{ indicator }}
+            className="absolute right-0 top-0 bottom-0 w-6"
+            semantics={{ name: '滚动位置', private: true }}
+          />
           <Control
             component={Probe.surface}
             props={{}}
