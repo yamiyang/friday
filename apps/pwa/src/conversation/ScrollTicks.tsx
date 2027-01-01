@@ -13,7 +13,7 @@ export interface ScrollIndicator {
 }
 
 const PAD = 8
-const GAP = 28
+const GAP = 34
 const TICK_WIDTH = 12
 const THUMB_WIDTH = 18
 const TICK_HEIGHT = 2
@@ -103,7 +103,7 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       const usable = height - PAD * 2
       const count = Math.max(2, Math.floor(usable / GAP) + 1)
       const step = count > 1 ? usable / (count - 1) : 0
-      const center = width - 10
+      const center = width / 2
       ctx.fillStyle = c.lineStrong
       for (let i = 0; i < count; i++) {
         const y = PAD + i * step

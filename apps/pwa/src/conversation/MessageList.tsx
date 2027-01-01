@@ -153,7 +153,7 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
           <Control
             component={ScrollTicks.surface}
             props={{ indicator }}
-            className="absolute right-0 top-0 bottom-0 w-6"
+            className="absolute left-0 top-0 bottom-0 w-5"
             semantics={{ name: '滚动位置', private: true }}
           />
           <Control
