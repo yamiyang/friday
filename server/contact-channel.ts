@@ -251,6 +251,8 @@ export function contactChannel(options: ContactChannelOptions): Channel {
   }
   function receive(message: ChatMessage) {
     const { id, author, parts, replyTo } = message
+    const incoming = readFrame(message)
+    if (incoming?.type === REPLY) return reply(author, incoming.frame)
     const speaker = kind(author)
     if (!speaker || message.createdAt < (options.admitted?.(author) ?? 0)) {
       // Do not accept an earlier envelope after a contact is added or re-added.
@@ -263,9 +265,7 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     if (question?.contact === author) question.finish(decision!.signature)
     const wanted = readRequest(message)
     if (wanted) attempt(sign(message, wanted))
-    const incoming = readFrame(message)
-    if (incoming?.type === REPLY) reply(author, incoming.frame)
-    else if (incoming) attempt(request(author, incoming.frame, message.createdAt))
+    if (incoming) attempt(request(author, incoming.frame, message.createdAt))
     // Agents never get an automatic answer to plain text, so two of them cannot talk forever.
     if (speaker === 'agent' || parts) return
     const line = lines.get(author) ?? { active: 0, waiting: [] }
@@ -291,8 +291,8 @@ export function contactChannel(options: ContactChannelOptions): Channel {
         box.close()
       }
     },
-    call: (contact, body, signal) =>
-      (kind(contact) === 'human' ? tell : exchange)(contact, body, signal),
+    call: (contact, body, signal, receiverKind) =>
+      ((receiverKind ?? kind(contact)) === 'human' ? tell : exchange)(contact, body, signal),
     async authorize(contact, { challenge, path }, signal) {
       const { id, sent } = box.send(contact, consentRequest(challenge, path), { signal })
       const answer = new Promise<string | undefined>((finish) =>

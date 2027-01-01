@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
+import { changeOrganization, organization, organizationTools } from './organization'
 import { atomic } from './atomic'
 import { createBoards } from './cards/boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
@@ -146,6 +147,7 @@ type Entry = {
   id: string
   bridge: ReturnType<typeof createBridge>
   live: Set<ServerResponse>
+  personName: string
   person: ReturnType<ReturnType<typeof openLibrary>['open']>
   linking?: Promise<void>
   connection?: Connection
@@ -175,6 +177,7 @@ export function createPersonal(
   if (/^agent\.db(?:-wal|-shm|-journal)?$/i.test(basename(launch.db)))
     throw Error('FRIDAY_PERSONAL requires separate relay and Agent databases')
   const database = openAgentStore(dirname(launch.db))
+  const toolsFor = organizationTools(database.db)
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
   const boards = createBoards(
@@ -377,7 +380,10 @@ export function createPersonal(
     await Promise.all(retiring)
     if (cache.get(key) !== entry) return
     const book = books(store, entry.id)
-    entry.connection = await entry.person.connect(connectOptions(book, book.load()!, relay))
+    entry.connection = await entry.person.connect({
+      ...connectOptions(book, book.load()!, relay),
+      ownerTools: () => extraTools(entry.personName, store.owner),
+    })
   }
   /**
    * Embedded hosts without a runtime own their connections until eviction or process exit.
@@ -422,6 +428,7 @@ export function createPersonal(
         const current = book.load()
         check(current?.off && publicBook(current).self === input.self)
         book.revoke()
+        organization(database.db, store.owner).address(id, null)
         return reply(res, 200, { enabled: false })
       } else if (op === 'settle') {
         fields(input, ['op', 'contact', 'task', 'succeeded', 'text'])
@@ -446,6 +453,7 @@ export function createPersonal(
     }
     if (next) {
       book.save(next)
+      organization(database.db, store.owner).address(id, 'being:' + publicBook(next).self)
       const entry = cache.get(key)
       if ((next.off || input.op === 'signer') && entry) evict(key, entry)
       await connect(store, token)
@@ -528,6 +536,11 @@ export function createPersonal(
     }
   }
 
+  function extraTools(name: string, device: string) {
+    const provider = toolsFor({ name, device })
+    return provider ? [provider] : []
+  }
+
   /** Open a Being, or return nothing when all places are taken. */
   function obtain(store: BrowserStore, selected: AgentProfile, model: Model, token: string) {
     const { id } = selected
@@ -585,7 +598,15 @@ export function createPersonal(
                         signal,
                         person.channel,
                       )
-                    : await person.send(session, message, publish, signal)
+                    : await person.send(
+                        session,
+                        message,
+                        publish,
+                        signal,
+                        undefined,
+                        undefined,
+                        extraTools(selected.name, store.owner),
+                      )
               trace.finish(result)
               return result
             } finally {
@@ -596,7 +617,7 @@ export function createPersonal(
         token,
         apiKey: model.apiKey,
       })
-      entry = { owner: store.owner, id, person, bridge, live: new Set() }
+      entry = { owner: store.owner, id, personName: selected.name, person, bridge, live: new Set() }
     }
     cache.delete(key)
     cache.set(key, entry)
@@ -658,7 +679,12 @@ export function createPersonal(
       return reply(res, 200, {
         name: selected.name,
         model: model.model,
-        tools: native ? native.tools : entry.person.tools,
+        tools: [
+          ...(native ? native.tools : entry.person.tools),
+          ...extraTools(selected.name, store.owner).flatMap(({ tools }) =>
+            tools.map(({ name }) => name),
+          ),
+        ],
       })
     }
     if (entry.bridge.busy() || entry.person.busy()) return reply(res, 409, { error: 'BUSY' })
@@ -704,7 +730,7 @@ export function createPersonal(
     const stop = proxy?.[2] === 'stop'
     const approval = proxy?.[2] === 'approve'
     const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer)$/.exec(
+      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer|organization)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !run && !approval && !attach && !stop) || req.method !== 'POST')
@@ -780,6 +806,29 @@ export function createPersonal(
     if (action === 'history') return history(res, store, previous, body, token)
     if (action === 'composer') return composerStatus(res, previous, body)
     if (action === 'body') return workspace(res, previous, body)
+    if (action === 'organization') {
+      try {
+        const result = changeOrganization(organization(database.db, store.owner), body, (id) => {
+          const selected = lookup(previous, id)
+          if (!selected) return
+          const book = books(store, id).load()
+          return {
+            id,
+            name: selected.name,
+            kind: 'being',
+            address: book ? 'being:' + publicBook(book).self : null,
+          }
+        })
+        return reply(res, 200, result)
+      } catch (error) {
+        const code = (error as Error).message
+        return reply(
+          res,
+          code === 'MEMBER_NOT_FOUND' ? 404 : code === 'INVALID_ORGANIZATION_REQUEST' ? 400 : 409,
+          { error: code },
+        )
+      }
+    }
     if (action === 'contacts') return contacts(res, store, previous, body, token)
     if (action === 'boards') return board(res, store, previous, body)
     const available = agent

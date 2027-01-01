@@ -1702,3 +1702,91 @@ test('a browser cannot erase a runtime session outside its own Chat history', as
   expect((await f.post(historyPath, forget)).status).toBe(404)
   expect(call).not.toHaveBeenCalledWith(expect.objectContaining({ op: 'forget' }))
 })
+
+test('a paired Chat browser manages the organization and gives its Being the same live directory tool', async () => {
+  const f = await fixture()
+  const path = home + 'organization'
+  const org = async (body: object = { op: 'list' }) => (await f.post(path, body)).json()
+  const human = 'human:' + 'a'.repeat(64)
+  expect((await f.post(path, { op: 'list' }, other)).status).toBe(403)
+  expect(await org()).toEqual({ members: [] })
+  expect((await f.post(path, { op: 'add', kind: 'being', id: randomUUID() })).status).toBe(404)
+  expect((await f.post(path, { op: 'unknown' })).status).toBe(400)
+  expect(
+    (await f.post(path, { op: 'add', kind: 'human', id: 'invalid', name: 'Human' })).status,
+  ).toBe(400)
+  expect(
+    (await f.post(path, { op: 'add', kind: 'human', id: 'a'.repeat(64), name: ' ' })).status,
+  ).toBe(400)
+  expect(await org({ op: 'add', kind: 'being', id: 'default' })).toMatchObject({
+    members: [{ id: 'default', name: 'Friday', kind: 'being', address: null }],
+  })
+  expect(await org({ op: 'add', kind: 'human', id: 'a'.repeat(64), name: 'Human' })).toMatchObject({
+    members: [{ id: 'default' }, { id: human, name: 'Human', address: human }],
+  })
+  expect((await f.post(path, { op: 'add', kind: 'being', id: 'default' })).status).toBe(409)
+  expect((await f.post(path, { op: 'move', id: human, parent: 9 })).status).toBe(400)
+  expect((await f.post(path, { op: 'move', id: 'unknown', parent: null })).status).toBe(404)
+  expect(await org({ op: 'move', id: 'default', parent: human })).toMatchObject({
+    members: [
+      { id: 'default', parent: human },
+      { id: human, parent: null },
+    ],
+  })
+  expect((await f.post(path, { op: 'move', id: human, parent: 'default' })).status).toBe(409)
+  expect(await org({ op: 'relations', id: 'default' })).toMatchObject({
+    manager: { id: human },
+    peers: [],
+    reports: [],
+  })
+  expect((await f.save()).ok).toBe(true)
+  expect(await (await f.info()).json()).toMatchObject({
+    tools: expect.arrayContaining(['org.relations']),
+  })
+  expect((await f.create(friend)).ok).toBe(true)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: friend.id,
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).ok,
+  ).toBe(true)
+  expect(await org({ op: 'add', kind: 'being', id: friend.id })).toMatchObject({
+    members: expect.arrayContaining([
+      {
+        id: friend.id,
+        name: friend.name,
+        kind: 'being',
+        parent: null,
+        address: expect.stringMatching(/^being:/),
+      },
+    ]),
+  })
+
+  f.transport
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              tool_calls: [
+                {
+                  type: 'function',
+                  id: 'org',
+                  function: { name: 'org_relations', arguments: '{}' },
+                },
+              ],
+            },
+          },
+        ],
+        usage: { completion_tokens: 1, prompt_tokens: 1 },
+      }),
+    )
+    .mockResolvedValueOnce(answer('found'))
+  expect(JSON.stringify(await f.send())).toContain(human)
+  expect(JSON.stringify(f.transport.mock.calls)).toContain(human)
+})

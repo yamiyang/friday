@@ -12,6 +12,7 @@ import {
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { boardSchema } from './cards/boards'
+import { organizationSchema } from './organization'
 import { contactSchema } from './contacts'
 import { transcriptSchema } from './conversation/transcripts'
 
@@ -60,6 +61,7 @@ function database(root: string) {
         transcriptSchema +
         boardSchema +
         contactSchema +
+        organizationSchema +
         'PRAGMA user_version=1; COMMIT;',
     )
     return db

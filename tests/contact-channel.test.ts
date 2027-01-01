@@ -468,3 +468,27 @@ test('a completed encrypted RPC never runs again after a receiver restart', asyn
   await soon(() => expect(second.receive).toHaveBeenCalled())
   expect(vi.mocked(second.receive).mock.calls.map((call) => call[1])).toEqual(['new'])
 })
+
+test('an addressed A2A exchange can receive its correlated response without a sender contact entry', async () => {
+  const sender = person()
+  const receiver = person()
+  const remote = await being({ [sender.pubkey]: 'agent' }, {}, { identity: receiver })
+  const local = await being({}, {}, { identity: sender })
+  const controller = new AbortController()
+  const response = await collect(
+    local.channel.call(
+      receiver.pubkey,
+      rpc('SendStreamingMessage', 'addressed directly'),
+      AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+      'agent',
+    ),
+  )
+  expect(response[0]).toContain('hello')
+  expect(remote.receive).toHaveBeenCalledWith(
+    sender.pubkey,
+    expect.stringContaining('addressed directly'),
+    '1.0',
+    expect.any(AbortSignal),
+  )
+  expect(local.receive).not.toHaveBeenCalled()
+})

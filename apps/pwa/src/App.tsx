@@ -7,6 +7,7 @@ import { HistoryDialog } from './conversation/HistoryDialog'
 import { Sidebar } from './components/Sidebar'
 import { Button, CopyButton, Heading, Rule, Txt } from './components/ui'
 import { Add, Connect, Invite, Profile } from './Dialogs'
+import { OrganizationPanel } from './organization/OrganizationPanel'
 import { ContactPanel } from './ContactPanel'
 import type { Chat, Shell } from './model'
 import { PersonalSettings } from './PersonalSettings'
@@ -185,6 +186,20 @@ const Body = component<Props & { close: () => void }>(() => ({ chat, close }) =>
           </Txt>
           <CopyButton value={chat.selected.value!} label="复制公钥" />
         </Column>
+      )
+    case '组织架构':
+      return (
+        <OrganizationPanel
+          candidates={[
+            ...personal!.agents.map(({ id, name }) => ({ id, name, kind: 'being' as const })),
+            { id: chat.direct.identity.pubkey, name: chat.direct.name, kind: 'human' as const },
+            ...chat.snapshot.value.peers.map(({ pubkey, name }) => ({
+              id: pubkey,
+              name,
+              kind: 'human' as const,
+            })),
+          ]}
+        />
       )
     case 'Being 联系人':
       return <ContactPanel agent={chat.profileOf()!} direct={chat.direct} />

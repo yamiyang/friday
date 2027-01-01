@@ -1,0 +1,139 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { PluginContext, ToolProvider } from '@kinyo/being/client'
+import { atomic } from './atomic'
+
+export type OrganizationMember = {
+  id: string
+  name: string
+  kind: 'human' | 'being'
+  address: string | null
+  parent: string | null
+}
+
+export const organizationSchema = `
+CREATE TABLE IF NOT EXISTS organization_members (
+  owner TEXT NOT NULL,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  address TEXT,
+  parent TEXT,
+  PRIMARY KEY(owner,id),
+  FOREIGN KEY(owner,parent) REFERENCES organization_members(owner,id)
+) STRICT;
+`
+
+export function organization(db: DatabaseSync, owner: string) {
+  const list = () =>
+    db
+      .prepare(
+        'SELECT id,name,kind,address,parent FROM organization_members WHERE owner=? ORDER BY name,id',
+      )
+      .all(owner) as OrganizationMember[]
+  const lookup = (id: string) =>
+    db
+      .prepare(
+        'SELECT id,name,kind,address,parent FROM organization_members WHERE owner=? AND id=?',
+      )
+      .get(owner, id) as OrganizationMember | undefined
+  return {
+    list,
+    add(member: Omit<OrganizationMember, 'parent'>) {
+      const { id, name, kind, address } = member
+      const result = db
+        .prepare('INSERT OR IGNORE INTO organization_members VALUES(?,?,?,?,?,NULL)')
+        .run(owner, id, name, kind, address)
+      if (!result.changes) throw Error('MEMBER_EXISTS')
+    },
+    address(id: string, address: string | null) {
+      db.prepare('UPDATE organization_members SET address=? WHERE owner=? AND id=?').run(
+        address,
+        owner,
+        id,
+      )
+    },
+    move(id: string, parent: string | null) {
+      atomic(db, () => {
+        if (!lookup(id)) throw Error('MEMBER_NOT_FOUND')
+        for (let ancestor = parent; ancestor !== null; ) {
+          if (ancestor === id) throw Error('CYCLE')
+          const entry = lookup(ancestor)
+          if (!entry) throw Error('MEMBER_NOT_FOUND')
+          ancestor = entry.parent
+        }
+        db.prepare('UPDATE organization_members SET parent=? WHERE owner=? AND id=?').run(
+          parent,
+          owner,
+          id,
+        )
+      })
+    },
+    relations(id: string) {
+      const members = list()
+      const member = members.find((entry) => entry.id === id)
+      const manager = members.find(({ id }) => id === member?.parent) ?? null
+      return {
+        manager,
+        peers: member
+          ? members.filter((entry) => entry.id !== id && entry.parent === member.parent)
+          : [],
+        reports: members.filter((entry) => entry.parent === member?.id),
+      }
+    },
+  }
+}
+
+export function organizationTools(db: DatabaseSync) {
+  return ({ name, device }: PluginContext): ToolProvider | undefined => {
+    if (!device) return
+    const directory = organization(db, device)
+    const member = directory
+      .list()
+      .find((member) => member.kind === 'being' && member.name === name)
+    if (!member) return
+    return {
+      name: 'organization',
+      version: '1',
+      tools: [
+        {
+          name: 'org.relations',
+          description:
+            'Find your direct manager, peers with the same manager, and direct reports. Return the address of each member when it is known.',
+          fields: [],
+          write: false,
+          approval: false,
+          execute: () => JSON.stringify(directory.relations(member.id)),
+        },
+      ],
+    }
+  }
+}
+
+export function changeOrganization(
+  directory: ReturnType<typeof organization>,
+  input: Record<string, unknown>,
+  being: (id: string) => Omit<OrganizationMember, 'parent'> | undefined,
+) {
+  const { op, id, kind, name, parent } = input
+  if (op === 'list') return { members: directory.list() }
+  if (typeof id !== 'string' || id.length > 72) throw Error('INVALID_ORGANIZATION_REQUEST')
+  if (op === 'relations') return directory.relations(id)
+  if (op === 'add' && kind === 'being') {
+    const member = being(id)
+    if (!member) throw Error('MEMBER_NOT_FOUND')
+    directory.add(member)
+  } else if (
+    op === 'add' &&
+    kind === 'human' &&
+    /^[a-f0-9]{64}$/.test(id) &&
+    typeof name === 'string' &&
+    name.trim() &&
+    name.length <= 80
+  ) {
+    const address = 'human:' + id
+    directory.add({ id: address, name: name.trim(), kind, address })
+  } else if (op === 'move' && (parent === null || typeof parent === 'string')) {
+    directory.move(id, parent)
+  } else throw Error('INVALID_ORGANIZATION_REQUEST')
+  return { members: directory.list() }
+}

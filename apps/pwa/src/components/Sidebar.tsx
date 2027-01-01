@@ -1,5 +1,5 @@
 import { Column, component, Row, ScrollView, Text, View, Input } from '@kinyo/ui'
-import { Plus } from 'lucide'
+import { Network, Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
@@ -104,6 +104,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               />
             </Row>
           </Tap>
+          {chat.personal.value && (
+            <IconButton icon={Network} label="组织架构" onClick={() => chat.show('组织架构')} />
+          )}
           <IconButton icon={Plus} label="新建聊天" onClick={chat.add} />
         </Row>
         <Rule />

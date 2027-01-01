@@ -246,10 +246,12 @@ export function connectOptions(
   const identity = importIdentity(book.nsec)
   const contacts = () => books.load()!.contacts
   const find = (id: string) => contacts().find((contact) => contact.id === id)
+  const outbound = (value: string) => outboundAddress(value, identity.pubkey)
   return {
     self: identity.pubkey,
     relayReady: () => ready,
     owner: book.owner,
+    outbound,
     bodyOwners: book.bodyOwners,
     contacts: () => contacts().map(({ token: _, ...person }) => person),
     channels: [
@@ -275,5 +277,25 @@ export function connectOptions(
     ],
     sign: (challenge) => signConsent(identity, challenge),
     verify: verifyConsent,
+  }
+}
+
+/** A known address is sufficient for outgoing routing. It grants no inbound access. */
+export function outboundAddress(value: string, self?: string): Person | undefined {
+  const encrypted = /^(human|being):([a-f0-9]{64})$/.exec(value)
+  if (encrypted) {
+    const id = encrypted[2]!
+    if (id === self) return
+    return { id, name: value, kind: encrypted[1] === 'human' ? 'human' : 'agent', channel: 'chat' }
+  }
+  const url = URL.parse(value)
+  if (!url || url.protocol !== 'https:' || loopback(url.hostname) || url.username || url.password)
+    return
+  return {
+    id: url.href.replace(/\/$/, ''),
+    name: value,
+    kind: 'agent',
+    channel: 'web',
+    plaintext: true,
   }
 }

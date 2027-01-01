@@ -91,6 +91,10 @@ Open **主页** (the pulse icon) beside the conversation title. Refresh to read 
 
 Being runs the lifecycle clock. Chat subscribes to the same runtime as the terminal. The native Critic can review eligible turns asynchronously using its own budget. The CLI and Chat draw from the same Being balances. Launch Chat with the same `FRIDAY_BEING_*` environment options as the CLI when using custom settings.
 
+## Organization
+
+Open **组织架构** from the sidebar to add people and Beings and edit their reporting relationships. [Organization directory](organization.md)
+
 ## Contacts
 
 Choose **Being 联系人 → 上线** to let a Being receive and answer messages while Chat is closed. Choose **下线** to disconnect. After a runtime restart, reopen the paired profile unless the individual has opted into unattended restoration. [Being contacts](contacts.md)
