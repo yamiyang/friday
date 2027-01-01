@@ -240,6 +240,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
           {
             gap: MESSAGE_GAP,
             marker: m.mine,
+            markerText: m.text,
             estimate: () => (m.consent ? 330 : 60 + textHeight(m.text)),
           },
         ),
@@ -310,6 +311,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
           {
             gap: MESSAGE_GAP,
             marker: mine,
+            markerText: content || '[图片]',
             pinned: status === 'running' || status === 'waiting',
             estimate: () => 60 + textHeight(content),
           },

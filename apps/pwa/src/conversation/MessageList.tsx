@@ -1,6 +1,8 @@
 import { Column, Control, component, ScrollView, View, type Handle, type Node } from '@kinyo/ui'
 import type { Ref } from '@kinyo/ui'
 import { selecting } from '../host'
+import { Txt } from '../components/ui'
+import { palette } from '../theme'
 import type { Memory } from '../lib/memory'
 import { ScrollTicks, type ScrollIndicator } from './ScrollTicks'
 
@@ -12,6 +14,7 @@ export interface Item {
   pinned?: boolean
   /** One tick on the left rail for each user message. */
   marker?: boolean
+  markerText?: string
   /** A rough height, used until the row has been laid out once. */
   estimate(): number
   render(memory: Memory): Node
@@ -28,10 +31,12 @@ const Probe = component('layer', () => () => {})
 export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
   ({ signal, onMount }) => {
     const mounted = signal<ReadonlySet<string> | undefined>(undefined)
+    const hover = signal<{ text: string; y: number; height: number } | null>(null)
     const heights = new Map<string, number>()
     const handles = new Map<string, Handle>()
     const memories = new Map<string, Memory>()
     let items: Item[] = []
+    let markerTexts: string[] = []
     let list: Ref<Handle>
     let wanted: ReadonlySet<string> = new Set()
     let shown = wanted
@@ -41,11 +46,11 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     /** A row being read, and its distance from the top of the viewport. */
     let anchor: { key: string; top: number } | undefined
     const indicator: ScrollIndicator = {
-      setCount: (count) => {
-        indicator.count = count
+      setMarkers: (markers) => {
+        indicator.markers = markers
       },
-      pointer: () => {},
-      leave: () => {},
+      pointer: () => -1,
+      leave: () => -1,
     }
 
     function check() {
@@ -122,14 +127,15 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
     return (props) => {
       items = props.items
       list = props.list
-      indicator.setCount(items.filter((item) => item.marker).length)
+      markerTexts = items.filter((item) => item.marker).map((item) => item.markerText ?? '')
+      indicator.setMarkers(markerTexts.map((text) => ({ text })))
       wanted = mounted.value ?? new Set(items.slice(-FIRST).map((item) => item.key))
       shown = new Set(items.filter((i) => i.pinned || wanted.has(i.key)).map((i) => i.key))
       return (
         <Column className="flex-1">
           <ScrollView
             ref={list}
-            className="p-5 pl-9 flex-1 pt-1.5"
+            className="p-5 pl-14 flex-1 pt-1.5"
             maintainVisibleContentPosition
             followEnd={FOLLOW}
             onScroll={queue}
@@ -156,14 +162,42 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
           <Control
             component={ScrollTicks.surface}
             props={{ indicator }}
-            className="absolute left-0 top-0 bottom-0 w-5"
+            className="absolute left-0 top-0 bottom-0 w-10"
             semantics={{ name: '滚动位置', private: true }}
           />
           <View
-            className="absolute left-0 top-0 bottom-0 w-5"
-            onPointerMove={(e) => indicator.pointer(e.y, e.height)}
-            onPointerLeave={() => indicator.leave()}
+            className="absolute left-0 top-0 bottom-0 w-10"
+            onPointerMove={(e) => {
+              const index = indicator.pointer(e.y, e.height)
+              hover.value =
+                index >= 0 ? { text: markerTexts[index] ?? '', y: e.y, height: e.height } : null
+            }}
+            onPointerLeave={() => {
+              indicator.leave()
+              hover.value = null
+            }}
           />
+          {hover.value && (
+            <View
+              position="absolute"
+              left={48}
+              top={Math.max(
+                8,
+                Math.min(
+                  hover.value.height - 120,
+                  hover.value.y - 40,
+                ),
+              )}
+              width={320}
+              className="p-3"
+              backgroundColor={palette.value.surface}
+              borderColor={palette.value.line}
+              borderWidth={1}
+              borderRadius={10}
+            >
+              <Txt fontSize={13}>{hover.value.text.trim() || '[图片]'}</Txt>
+            </View>
+          )}
           <Control
             component={Probe.surface}
             props={{}}
