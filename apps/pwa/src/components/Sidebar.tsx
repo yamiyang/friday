@@ -5,7 +5,7 @@ import type { Chat } from '../model'
 import { agentSeed } from '../personal'
 import { palette, SANS, themeOf } from '../theme'
 import { Cards } from '../cards/host/Cards'
-import { Avatar, IconButton, Line, lineWidth, Rule, Tap, Txt } from './ui'
+import { Avatar, IconButton, Line, Rule, Tap, Txt } from './ui'
 
 function lastLine(text: string, mine: boolean): string {
   const body = previewText(text)
@@ -100,13 +100,7 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
           >
             <Row gap={8} padding={6} alignItems="center">
               <Avatar seed={me} size={28} />
-              <Line
-                key="name"
-                weight={600}
-                width={lineWidth(meName, 14, 600)}
-                maxWidth={160}
-                flexShrink={1}
-              >
+              <Line key="name" weight={600} maxWidth={160} flexShrink={1}>
                 {meName}
               </Line>
               <Cards key="cards" boards={chat.boardsOf(me)} slot="name.right" />
@@ -154,7 +148,7 @@ export const Sidebar = mot<{ chat: Chat }>(({ signal }) => {
                 <Avatar seed={item.seed} size={36} />
                 <Column flex={1} gap={2}>
                   <Row gap={8} alignItems="center">
-                    <Line key="name" weight={500} width={lineWidth(item.title, 14, 500)}>
+                    <Line key="name" weight={500} minWidth={0} flexShrink={1}>
                       {item.title}
                     </Line>
                     <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />

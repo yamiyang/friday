@@ -58,14 +58,6 @@ export function Heading(props: TxtProps) {
   return <Txt fontWeight={600} semantics={{ role: 'heading' }} {...props} />
 }
 
-let ruler: CanvasRenderingContext2D | undefined
-/** Width of a line, so that something can follow right after it. */
-export function lineWidth(text: string, size: number, weight: number) {
-  ruler ??= document.createElement('canvas').getContext('2d')!
-  ruler.font = `${weight} ${size}px ${SANS}`
-  return Math.ceil(ruler.measureText(text).width) + 1
-}
-
 /** A single line that ends in an ellipsis. */
 export function Line({
   children,

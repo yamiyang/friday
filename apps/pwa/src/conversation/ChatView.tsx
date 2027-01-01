@@ -12,7 +12,7 @@ import { Composer } from './Composer'
 import { ConsentCard } from '../controls/ConsentCard'
 import { MessageItem } from './MessageItem'
 import { MessageList, type Item } from './MessageList'
-import { Alert, Avatar, Button, IconButton, Line, lineWidth, Rule, Txt } from '../components/ui'
+import { Alert, Avatar, Button, IconButton, Line, Rule, Txt } from '../components/ui'
 
 export const PAGE_SIZE = 50
 const MESSAGE_GAP = 16
@@ -324,13 +324,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
           <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} />
           <Column key="title" flex={1}>
             <Row gap={8} alignItems="center">
-              <Line
-                key="name"
-                size={16}
-                weight={600}
-                role="heading"
-                width={lineWidth(title, 16, 600)}
-              >
+              <Line key="name" size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {title}
               </Line>
               <Cards key="cards" boards={boards} slot="name.right" />
