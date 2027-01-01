@@ -88,3 +88,21 @@ it('darkens a button while it is held and acts on release', async () => {
   ])
   await shown('heading', '新建聊天')
 })
+
+it('frames the sidebar avatars with the default line colour', async () => {
+  app(direct)
+  await shown('button', '我的资料与设置，离线')
+  const profile = (await one('button', '我的资料与设置，离线')).element().getBoundingClientRect()
+  const canvas = canvasOf('stage')
+  const scale = canvas.width / canvas.clientWidth
+  const pixel = (x: number, y: number) => {
+    const { data } = canvas
+      .getContext('2d')!
+      .getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1)
+    return [data[0], data[1], data[2]]
+  }
+  // The 28px profile avatar sits inside the row's 6px padding.
+  const x = profile.left + 6
+  const y = profile.top + profile.height / 2
+  expect(pixel(x + 0.5, y)).toEqual([0xe6, 0xe2, 0xd8])
+})

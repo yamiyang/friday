@@ -13,11 +13,11 @@ export interface ScrollIndicator {
 }
 
 const PAD = 8
-const GAP = 34
-const TICK_WIDTH = 12
-const THUMB_WIDTH = 18
+const GAP = 10
+const TICK_WIDTH = 6
+const THUMB_WIDTH = 6
 const TICK_HEIGHT = 2
-const THUMB_HEIGHT = 3
+const THUMB_HEIGHT = 2
 
 /** A quiet Codex-style scroll rail: evenly spaced ticks and a spring-driven thumb. */
 export const ScrollTicks = component<{ indicator: ScrollIndicator }>(

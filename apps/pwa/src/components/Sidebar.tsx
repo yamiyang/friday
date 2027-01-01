@@ -55,6 +55,23 @@ function rows(chat: Chat, now: Date) {
   ]
 }
 
+function SidebarAvatar({ seed, size }: { seed: string; size: number }) {
+  const c = palette.value
+  return (
+    <View
+      width={size}
+      height={size}
+      borderRadius={size / 2}
+      borderWidth={1}
+      borderColor={c.line}
+      overflow="hidden"
+      className="shrink-0"
+    >
+      <Avatar seed={seed} size={size} />
+    </View>
+  )
+}
+
 function Badge({ label }: { label: string }) {
   const c = palette.value
   const color = label === '陌生人' ? c.warn : c.muted
@@ -92,7 +109,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             onClick={() => chat.show('我的资料与设置')}
           >
             <Row className="p-1.5 gap-2 items-center">
-              <Avatar seed={me} size={28} />
+              <SidebarAvatar seed={me} size={28} />
               <Line key="name" weight={600} maxWidth={160} flexShrink={1}>
                 {meName}
               </Line>
@@ -138,7 +155,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               backgroundColor={item.id === chat.selected.value ? c.hover : undefined}
             >
               <Row className="p-[9px] gap-2.5 items-center">
-                <Avatar seed={item.seed} size={36} />
+                <SidebarAvatar seed={item.seed} size={36} />
                 <Column className="flex-1 gap-0.5">
                   <Row className="gap-2 items-center">
                     <Line key="name" weight={500} minWidth={0} flexShrink={1}>
