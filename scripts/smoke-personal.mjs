@@ -57,6 +57,14 @@ const provider = createServer(async (req, res) => {
       ? 'memory:directory'
       : JSON.stringify(messages.at(-2)).match(/[a-f0-9]{24}/)?.[0]
   const args = last.content === 'save' ? { label: 'Weekend', detail: 'Train to Suzhou' } : { ref }
+  const sessionLookup = last.content === 'Who messaged you?'
+  const previousTool = messages.at(-2)?.tool_calls?.[0]?.function?.name
+  const listed = last.role === 'tool' && previousTool === 'session_list'
+  const historyRead = last.role === 'tool' && previousTool === 'session_read'
+  const sessionTool = sessionLookup ? 'session_list' : listed ? 'session_read' : undefined
+  const sessionArgs = listed
+    ? { ref: JSON.parse(last.content).sessions.find((item) => item.contact?.kind === 'human').ref, before: '' }
+    : { cursor: '' }
   const command = commands.get(last.content)
   const message = command
     ? {
@@ -68,21 +76,28 @@ const provider = createServer(async (req, res) => {
           },
         ],
       }
-    : memory
+    : memory || sessionTool
       ? {
           tool_calls: [
             {
               id: 'call1',
               type: 'function',
-              function: { name: memory, arguments: JSON.stringify(args) },
+              function: {
+                name: memory || sessionTool,
+                arguments: JSON.stringify(sessionTool ? sessionArgs : args),
+              },
             },
           ],
         }
-      : { content: 'Local answer ' + calls.length }
+      : {
+          content: historyRead
+            ? 'Found the private greeting'
+            : 'Local answer ' + calls.length,
+        }
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(
     JSON.stringify({
-      choices: [{ finish_reason: command || memory ? 'tool_calls' : 'stop', message }],
+      choices: [{ finish_reason: command || memory || sessionTool ? 'tool_calls' : 'stop', message }],
       usage: { completion_tokens: 3, prompt_tokens: 20 },
     }),
   )
@@ -271,6 +286,8 @@ try {
         'memory_read',
         'memory_remember',
         'introspect',
+        'session_list',
+        'session_read',
       ],
     )
     assert.equal(calls[0].auth, 'Bearer ' + providerKey)
@@ -446,10 +463,15 @@ try {
       await page.mouse.wheel(0, -200)
       await checkFailedTool(page)
       await message(page, 'Local answer 12').waitFor()
+      await submit(page, '消息', 'Who messaged you?')
+      await message(page, 'Found the private greeting').waitFor()
+      const history = JSON.parse(calls[20].body.messages.at(-1).content)
+      assert(history.messages.some((item) => item.role === 'user' && item.text === 'Private hello'))
+      console.log('PASS  Native Being reads its private inbox from another Chat conversation')
       await row(page, 'Friday · 私信').click()
       await stopHTTP()
       await submit(page, '消息', 'Still online?')
-      await message(page, 'Local answer 19').waitFor()
+      await message(page, 'Local answer 22').waitFor()
       console.log('PASS  Encrypted round trip after the Chat process exited')
     },
   )
@@ -462,8 +484,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 20)
-    assert.deepEqual(calls[19], calls[5])
+    assert.equal(calls.length, 23)
+    assert.deepEqual(calls[22], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(

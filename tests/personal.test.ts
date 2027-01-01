@@ -278,7 +278,16 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   expect(await (await restarted.info(friend.id)).json()).toEqual({
     name: friend.name,
     model: model.model,
-    tools: ['fs.write', 'fs.read', 'sandbox.exec', 'memory.read', 'memory.remember', 'introspect'],
+    tools: [
+      'fs.write',
+      'fs.read',
+      'sandbox.exec',
+      'memory.read',
+      'memory.remember',
+      'introspect',
+      'session.list',
+      'session.read',
+    ],
   })
   expect(await (await restarted.post(home + 'reset')).json()).toEqual({
     model: null,
@@ -534,7 +543,16 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
   expect(await (await f.info()).json()).toEqual({
     name: 'Friday',
     model: agent.model,
-    tools: ['fs.write', 'fs.read', 'sandbox.exec', 'memory.read', 'memory.remember', 'introspect'],
+    tools: [
+      'fs.write',
+      'fs.read',
+      'sandbox.exec',
+      'memory.read',
+      'memory.remember',
+      'introspect',
+      'session.list',
+      'session.read',
+    ],
   })
   expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
   expect((await f.info('default', other)).status).toBe(403)
@@ -557,6 +575,8 @@ test('a linked Agent is a read-only fallback only for the bound browser', async 
     'memory_read',
     'memory_remember',
     'introspect',
+    'session_list',
+    'session_read',
   ])
   const [url, init] = f.transport.mock.calls[0]!
   expect(url).toBe(inherited.baseURL + '/chat/completions')
@@ -1082,6 +1102,8 @@ test('new and default Beings expose the original owner memory tools and retain e
     'memory.read',
     'memory.remember',
     'introspect',
+    'session.list',
+    'session.read',
   ]
   for (const id of [friend.id, 'default']) {
     expect((await (await a.info(id)).json()).tools).toEqual(tools)
@@ -1447,6 +1469,8 @@ test('the paired owner transfers each Body to one Being and it survives a restar
     'memory.read',
     'memory.remember',
     'introspect',
+    'session.list',
+    'session.read',
   ])
   await writeFile(file, 'broken')
   expect(await read(friend.id)).toEqual({ ...initial, policy: null, active: false })
