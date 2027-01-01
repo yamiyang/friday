@@ -24,10 +24,9 @@ export type AgentProfile = {
   persona: string
 }
 const friday: AgentProfile = { id: 'default', name: 'Friday', gender: '', persona: '' }
-export type Model = { baseURL: string; model: string; apiKey: string }
-export type Profile = { model: Model | null; agents: AgentProfile[]; detached?: boolean }
-type LegacyProfile = Omit<Profile, 'agents'> & { primary?: AgentProfile; friends: AgentProfile[] }
-type Settings = Omit<Profile, 'agents'> & { revision?: string }
+export type Profile = { agents: AgentProfile[] }
+type LegacyProfile = { primary?: AgentProfile; friends: AgentProfile[] }
+type Settings = { revision?: string }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS owners (
@@ -98,9 +97,9 @@ function legacy(path: string, token: string): Profile | undefined {
   }
   const key = Buffer.from(hkdfSync('sha256', token, 'Friday Chat', 'personal profile v1', 32))
   const profile = decrypt<Profile | LegacyProfile>(key, data)
-  if ('agents' in profile) return profile
-  const { primary = friday, friends, ...settings } = profile
-  return { ...settings, agents: [primary, ...friends] }
+  if ('agents' in profile) return { agents: profile.agents }
+  const { primary = friday, friends } = profile
+  return { agents: [primary, ...friends] }
 }
 
 function browser(db: DatabaseSync, directory: string, token: string) {
@@ -130,14 +129,13 @@ function browser(db: DatabaseSync, directory: string, token: string) {
     if (!current) {
       const path = join(directory, owner + '.bin')
       const imported = legacy(path, token)
-      const initial = imported ?? { model: null, agents: [friday] }
+      const initial = imported ?? { agents: [friday] }
       save(initial)
       // Never retire the only readable profile before its SQLite transaction commits.
       if (imported) renameSync(path, path + '.migrated')
-      return { ...initial, agents: roster() }
+      return { agents: roster() }
     }
-    const { revision, ...profile } = current
-    return { ...profile, agents: roster() }
+    return { agents: roster() }
   }
   function roster() {
     return db
@@ -151,12 +149,12 @@ function browser(db: DatabaseSync, directory: string, token: string) {
         return { id: String(id), name, gender, persona }
       })
   }
-  function save({ agents, ...profile }: Profile) {
+  function save({ agents }: Profile) {
     db.exec('BEGIN IMMEDIATE')
     try {
       db.prepare(
         'INSERT INTO owners VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload',
-      ).run(owner, codec.seal('settings', profile))
+      ).run(owner, codec.seal('settings', {}))
       // REPLACE would cascade through all the conversations of an edited Agent.
       const upsert = db.prepare(`INSERT INTO agents(owner,id,position,payload) VALUES(?,?,?,?)
      ON CONFLICT(owner,id) DO UPDATE SET position=excluded.position,payload=excluded.payload`)

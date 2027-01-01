@@ -22,17 +22,19 @@ export type Panel =
   | 'Being 联系人'
   | '组织架构'
   | '卡片'
-export type SettingsTab = { initial: 'model' | 'agents' | 'new'; agentId?: string }
+export type SettingsTab = { initial: string; agentId?: string }
 
 /** State shared by the main canvas and the dialog canvas. */
 export function createChat(direct: Direct, reload: () => void, initial?: PersonalState) {
   const personal = signal(initial)
   const remote = signal<Connection | undefined>(undefined)
-  const tab = signal<SettingsTab>({ initial: 'model' })
+  const tab = signal<SettingsTab>({ initial: 'agents' })
   const snapshot = signal<DirectState>({ connected: false, peers: [] })
   const selected = signal<string | undefined>(undefined)
   const panel = signal<Panel | undefined>(
-    initial && !initial.model && !initial.plans && !location.hash.startsWith('#/add?') ? 'Being 设置' : undefined,
+    initial && !initial.agents.some((agent) => agent.model) && !location.hash.startsWith('#/add?')
+      ? 'Being 设置'
+      : undefined,
   )
   const invite = signal('')
   const toast = signal('')
@@ -41,7 +43,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const conversations = createConversations((id) => {
     const state = personal.value
     const profile = state?.agents.find((agent) => agent.id === id)
-    return state && profile ? localConnection(state, profile) : remote.value
+    return state && profile ? localConnection(profile) : remote.value
   })
   const cardDialog = signal<import('@kinyo/ui').Node | undefined>(undefined)
   const beings = createBeingBoards()
@@ -131,10 +133,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   }
   function agents() {
     const state = personal.value
-    const list = (state?.agents ?? []).map(({ id, name }) => ({
+    const list = (state?.agents ?? []).map(({ id, name, model }) => ({
       id,
       name,
-      connected: !!(state!.model || state!.plans?.[id]),
+      connected: !!model,
     }))
     const gateway = remote.value
     if (!state || gateway)
@@ -143,7 +145,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   }
   function link() {
     const profile = profileOf()
-    return profile ? localConnection(personal.value!, profile) : remote.value
+    return profile ? localConnection(profile) : remote.value
   }
   function preferences(initial: SettingsTab['initial'], agentId?: string) {
     tab.value = { initial, agentId }
@@ -171,9 +173,8 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   }
   async function ask(message: string, parts?: import('@friday/schema').Part[]) {
     const target = link()
-    if (!target) {
-      if (profileOf()) preferences('model')
-      else settings()
+    if (!target || (profileOf() && !target.info.model)) {
+      settings()
       return false
     }
     return conversations.send(selected.value!, target, message, parts)

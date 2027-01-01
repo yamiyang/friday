@@ -126,6 +126,8 @@ it('lists the available tools without exposing the token', async () => {
   await see('可用工具 · 仅对话')
   ui.set({ link: { config, info: { name: info.name, model: info.model } } })
   await gone(/可用工具/)
+  ui.set({ link: { config, info: { name: info.name } } })
+  await see('模型 · 未配置')
   expect(exposed()).not.toContain(config.token)
   await click('断开连接')
   expect(onChange).toHaveBeenCalledExactlyOnceWith()

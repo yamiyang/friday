@@ -13,9 +13,8 @@ import {
   type FakeDirect,
 } from './fixture'
 
-const river = { id: crypto.randomUUID(), name: 'River', gender: '', persona: '' }
+const river = { id: crypto.randomUUID(), name: 'River', gender: '', persona: '', model: 'm' }
 const state: PersonalState = {
-  model: { baseURL: 'http://localhost/v1', model: 'm' },
   agents: [river],
 }
 const http = vi.fn<typeof fetch>()

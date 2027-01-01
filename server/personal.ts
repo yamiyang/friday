@@ -3,8 +3,6 @@ import { ImagePartSchema, type ImagePart } from '../packages/schema/src/message'
 import { randomUUID } from 'node:crypto'
 import {
   openLibrary,
-  openLocalPlans,
-  validateProvider,
   type Connection,
   type ChannelSync,
   type runtimeClient,
@@ -16,7 +14,6 @@ import { redactor } from '../apps/bridge/src/recording'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
-import { isDeepStrictEqual } from 'node:util'
 import {
   changeOrganization,
   localPeers,
@@ -26,7 +23,7 @@ import {
 } from './organization'
 import { atomic } from './atomic'
 import { createBoards } from './cards/boards'
-import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
+import { openAgentStore, type AgentProfile, type Profile } from './agent-store'
 import { changeBook, connectOptions, contactBook, publicBook } from './contacts'
 import { transcripts } from './conversation/transcripts'
 import {
@@ -41,13 +38,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
+import { personalPlugins } from './plugins'
 
-type LinkedAgent = Readonly<Model> &
-  Binding & {
-    stream?: boolean
-    tokenParameter?: 'max_tokens' | 'max_completion_tokens'
-    timeoutMs?: number
-  }
 type Binding = {
   readonly owner: string
   pair?(owner: string, ticket: string): void
@@ -59,17 +51,12 @@ export type PersonalOptions = {
   runtime?: ReturnType<typeof runtimeClient>
   transport?: typeof fetch
   maxBridges?: number
-  agent?: LinkedAgent
   binding?: Binding
   beingHome?: string
   env?: NodeJS.ProcessEnv
 }
 const maxBody = 256 * 1024
 
-function validate(model: Model, token: string) {
-  check(model.apiKey !== token && model.model !== token && model.model !== model.apiKey)
-  validateProvider(model)
-}
 function check(condition: unknown): asserts condition {
   if (!condition) throw Error('Invalid profile')
 }
@@ -102,27 +89,7 @@ function lookup(profile: Profile, id: string) {
   return profile.agents.find((agent) => agent.id === id)
 }
 
-function change(
-  profile: Profile,
-  action: string,
-  input: Record<string, unknown>,
-  token: string,
-): Profile {
-  if (action === 'model') {
-    fields(input, ['model', 'baseURL', 'apiKey'])
-    const baseURL = text(input.baseURL, 2048)
-    const model = text(input.model, 256)
-    check(baseURL.trim() === baseURL)
-    const supplied = input.apiKey === undefined ? '' : text(input.apiKey, 8192)
-    const apiKey = supplied.trim()
-      ? supplied
-      : profile.model?.baseURL === baseURL
-        ? profile.model.apiKey
-        : ''
-    const next = { model, baseURL, apiKey }
-    validate(next, token)
-    return { ...profile, model: next }
-  }
+function change(profile: Profile, action: string, input: Record<string, unknown>): Profile {
   if (action === 'agents') {
     fields(input, ['op', 'agent'])
     const next = parseAgent(input.agent)
@@ -133,17 +100,8 @@ function change(
     )
     return { ...profile, agents: [...profile.agents, next] }
   }
-  if (action === 'state') {
-    fields(input, ['owner'])
-    return profile
-  }
-  fields(input, [])
-  return { ...profile, model: null, detached: action === 'reset' }
-}
-
-// Resolve a read-only fallback separately from the profile used for edits and storage.
-function activeModel(profile: Profile, agent: LinkedAgent | undefined): Model | null {
-  return profile.model ?? (profile.detached ? null : (agent ?? null))
+  fields(input, ['owner'])
+  return profile
 }
 
 type BrowserStore = ReturnType<ReturnType<typeof openAgentStore>['browser']>
@@ -180,8 +138,7 @@ export function createPersonal(
     localRelay,
     transport = fetch,
     maxBridges = 64,
-    agent,
-    binding = agent,
+    binding,
     beingHome = homedir(),
     env = process.env,
   }: PersonalOptions,
@@ -202,8 +159,6 @@ export function createPersonal(
   const toolsFor = organizationTools(database.db)
   let native: ReturnType<typeof openLibrary> | undefined
   const library = () => (native ??= openLibrary(beingHome, env))
-  let planStore: ReturnType<typeof openLocalPlans> | undefined
-  const planAccounts = () => (planStore ??= openLocalPlans(beingHome, Date.now, transport))
   const boards = createBoards(
     database.db,
     (store, id, session, create) => {
@@ -286,7 +241,6 @@ export function createPersonal(
       }),
     })
   }
-  const linkedProvider = agent
   async function history(
     res: ServerResponse,
     store: BrowserStore,
@@ -313,11 +267,10 @@ export function createPersonal(
       let active = before === undefined ? entry?.bridge.active(session) : undefined
       const last = page.messages.at(-1)!
       if (runtime && !active && before === undefined && last.error === 'INTERRUPTED') {
-        const model = activeModel(profile, linkedProvider)
         const task = { name: selected.name, session, id: last.turnId }
         const known = await runtime.call({ op: 'read', task, after: 0 })
-        if (known && model) {
-          const current = obtain(store, selected, model, token)
+        if (known) {
+          const current = obtain(store, selected, token)
           if (!current) return reply(res, 429, { error: 'AGENT_LIMIT' })
           if (!current.bridge.busySession(session)) {
             const ids = {
@@ -450,32 +403,15 @@ export function createPersonal(
       directory.adopt({ id: 'owner', name, kind: 'human', address: 'human:' + owner }, members)
     })
   }
-  function providerFor(model: Model) {
-    return {
-      baseURL: model.baseURL,
-      apiKey: model.apiKey,
-      model: model.model,
-      ...(model === agent
-        ? {
-            stream: agent.stream,
-            tokenParameter: agent.tokenParameter,
-            timeoutMs: agent.timeoutMs,
-          }
-        : {}),
-    }
-  }
-
   async function sync(store: BrowserStore, settle?: ChannelSync['settle']) {
     const profile = store.load()
-    const model = activeModel(profile, agent)
     const entries = profile.agents.flatMap((identity) => {
       const book = books(store, identity.id).load()
-      if (!model || !book || book.off) return []
+      if (!book || book.off || !library().describe(identity.name).channels) return []
       const { mode, ...limits } = library().open(identity).restrictions
       return [
         {
           identity,
-          model: providerFor(model),
           cwd: process.cwd(),
           ...limits,
           noBody: mode === '--no-body',
@@ -494,6 +430,7 @@ export function createPersonal(
   async function link(store: BrowserStore, key: string, entry: Entry) {
     // The previous instance must let go of its tasks and its mailbox first.
     await Promise.all(retiring)
+    /* v8 ignore next -- racy guard: another request may evict this entry while retiring connections settle */
     if (cache.get(key) !== entry) return
     const book = books(store, entry.id)
     entry.connection = await entry.person.connect({
@@ -514,13 +451,21 @@ export function createPersonal(
   function connect(store: BrowserStore, token: string) {
     if (managedChannels) return
     const profile = store.load()
-    const model = activeModel(profile, agent)
     return Promise.allSettled(
       profile.agents.map(async (selected) => {
         const book = books(store, selected.id).load()
-        if (!model || !book || book.off) return
-        const entry = obtain(store, selected, model, token)
-        if (entry) await (entry.linking ??= link(store, store.owner + ':' + selected.id, entry))
+        const key = store.owner + ':' + selected.id
+        if (!book || book.off || !library().describe(selected.name).channels) {
+          const entry = cache.get(key)
+          if (entry?.connection) {
+            const connection = entry.connection
+            entry.connection = undefined
+            await connection.close()
+          }
+          return
+        }
+        const entry = obtain(store, selected, token)
+        if (entry) await (entry.linking ??= link(store, key, entry))
       }),
     )
   }
@@ -649,15 +594,6 @@ export function createPersonal(
     boards.close(bound)
     return bound === owner
   }
-  function invalidate(before: Profile, after: Profile) {
-    const newModel =
-      !!before.detached !== !!after.detached || !isDeepStrictEqual(before.model, after.model)
-    for (const [key, entry] of cache) {
-      const previous = lookup(before, entry.id)
-      const current = lookup(after, entry.id)
-      if (newModel || !isDeepStrictEqual(previous, current)) evict(key, entry)
-    }
-  }
 
   function extraTools(name: string, device: string) {
     const provider = toolsFor({ name, device })
@@ -665,7 +601,7 @@ export function createPersonal(
   }
 
   /** Open a Being, or return nothing when all places are taken. */
-  function obtain(store: BrowserStore, selected: AgentProfile, model: Model | null, token: string) {
+  function obtain(store: BrowserStore, selected: AgentProfile, token: string) {
     const { id } = selected
     const key = store.owner + ':' + id
     let entry = cache.get(key)
@@ -677,13 +613,12 @@ export function createPersonal(
         if (!idle) return
         evict(...idle)
       }
-      const provider = model ? { ...providerFor(model), transport } : undefined
-      const person = library().open(selected, provider, undefined, transport)
+      const person = library().open(selected, undefined, undefined, transport)
       const bridge = createBridge({
         send: (session, message, emit, signal, ids, parts) =>
           boards.turn(store, id, session, async (note) => {
             const attachments = images.attachments(store.owner, parts as ImagePart[] | undefined)
-            const redact = redactor(model?.apiKey ?? '', token)
+            const redact = redactor('', token)
             const trace = traces.start(
               { owner: store.owner, codec: store.codec, agent: id, session, turnId: ids.turnId },
               redact,
@@ -748,7 +683,7 @@ export function createPersonal(
           }),
         history: archive(store, id),
         token,
-        apiKey: model?.apiKey ?? '',
+        apiKey: '',
       })
       entry = { owner: store.owner, id, personName: selected.name, person, bridge, live: new Set() }
     }
@@ -783,10 +718,6 @@ export function createPersonal(
       res.once('close', () => entry.live.delete(res))
       return
     }
-    const model = activeModel(profile, agent)
-    const plan = planAccounts().selected(selected.name)
-    if (!model && !plan) return reply(res, 409, { error: 'MODEL_REQUIRED' })
-
     let turn:
       | { session: string; message: string; requestId?: string; parts?: ImagePart[] }
       | undefined
@@ -818,14 +749,15 @@ export function createPersonal(
       }
     }
 
-    const entry = obtain(store, selected, model, token)
+    const entry = obtain(store, selected, token)
     if (!entry) return reply(res, 429, { error: 'AGENT_LIMIT' })
     if (!turn) {
       const native =
         managedChannels && (await sync(store)).find((item) => item.name === selected.name)
+      const status = library().describe(selected.name)
       return reply(res, 200, {
         name: selected.name,
-        model: plan?.model ?? model!.model,
+        ...(status.model && { model: status.model }),
         tools: [
           ...(native ? native.tools : entry.person.tools),
           ...extraTools(selected.name, store.owner).flatMap(({ tools }) =>
@@ -882,11 +814,12 @@ export function createPersonal(
     const attach = proxy?.[2] === 'attach'
     const stop = proxy?.[2] === 'stop'
     const approval = proxy?.[2] === 'approve'
+    const plugin = /^\/local\/v1\/plugins\/([a-z][a-z0-9-]*)$/.exec(req.url!)
     const action =
-      /^\/local\/v1\/(state|model|agents|reset|inherit|history|trace|body|boards|contacts|composer|organization|plans)$/.exec(
+      /^\/local\/v1\/(state|agents|history|trace|body|boards|contacts|composer|organization)$/.exec(
         req.url!,
       )?.[1]
-    if ((!action && !run && !approval && !attach && !stop) || req.method !== 'POST')
+    if ((!action && !plugin && !run && !approval && !attach && !stop) || req.method !== 'POST')
       return reply(res, 404, { error: 'NOT_FOUND' })
     if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
       return reply(res, 415, { error: 'EXPECTED_JSON' })
@@ -912,55 +845,21 @@ export function createPersonal(
       }
     }
     if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
-    if (action === 'plans') {
-      const accounts = planAccounts()
+    if (plugin) {
+      const handler = personalPlugins[plugin[1]!]
+      if (!handler) return reply(res, 404, { error: 'NOT_FOUND' })
       try {
-        if (body.op === 'providers') {
-          fields(body, ['op'])
-          return reply(res, 200, { providers: accounts.providers() })
-        }
-        if (body.op === 'list') {
-          fields(body, ['op'])
-          return reply(res, 200, { accounts: accounts.list() })
-        }
-        if (body.op === 'login') {
-          fields(body, ['op', 'provider', 'account'])
-          const { url } = await accounts.signIn(
-            text(body.provider, 64),
-            body.account === undefined ? undefined : text(body.account, 128),
-          )
-          return reply(res, 200, { url })
-        }
-        if (body.op === 'models') {
-          fields(body, ['op', 'provider', 'account'])
-          return reply(res, 200, {
-            models: await accounts.models(text(body.provider, 64), text(body.account, 128)),
-          })
-        }
-        if (body.op === 'disconnect') {
-          fields(body, ['op', 'provider', 'account'])
-          accounts.disconnect(text(body.provider, 64), text(body.account, 128))
-          return reply(res, 200, { ok: true })
-        }
-        if (body.op === 'clear') {
-          fields(body, ['op', 'agent'])
-          const profile = lookup(store.load(), agentId(body.agent))
-          check(profile)
-          accounts.select(profile.name, '', null, '')
-          return reply(res, 200, { ok: true })
-        }
-        fields(body, ['op', 'agent', 'provider', 'account', 'model'])
-        const profile = lookup(store.load(), agentId(body.agent))
-        check(body.op === 'select' && profile)
-        accounts.select(
-          profile.name,
-          text(body.provider, 64),
-          text(body.account, 128),
-          text(body.model, 128),
-        )
-        return reply(res, 200, { ok: true })
+        const result = await handler.handle(body, {
+          home: beingHome,
+          env,
+          transport,
+          agents: store.load().agents,
+        })
+        if (managedChannels) await sync(store)
+        void connect(store, token)
+        return reply(res, 200, result)
       } catch {
-        return reply(res, 400, { error: 'PLAN_SETTINGS' })
+        return reply(res, 400, { error: 'PLUGIN_REQUEST' })
       }
     }
     if (approval) {
@@ -1043,7 +942,6 @@ export function createPersonal(
     }
     if (action === 'contacts') return contacts(res, store, previous, body, token)
     if (action === 'boards') return board(res, store, previous, body)
-    const available = agent
     const roster = previous.agents.map((ref) => ({ ...ref }))
     for (const identity of library().list()) {
       const existing = roster.find((ref) => ref.name === identity.name)
@@ -1056,15 +954,11 @@ export function createPersonal(
       : previous
     let next: Profile
     try {
-      next = change(current, action!, body, token)
+      next = change(current, action!, body)
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
     if (action === 'agents') library().open(next.agents.at(-1)!)
-    if (action === 'inherit' && !available) return reply(res, 404, { error: 'NOT_FOUND' })
-    const model = activeModel(next, available)
-    // Validate linked metadata before exposing it, just as we validate a manually saved model.
-    if (model === available) validate(model, token)
     if (previous !== next) {
       // Preserve legacy rows for old transcripts. New rows only link a browser ID to
       // a native name. The authoritative gender and persona stay in Being.
@@ -1077,7 +971,6 @@ export function createPersonal(
             .map(({ id, name }) => ({ id, name, gender: '', persona: '' })),
         ],
       })
-      invalidate(previous, next)
       for (const { id } of next.agents.slice(previous.agents.length)) boards.announce(store, id)
     }
     try {
@@ -1091,18 +984,16 @@ export function createPersonal(
       const latest = archive(store, id).latest()
       if (latest) heads[id] = latest
     }
-    const selections = Object.fromEntries(
-      next.agents.flatMap(({ id, name }) => {
-        const selected = planAccounts().selected(name)
-        return selected ? [[id, selected]] : []
-      }),
-    )
+    const described = (ref: AgentProfile) => {
+      const status = library().describe(ref.name)
+      return { ...ref, ...(status.model && { model: status.model }) }
+    }
     reply(res, 200, {
-      ...(Object.keys(selections).length > 0 && { plans: selections }),
       ...(Object.keys(heads).length > 0 && { history: heads }),
-      model: model && { baseURL: model.baseURL, model: model.model },
-      agents: action === 'agents' ? [...roster, next.agents.at(-1)!] : roster,
-      ...(available && { agent: model === available ? 'linked' : 'available' }),
+      agents: [
+        ...roster.map(described),
+        ...(action === 'agents' ? [described(next.agents.at(-1)!)] : []),
+      ],
     })
     void connect(store, token)
   }
@@ -1116,7 +1007,6 @@ export function createPersonal(
       await Promise.all(retiring)
       database.close()
       traces.close()
-      planStore?.close()
       native?.close()
     },
   }

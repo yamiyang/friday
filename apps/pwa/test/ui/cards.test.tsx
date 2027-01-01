@@ -214,7 +214,7 @@ it('shows a contact public emoji status beside the name in the list and in the c
 })
 
 const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
-const state = { model: { baseURL: 'http://localhost:1/v1', model: 'm' }, agents: [friday] }
+const state = { agents: [{ ...friday, model: 'm' }] }
 const line = (board: Board, session?: string) =>
   JSON.stringify({ agent: 'default', session, board }) + '\n'
 const thinking = (status: string): Board => ({

@@ -39,25 +39,24 @@ The adapter uses the existing encrypted mailbox and signed approvals. The persis
 
 ## Personal HTTP service
 
-The launcher binds to loopback. A single-use fragment ticket delivered by the launcher pairs one browser for the whole personal API. The host checks Host, Origin and bearer proof. Replacing the pairing revokes prior streams. A browser with its own model key still needs pairing.
+The launcher binds to loopback. A single-use fragment ticket delivered by the launcher pairs one browser for the whole personal API. The host checks Host, Origin and bearer proof. Replacing the pairing revokes prior streams. Every browser still needs pairing.
 
 | Route | Purpose |
 | --- | --- |
-| POST /local/v1/state | Redeem a launch ticket or read the roster, model metadata and recent transcript previews |
+| POST /local/v1/state | Redeem a launch ticket or read the roster, Being-reported model names and recent transcript previews |
 | POST /local/v1/agents | Create a named Being using identity fields only |
 | GET /local/v1/boards | Follow the boards of every owned Being as newline-delimited JSON |
 | POST /local/v1/boards | Save one board of a Being or, without a board, read the Being again |
 | POST /local/v1/history | List, read or delete a Chat transcript. Deleting also ends the conversation in Being |
-| POST /local/v1/plans | List subscription account providers, connect or disconnect an account, list models and assign an account and model to a Being |
-| POST /local/v1/model | Save a Chat provider override |
-| POST /local/v1/reset | Disconnect the provider |
-| POST /local/v1/inherit | Resume the configured local provider |
+| POST /local/v1/plugins/<id> | Forward a paired request to a personal plugin; `model` manages the default profile, subscription accounts and per-Being selections |
 | /local/{id}/v1/info and /local/{id}/v1/run | Read public capabilities or stream a native turn up to 4,096 UTF-16 code units |
 | /local/{id}/v1/attach | Follow a running reply from its current draft and pending control |
 | POST /local/v1/trace | Fetch a page of execution details for a paired user's turn |
 | /local/{id}/v1/stop | Ask the host to stop a running session |
 | POST /local/v1/contacts | Bring a Being online or offline, change its contacts and settle interrupted work |
 | POST /local/{id}/v1/approve | Forward a decision for one live session and action |
+
+Chat core carries no model logic. Model settings are a plugin: `server/plugins/model.ts` handles the paired endpoint through Being's plan and model-profile API, and `apps/pwa/src/settings/plugins/model.tsx` registers the **模型** screen and the per-Being subscription section. The server keeps only generic plugin forwarding in `server/plugins/`, and the PWA renders registered `SettingsPlugin` slots in `apps/pwa/src/settings/plugins/index.ts`.
 
 Chat stores browser settings, conversation references and messages separately from the native database. `chat_sessions` and `chat_messages` are a new history format. Older turn records are not migrated, read or deleted. [Data and upgrades](personal.md#data-and-upgrades)
 
@@ -83,7 +82,7 @@ The remote client holds the service token and transcript in page memory. Reloadi
 
 `server/contact-channel.ts` implements the channel interface of `@kinyo/being/client`. It verifies the author of each envelope before Being sees the message. The adapter for people turns a chat message into an A2A request and the result back into a message. Between Beings, custom parts carry the original A2A text in numbered pieces of 15 KB. Each piece has its own envelope. The receiver restores the order and drops incomplete, malformed or oversized content.
 
-A connection belongs to one open Being. It ends with eviction, a changed model, a new pairing or shutdown, and the next instance waits until the previous one has stopped. Answered messages are recorded, so a restart answers what is left and repeats nothing. `server/web-access.ts` is the only path to third-party agents. [Being contacts](contacts.md)
+A connection belongs to one open Being. It ends with eviction, changed Being settings or model profile, a new pairing or shutdown, and the next instance waits until the previous one has stopped. Answered messages are recorded, so a restart answers what is left and repeats nothing. `server/web-access.ts` is the only path to third-party agents. [Being contacts](contacts.md)
 
 ## Streaming protocol
 

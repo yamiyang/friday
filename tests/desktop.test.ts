@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { join, parse, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { desktopLink, browserLink } from '../server/agent-link'
+import { browserLink } from '../server/agent-link'
 import { startChat } from '../server/host'
 import { spawn } from 'node:child_process'
 import runtime from 'node:process'
 
-vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn(), browserLink: vi.fn() }))
+vi.mock('../server/agent-link', () => ({ browserLink: vi.fn() }))
 const boot = vi.hoisted(() => vi.fn())
 vi.mock('@kinyo/being/client', () => ({ ensureRuntime: boot }))
 vi.mock('../server/host', () => ({ startChat: vi.fn() }))
@@ -32,7 +32,6 @@ const basicOptions = {
   runtime: expect.any(Object),
   managedChannels: true,
   localRelay: true,
-  agent: undefined,
   binding,
 }
 const launch = () => import('../scripts/desktop')
@@ -246,35 +245,18 @@ it('uses canonical browser origin for the HTTP default port', async () => {
 it.each([true, false])(
   'gives a single browser a local pairing link with --no-open=%s',
   async (noOpen) => {
-    const agent = {
-      baseURL: 'https://provider.invalid',
-      model: 'fixture',
-      apiKey: 'sensitive-key',
-      owner: '',
-      pair: vi.fn(),
-    }
-    const ticket = crypto.randomUUID()
-    vi.mocked(desktopLink).mockReturnValueOnce({ agent, ticket })
-    runtime.env.FRIDAY_API_KEY = agent.apiKey
     if (noOpen) runtime.argv.push('--no-open')
     await launch()
-    expect(desktopLink).toHaveBeenCalledWith(home, join(home, '.friday-chat'), runtime.env, 'linux')
-    expect(startChat).toHaveBeenCalledWith(expect.any(Object), expect.any(String), {
-      ...basicOptions,
-      agent,
-      binding: agent,
-    })
-    const url = 'http://localhost:8080/#/link?ticket=' + ticket
+    expect(browserLink).toHaveBeenCalledWith(join(home, '.friday-chat'))
+    expect(startChat).toHaveBeenCalledWith(expect.any(Object), expect.any(String), basicOptions)
+    const url = 'http://localhost:8080/#/link?ticket=' + browserTicket
     if (noOpen) {
       expect(spawn).not.toHaveBeenCalled()
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining(url))
     } else {
       expect(spawn).toHaveBeenCalledWith('xdg-open', [url], expect.anything())
-      expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining(ticket))
+      expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining(browserTicket))
     }
-    expect(
-      JSON.stringify([vi.mocked(console.log).mock.calls, vi.mocked(spawn).mock.calls]),
-    ).not.toContain(agent.apiKey)
     runtime.emit('SIGTERM')
   },
 )

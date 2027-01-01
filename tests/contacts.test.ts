@@ -19,6 +19,7 @@ import {
   type ChatMessage,
   type Identity,
 } from '../packages/core/src/index'
+import { clearModelProfile, saveModelProfile } from '@kinyo/being/client'
 import { startChat } from '../server/host'
 import type { PersonalOptions } from '../server/personal'
 
@@ -79,6 +80,7 @@ async function start(options: PersonalOptions = {}, root?: string, extra: object
     ...extra,
   }
   const binding = { owner: digest(token) }
+  saveModelProfile(root, model)
   const personal = { transport, beingHome: root, binding, env: {}, ...options }
   const host = await startChat(env, join(root, 'web'), personal)
   let open = true
@@ -109,7 +111,6 @@ async function start(options: PersonalOptions = {}, root?: string, extra: object
     ask,
     contacts: (body: object, agent = river.id) => ask('contacts', { agent, ...body }),
     setup: async (...agents: object[]) => {
-      await ask('model', model)
       for (const agent of agents) await ask('agents', { op: 'create', agent })
     },
   }
@@ -326,9 +327,9 @@ test('a Being that is replaced while it connects never opens a second mailbox', 
   const { self } = await enable(host, boss.identity)
   // Both requests arrive in one packet, so the second one replaces the Being that still waits.
   const requests = ['second', 'third'].map((name) => {
-    const body = JSON.stringify({ ...model, model: name })
+    const body = JSON.stringify({ op: 'save-profile', baseURL: model.baseURL, model: name })
     return [
-      'POST /local/v1/model HTTP/1.1',
+      'POST /local/v1/plugins/model HTTP/1.1',
       'Host: ' + new URL(host.base).host,
       'Origin: ' + host.base,
       'Authorization: Bearer ' + token,
@@ -444,16 +445,22 @@ test('changes to the model reconnect a Being and a new pairing takes it offline'
   await host.setup(river)
   const boss = human(host)
   const { self } = await enable(host, boss.identity)
-  await host.ask('model', { ...model, model: 'better' })
+  await host.ask('plugins/model', { op: 'save-profile', baseURL: model.baseURL, model: 'better' })
   await soon(async () => expect((await host.contacts({ op: 'read' })).online).toBe(true))
   await boss.box.send(self, { text: 'hi' }).sent
   await soon(() => expect(boss.texts()).toEqual(['hello']))
   expect(JSON.parse(String(host.transport.mock.calls[0]![1]!.body)).model).toBe('better')
 
   // Without a model nobody can answer, so the Being is honestly offline.
-  await host.ask('reset')
+  clearModelProfile(host.root)
+  await host.ask('plugins/model', { op: 'clear-profile' })
   expect((await host.contacts({ op: 'read' })).online).toBe(false)
-  await host.ask('model', { ...model, apiKey: randomUUID() })
+  await host.ask('plugins/model', {
+    op: 'save-profile',
+    baseURL: model.baseURL,
+    model: model.model,
+    apiKey: randomUUID(),
+  })
   host.binding.owner = digest('another browser')
   expect((await host.post('/local/v1/state', {})).status).toBe(403)
   await boss.box.send(self, { text: 'anyone?' }).sent
@@ -828,6 +835,7 @@ test('local Beings in the same paired profile exchange A2A without contact setup
     FRIDAY_RELAY: relay.relay,
   })
   await host.setup(river, ivy)
+  await host.ask('plugins/model', { op: 'overview' })
   const { agents } = await host.ask('state', { owner: { key: boss.identity.pubkey, name: 'Boss' } })
   expect(agents).toHaveLength(3)
   const a = await host.contacts({ op: 'read' }, river.id)

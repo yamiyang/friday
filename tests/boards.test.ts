@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { cards } from '../server/cards/catalog'
 import { activity, idle, publicState, sessionState } from '../server/cards/being'
 import { createBoards } from '../server/cards/boards'
+import { saveModelProfile } from '@kinyo/being/client'
 import { openAgentStore } from '../server/agent-store'
 import { parseBoard, renderCard } from '../packages/schema/src/index'
 import { startChat } from '../server/host'
@@ -34,6 +35,8 @@ async function start(root?: string) {
       usage: { completion_tokens: 7, prompt_tokens: 1 },
     }),
   )
+  const model = { baseURL: 'https://model.invalid/v1', model: 'm', apiKey: randomUUID() }
+  saveModelProfile(root, model)
   const host = await startChat(
     {
       FRIDAY_PERSONAL: '1',
@@ -85,7 +88,6 @@ async function start(root?: string) {
       lines.findLast((line) => line.agent === agent && line.session === session)?.board
     return { response, lines, latest, ended: () => ended }
   }
-  const model = { baseURL: 'https://model.invalid/v1', model: 'm', apiKey: randomUUID() }
   return { root, host, post, save, follow, transport, binding, model }
 }
 const memo = {
@@ -95,7 +97,6 @@ const memo = {
 
 test('a Being shows its state on its own and follows each turn live', async () => {
   const f = await start()
-  await f.post('/local/v1/model', f.model)
   const page = await f.follow()
   await vi.waitFor(() => expect(page.latest('default')).toBeDefined())
   expect(page.latest('default')!.cards).toEqual(cards)
@@ -170,7 +171,6 @@ test('the owner designs public and session boards separately and they survive a 
 
 test('deleting a conversation removes its board, and bad requests change nothing', async () => {
   const f = await start()
-  await f.post('/local/v1/model', f.model)
   await (await f.post('/local/default/v1/run', { session, message: 'hi' })).text()
   await f.save({ agent: 'default', session, board: memo })
   await f.post('/local/v1/history', { op: 'delete', agent: 'default', session })
@@ -192,7 +192,6 @@ test('deleting a conversation removes its board, and bad requests change nothing
 
 test('a newly paired browser ends the stream of the previous one', async () => {
   const f = await start()
-  await f.post('/local/v1/model', f.model)
   await (await f.post('/local/default/v1/run', { session, message: 'hi' })).text()
   const page = await f.follow()
   await vi.waitFor(() => expect(page.latest('default', session)).toBeDefined())
@@ -283,7 +282,6 @@ test('every supplied card is valid and shows a real Being without a gap', async 
   // Another page, opened later, gets the details as well.
   const page = await f.follow()
   await vi.waitFor(() => expect(page.latest('default', session)).toEqual(own!.board))
-  await f.post('/local/v1/model', f.model)
   const next = randomUUID()
   await (await f.post('/local/default/v1/run', { session: next, message: 'hi' })).text()
   await vi.waitFor(() => expect(page.latest('default', next)!.data.being.turns).toBe(1))

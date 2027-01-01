@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { openBeing } from '@kinyo/being'
+import { saveModelProfile } from '@kinyo/being/client'
 import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
@@ -32,7 +33,8 @@ const publicModel = { baseURL: model.baseURL, model: model.model }
 const friend = { id: randomUUID(), name: 'Ivy', gender: 'she/her', persona: 'Answer with haiku.' }
 const second = { id: randomUUID(), name: 'Alex', gender: '', persona: '' }
 const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
-const empty = { model: null, agents: [friday] }
+const withModel = <T extends { name: string }>(agent: T) => ({ ...agent, model: model.model })
+const empty = { agents: [withModel(friday)] }
 const home = '/local/v1/'
 const session = randomUUID()
 function heads(preview = 'test', id = 'default') {
@@ -82,18 +84,19 @@ function answer(content = 'hello') {
 async function fixture(
   prepared?: Awaited<ReturnType<typeof prepare>>,
   capacity = 64,
-  agent?: PersonalOptions['agent'],
-  options: PersonalOptions = {},
+  options: PersonalOptions & { profile?: boolean } = {},
 ) {
   const files = prepared ?? (await prepare())
+  const { profile = true, ...hostOptions } = options
+  if (profile) saveModelProfile(files.root, model)
   const transport = vi.fn<typeof fetch>().mockImplementation(async () => answer())
   const host = await startChat(files.env, files.dist, {
     transport,
     maxBridges: capacity,
     beingHome: files.root,
-    binding: agent ?? { owner: digest(owner) },
-    agent,
-    ...options,
+    binding: { owner: digest(owner) },
+    ...hostOptions,
+    env: { ...files.env, ...(hostOptions.env ?? {}) },
   })
   servers.add(host)
   const base = 'http://127.0.0.1:' + host.port
@@ -107,7 +110,7 @@ async function fixture(
       headers: { origin: base, ...auth(token), 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
-  const save = (body: unknown = model, token: string = owner) => post(home + 'model', body, token)
+  const plugin = (body: unknown, token: string = owner) => post(home + 'plugins/model', body, token)
   const create = (agent: unknown, token: string = owner) =>
     post(home + 'agents', { op: 'create', agent }, token)
   const update = (agent: unknown, token: string = owner) =>
@@ -138,7 +141,7 @@ async function fixture(
     request,
     auth,
     post,
-    save,
+    plugin,
     create,
     update,
     remove,
@@ -254,11 +257,10 @@ test('loopback host and Origin must match exactly, including port and method', a
 
 test('browser secrets stay out of responses, filenames, raw storage and other profiles across restart', async () => {
   const f = await fixture()
-  expect((await f.info()).status).toBe(409)
-  expect((await f.run()).status).toBe(409)
-  expect(await (await f.save()).json()).toEqual({ model: publicModel, agents: [friday] })
-  const expected = { model: publicModel, agents: [friday, friend] }
-  expect(await (await f.create(friend)).json()).toEqual(expected)
+  expect(await (await f.info()).json()).toMatchObject({ name: 'Friday', model: model.model })
+  expect(await (await f.create(friend)).json()).toEqual({
+    agents: [withModel(friday), withModel(friend)],
+  })
   expect(f.transport).not.toHaveBeenCalled()
   const { directory } = f.files
   expect(await readdir(directory)).toEqual([])
@@ -275,7 +277,9 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   expect((await f.info('default', other)).status).toBe(403)
   await f.stop()
   const restarted = await fixture(f.files)
-  expect(await (await restarted.post(home + 'state')).json()).toEqual(expected)
+  expect(await (await restarted.post(home + 'state')).json()).toEqual({
+    agents: [withModel(friday), withModel(friend)],
+  })
   expect(await (await restarted.info(friend.id)).json()).toEqual({
     name: friend.name,
     model: model.model,
@@ -290,50 +294,105 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
       'session.read',
     ],
   })
-  expect(await (await restarted.post(home + 'reset')).json()).toEqual({
-    model: null,
-    agents: [friday, friend],
-  })
-  expect((await restarted.info()).status).toBe(409)
-  expect((await restarted.save(publicModel)).status).toBe(400)
 })
 
-test('model validation refuses ambiguous fields, insecure endpoints and migrating a saved key', async () => {
-  const { save, post, transport, send } = await fixture()
+test('model plugin manages the default profile and subscription accounts', async () => {
+  const f = await fixture(undefined, 64, { profile: false })
+  const providers = [
+    {
+      id: 'chatgpt',
+      label: 'ChatGPT',
+      title: 'ChatGPT 订阅',
+      description: '可为该 Being 选择 ChatGPT 账号。订阅额度用于你主动发起的对话。',
+      origin: 'https://auth.openai.com',
+    },
+  ]
+  expect((await f.plugin({ op: 'overview' }, other)).status).toBe(403)
+  expect((await f.plugin({ op: 'overview', extra: true })).status).toBe(400)
+  expect(await (await f.plugin({ op: 'overview' })).json()).toEqual({
+    providers,
+    accounts: [],
+    profile: null,
+  })
+  expect(await (await f.plugin({ op: 'agent', agent: 'default' })).json()).toEqual({
+    providers,
+    accounts: [],
+    selection: null,
+  })
   for (const payload of [
     null,
     [],
     {},
-    publicModel,
-    { ...model, extra: true },
-    { ...model, baseURL: 42 },
-    { ...model, baseURL: 'http://insecure.invalid' },
-    { ...model, baseURL: 'https://user@model.invalid' },
-    { ...model, model: '' },
-    { ...model, model: 1 },
-    { ...model, apiKey: null },
-    { ...model, apiKey: 42 },
-    { ...model, apiKey: 'bad key' },
-    { ...model, apiKey: owner },
-    { ...model, model: model.apiKey },
+    { op: 'unknown' },
+    { op: 'save-profile' },
+    { op: 'save-profile', baseURL: model.baseURL, model: model.model, extra: true },
+    { op: 'save-profile', baseURL: 42, model: model.model, apiKey: model.apiKey },
+    {
+      op: 'save-profile',
+      baseURL: 'http://insecure.invalid',
+      model: model.model,
+      apiKey: model.apiKey,
+    },
+    {
+      op: 'save-profile',
+      baseURL: 'https://user@model.invalid',
+      model: model.model,
+      apiKey: model.apiKey,
+    },
+    { op: 'save-profile', baseURL: model.baseURL, model: '', apiKey: model.apiKey },
+    { op: 'save-profile', baseURL: model.baseURL, model: 1, apiKey: model.apiKey },
+    { op: 'save-profile', baseURL: model.baseURL, model: model.model, apiKey: null },
+    { op: 'save-profile', baseURL: model.baseURL, model: model.model, apiKey: 42 },
+    { op: 'save-profile', baseURL: model.baseURL, model: model.model, apiKey: 'bad key' },
+    { op: 'save-profile', baseURL: model.baseURL, model: model.apiKey, apiKey: model.apiKey },
+    { op: 'login', provider: 'unknown' },
+    { op: 'login', provider: 'chatgpt', account: 'invalid' },
+    { op: 'models', provider: 'chatgpt', account: 'missing' },
+    { op: 'select', agent: 'default', provider: 'chatgpt', account: 'missing', model: 'model-a' },
+    { op: 'select', agent: randomUUID(), provider: 'chatgpt', account: 'missing', model: 'model-a' },
+    { op: 'clear', agent: randomUUID() },
   ]) {
-    const res = await save(payload)
+    const res = await f.plugin(payload)
     expect(res.status).toBe(400)
     expect(await res.text()).not.toContain(model.apiKey)
   }
-  expect(await (await post(home + 'state')).json()).toEqual(empty)
-  expect((await save()).status).toBe(200)
-  expect((await save({ ...publicModel, model: 'updated' })).status).toBe(200)
-  expect((await save({ ...publicModel, apiKey: '  ' })).status).toBe(200)
+  expect((await f.post(home + 'plugins/unknown', { op: 'x' })).status).toBe(404)
+  expect(await (await f.plugin({ op: 'disconnect', provider: 'chatgpt', account: 'missing' })).json()).toEqual({ ok: true })
+  expect(
+    (
+      await f.plugin({
+        op: 'save-profile',
+        baseURL: model.baseURL,
+        model: model.model,
+        apiKey: model.apiKey,
+      })
+    ).status,
+  ).toBe(200)
+  expect(await (await f.plugin({ op: 'overview' })).json()).toEqual({
+    providers,
+    accounts: [],
+    profile: publicModel,
+  })
+  expect(
+    (await f.plugin({ op: 'save-profile', baseURL: model.baseURL, model: 'updated' })).status,
+  ).toBe(200)
+  expect(await (await f.plugin({ op: 'overview' })).json()).toMatchObject({
+    profile: { baseURL: model.baseURL, model: 'updated' },
+  })
   for (const baseURL of ['https://other.invalid/v1', model.baseURL + '/']) {
-    expect((await save({ ...publicModel, baseURL })).status).toBe(400)
-    expect((await save({ ...publicModel, baseURL, apiKey: '' })).status).toBe(400)
+    expect((await f.plugin({ op: 'save-profile', baseURL, model: model.model })).status).toBe(400)
+    expect(
+      (await f.plugin({ op: 'save-profile', baseURL, model: model.model, apiKey: '' })).status,
+    ).toBe(400)
   }
-  expect(transport).not.toHaveBeenCalled()
-  await send()
-  const [url, init] = transport.mock.calls[0]!
+  expect(f.transport).not.toHaveBeenCalled()
+  await f.send()
+  const [url, init] = f.transport.mock.calls[0]!
   expect(url).toBe(model.baseURL + '/chat/completions')
   expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + model.apiKey)
+  expect((await f.plugin({ op: 'clear-profile' })).status).toBe(200)
+  expect(await (await f.plugin({ op: 'overview' })).json()).toMatchObject({ profile: null })
+  expect(await (await f.info()).json()).not.toHaveProperty('model')
 })
 
 test('Agent mutations validate one profile at a time and reject stale or ambiguous changes', async () => {
@@ -369,19 +428,21 @@ test('Agent mutations validate one profile at a time and reject stale or ambiguo
     expect((await f.post(home + 'agents', invalid)).status).toBe(400)
   expect((await f.post(home + 'friends', { friends: [] })).status).toBe(404)
   expect(await (await f.post(home + 'state')).json()).toEqual({
-    model: null,
-    agents: [friday, friend],
+    agents: [withModel(friday), withModel(friend)],
   })
   expect((await f.remove(friend.id)).status).toBe(400)
   expect((await f.update(friend)).status).toBe(400)
   for (const key of ['skills', 'mcp', 'memory', 'autoMemory', 'modelMemory'])
     expect((await f.create({ ...second, [key]: true })).status).toBe(400)
   expect((await f.create({ ...second, name: friend.name })).status).toBe(400)
-  expect((await (await f.post(home + 'state')).json()).agents).toEqual([friday, friend])
+  expect((await (await f.post(home + 'state')).json()).agents).toEqual([
+    withModel(friday),
+    withModel(friend),
+  ])
 })
 test('concurrent creations preserve both and never share context', async () => {
   const f = await fixture()
-  await Promise.all([f.save(), f.create(friend), f.create(second)])
+  await Promise.all([f.create(friend), f.create(second)])
   await f.send(friend.id, 'for ivy')
   const other = await f.send(second.id, 'for alex')
   expect(JSON.stringify(other)).not.toContain('for ivy')
@@ -389,8 +450,7 @@ test('concurrent creations preserve both and never share context', async () => {
   expect(JSON.stringify(await f.send(friend.id, 'again'))).toContain('for ivy')
 })
 test('the least recently used idle agent is evicted while an active stream retains its slot', async () => {
-  const { save, create, send, info, transport, run } = await fixture(undefined, 1)
-  await save()
+  const { create, send, info, transport, run } = await fixture(undefined, 1)
   await create(friend)
   await send()
   await send(friend.id)
@@ -419,7 +479,6 @@ test('the least recently used idle agent is evicted while an active stream retai
 
 test('a closed run connection keeps the turn running and a new connection follows it', async () => {
   const f = await fixture()
-  await f.save()
   let finish!: (response: Response) => void
   let signal!: AbortSignal
   f.transport.mockImplementationOnce((_url, init) => {
@@ -462,24 +521,29 @@ test('a closed run connection keeps the turn running and a new connection follow
   }
 })
 
-test('reset aborts a live personal turn and removes its cached credentials', async () => {
-  const { save, run, post, transport, info } = await fixture()
-  await save()
-  const stopped = vi.fn()
-  transport.mockImplementationOnce(
-    (_url, init) =>
-      new Promise((_, reject) =>
-        init!.signal!.addEventListener('abort', () => {
-          stopped()
-          reject(Error('reset'))
-        }),
-      ),
-  )
-  const live = await run()
-  expect(await (await post(home + 'reset')).json()).toEqual({ ...empty, ...heads() })
-  await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
-  await live.body!.cancel().catch(() => undefined)
-  expect((await info()).status).toBe(409)
+test('a Being without a model reports none and fails a turn without a provider request', async () => {
+  const f = await fixture(undefined, 64, { profile: false })
+  expect(await (await f.info()).json()).toEqual({
+    name: 'Friday',
+    tools: [
+      'fs.write',
+      'fs.read',
+      'sandbox.exec',
+      'memory.read',
+      'memory.remember',
+      'introspect',
+      'session.list',
+      'session.read',
+    ],
+  })
+  const res = await f.run()
+  expect(res.status).toBe(200)
+  const stream = (await res.text())
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(stream.at(-1)).toMatchObject({ type: 'error' })
+  expect(f.transport).not.toHaveBeenCalled()
 })
 
 test('stored profiles reject tampering and symlinks without returning filesystem details', async () => {
@@ -508,7 +572,6 @@ test('reads a paired Being composer status without calling a model', async () =>
   expect(before.bodies).toContainEqual(expect.objectContaining({ type: 'local' }))
   expect(before.context).toBeUndefined()
   expect(f.transport).not.toHaveBeenCalled()
-  await f.save()
   await f.send()
   await f.send()
   const count = f.transport.mock.calls.length
@@ -532,146 +595,6 @@ test('reads a paired Being composer status without calling a model', async () =>
 })
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
-const inherited = { model: 'agent-fixture', baseURL: 'https://agent.invalid/v1' }
-const linkedState = { agent: 'linked', model: inherited, agents: [friday] }
-function mockAgent() {
-  return { ...inherited, apiKey: randomUUID(), owner: digest(owner) }
-}
-test('a linked Agent is a read-only fallback only for the bound browser', async () => {
-  const agent = mockAgent()
-  const f = await fixture(undefined, 64, agent)
-  expect(await (await f.post(home + 'state')).json()).toEqual(linkedState)
-  expect(await (await f.info()).json()).toEqual({
-    name: 'Friday',
-    model: agent.model,
-    tools: [
-      'fs.write',
-      'fs.read',
-      'sandbox.exec',
-      'memory.read',
-      'memory.remember',
-      'introspect',
-      'session.list',
-      'session.read',
-    ],
-  })
-  expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
-  expect((await f.info('default', other)).status).toBe(403)
-  expect((await f.post(home + 'inherit', {}, other)).status).toBe(403)
-  expect((await f.save(inherited, other)).status).toBe(403)
-  for (const payload of [inherited, { ...inherited, apiKey: '' }, { ...inherited, apiKey: ' ' }])
-    expect((await f.save(payload)).status).toBe(400)
-  expect(f.transport).not.toHaveBeenCalled()
-  expect(await readdir(f.files.directory)).toEqual([])
-  expect(await (await f.create(friend)).json()).toEqual({
-    ...linkedState,
-    agents: [friday, friend],
-  })
-  const first = await f.send(friend.id, 'first')
-  expect(first.model).toBe(inherited.model)
-  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
-    'fs_write',
-    'fs_read',
-    'sandbox_exec',
-    'memory_read',
-    'memory_remember',
-    'introspect',
-    'session_list',
-    'session_read',
-  ])
-  const [url, init] = f.transport.mock.calls[0]!
-  expect(url).toBe(inherited.baseURL + '/chat/completions')
-  expect(new Headers(init!.headers).get('authorization')).toBe('Bearer ' + agent.apiKey)
-  expect(String(init!.body)).not.toContain(agent.apiKey)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual({
-    ...linkedState,
-    ...heads('hello', friend.id),
-    agents: [friday, friend],
-  })
-  expect((await f.send(friend.id)).messages[1].content).toBe('first')
-  await f.stop()
-  const unlinked = await fixture(f.files)
-  expect(await (await unlinked.post(home + 'state')).json()).toEqual({
-    ...heads('hello', friend.id),
-    model: null,
-    agents: [friday, friend],
-  })
-  expect((await unlinked.info(friend.id)).status).toBe(409)
-  expect((await unlinked.save(inherited)).status).toBe(400)
-  expect((await unlinked.post(home + 'inherit')).status).toBe(404)
-})
-
-test('manual override, reset and reconnect keep a separate key and replace obsolete connections', async () => {
-  const agent = mockAgent()
-  const f = await fixture(undefined, 64, agent)
-  await f.send('default', 'inherited')
-  const custom = { ...inherited, apiKey: randomUUID() }
-  expect(await (await f.save(custom)).json()).toEqual({
-    ...linkedState,
-    ...heads('hello'),
-    agent: 'available',
-  })
-  expect((await f.send('default', 'custom')).messages[1].content).toBe('inherited')
-  expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
-    'Bearer ' + custom.apiKey,
-  )
-  expect((await f.save(inherited)).status).toBe(200)
-  expect((await f.send()).messages[3].content).toBe('custom')
-  expect((await f.post(home + 'inherit', { unexpected: true })).status).toBe(400)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual({
-    ...linkedState,
-    ...heads('hello'),
-  })
-  expect((await f.send()).messages[1].content).toBe('inherited')
-  expect(new Headers(f.transport.mock.calls.at(-1)![1]!.headers).get('authorization')).toBe(
-    'Bearer ' + agent.apiKey,
-  )
-  expect(await (await f.post(home + 'reset')).json()).toEqual({
-    ...empty,
-    ...heads('hello'),
-    agent: 'available',
-  })
-  expect((await f.info()).status).toBe(409)
-  expect(await (await f.post(home + 'inherit')).json()).toEqual({
-    ...linkedState,
-    ...heads('hello'),
-  })
-  expect((await f.send()).messages[1].content).toBe('inherited')
-  await f.post(home + 'reset')
-  await f.stop()
-  const restarted = await fixture(f.files, 64, agent)
-  expect(await (await restarted.post(home + 'state')).json()).toEqual({
-    ...empty,
-    ...heads('hello'),
-    agent: 'available',
-  })
-  expect((await restarted.save(inherited)).status).toBe(400)
-  expect((await restarted.run()).status).toBe(409)
-  expect(await (await restarted.post(home + 'inherit')).json()).toEqual({
-    ...linkedState,
-    ...heads('hello'),
-  })
-  expect((await restarted.info()).status).toBe(200)
-})
-
-test('a preexisting custom model wins over a newly available Agent and reset persists without it', async () => {
-  const standalone = await fixture()
-  await standalone.save()
-  await standalone.post(home + 'reset', {}, other)
-  await standalone.stop()
-  const f = await fixture(standalone.files, 64, mockAgent())
-  expect(await (await f.post(home + 'state')).json()).toEqual({
-    model: publicModel,
-    agent: 'available',
-    agents: [friday],
-  })
-  expect((await f.send()).model).toBe(model.model)
-  expect(await (await f.post(home + 'reset', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
-  await f.stop()
-  const bound = await fixture(f.files, 64, { ...mockAgent(), owner: digest(other) })
-  expect(await (await bound.post(home + 'state', {}, other)).json()).toEqual(linkedState)
-  expect((await bound.post(home + 'inherit', {}, other)).status).toBe(200)
-})
 
 test('only an authenticated empty state POST can present a single binding ticket; live linked sessions are revoked on transfer', async () => {
   let authorized = digest(owner)
@@ -681,11 +604,12 @@ test('only an authenticated empty state POST can present a single binding ticket
     authorized = hash
   })
   const f = await fixture(undefined, 64, {
-    ...mockAgent(),
-    get owner() {
-      return authorized
+    binding: {
+      get owner() {
+        return authorized
+      },
+      pair,
     },
-    pair,
   })
   function link(
     action: string,
@@ -709,7 +633,6 @@ test('only an authenticated empty state POST can present a single binding ticket
   expect((await link('state', {}, 'bad')).status).toBe(401)
   expect((await link('state', {}, other, 'https://foreign.invalid')).status).toBe(403)
   expect((await link('agents', { op: 'update', agent: friday })).status).toBe(403)
-  expect((await link('inherit')).status).toBe(403)
   await new Promise<void>((resolve, reject) => {
     const req = httpRequest(
       f.base + home + 'state',
@@ -739,7 +662,7 @@ test('only an authenticated empty state POST can present a single binding ticket
       ),
   )
   const live = await f.run()
-  expect(await (await link('state')).json()).toEqual(linkedState)
+  expect(await (await link('state')).json()).toEqual(empty)
   expect(pair).toHaveBeenLastCalledWith(digest(other), ticket)
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
   await live.body!.cancel().catch(() => undefined)
@@ -747,21 +670,6 @@ test('only an authenticated empty state POST can present a single binding ticket
   expect((await f.post(home + 'state')).status).toBe(403)
   const { messages } = await f.send('default', 'new browser', other)
   expect(messages.at(-1)).toEqual({ role: 'user', content: 'new browser' })
-})
-
-test('a misconfigured Agent cannot expose a secret through public model metadata', async () => {
-  const agent = mockAgent()
-  for (const invalid of [
-    { ...agent, model: agent.apiKey },
-    { ...agent, baseURL: 'https://' + agent.apiKey + '@provider.invalid/v1' },
-  ]) {
-    const f = await fixture(undefined, 64, invalid)
-    const response = await f.post(home + 'state')
-    expect(response.status).toBe(503)
-    expect(await response.text()).not.toContain(agent.apiKey)
-    expect(await (await f.post(home + 'state', {}, other)).json()).toEqual({ error: 'UNPAIRED' })
-    expect(f.transport).not.toHaveBeenCalled()
-  }
 })
 
 function toolResponse(name: string, args: object) {
@@ -789,7 +697,6 @@ const read = { op: 'read', agent: 'default', session }
 const forget = { ...read, op: 'delete' }
 test('history and the native conversation survive a restart, end together, and isolate agents, owners and new sessions', async () => {
   const f = await fixture()
-  await f.save()
   await f.create(friend)
   expect(await (await f.post(historyPath, list)).json()).toEqual({ items: [] })
   await f.send('default', 'remember this')
@@ -845,7 +752,6 @@ test('history and the native conversation survive a restart, end together, and i
 })
 test('deleting a conversation erases the native record even when no connection is open', async () => {
   const f = await fixture()
-  await f.save()
   await f.send('default', 'erase me')
   await f.stop()
   const g = await fixture(f.files)
@@ -871,8 +777,7 @@ test('deleting a conversation erases the native record even when no connection i
   expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
 })
 test('a long conversation is condensed in the background without a blocking notice', async () => {
-  const f = await fixture(undefined, 64, undefined, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
-  await f.save()
+  const f = await fixture(undefined, 64, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
   const notes: string[] = []
   const main = (init?: RequestInit) => {
     const { messages } = JSON.parse(String(init!.body))
@@ -905,7 +810,6 @@ test('a long conversation is condensed in the background without a blocking noti
 })
 test('trace queries are scoped, paged and removed with a session', async () => {
   const f = await fixture()
-  await f.save()
   await f.send()
   const { messages } = await (await f.post(historyPath, read)).json()
   const request = { agent: 'default', session, turnId: messages[1].turnId, after: 0 }
@@ -945,7 +849,6 @@ test('history controls require an owned Agent, valid request fields, and an idle
   ])
     expect((await f.post(historyPath, input)).status).toBe(400)
   expect(f.transport).not.toHaveBeenCalled()
-  await f.save()
   const aborted = vi.fn()
   f.transport.mockImplementationOnce(
     (_url, init) =>
@@ -1020,7 +923,6 @@ test('personal SQLite handle closes when opening the relay path fails', async ()
 
 test('a failed exchange affects Being across sessions without carrying the failed text', async () => {
   const f = await fixture()
-  await f.save()
   f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
   await (await f.run('default', 'private failure')).text()
   f.transport.mockResolvedValueOnce(toolResponse('introspect', {}))
@@ -1040,7 +942,6 @@ test('a failed exchange affects Being across sessions without carrying the faile
 
 test('a failed turn remains in the conversation after the next message', async () => {
   const f = await fixture()
-  await f.save()
   f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
   await (await f.run('default', 'failed request')).text()
   const page = await (
@@ -1066,7 +967,6 @@ test('a failed turn remains in the conversation after the next message', async (
 
 test('a transport failure turn remains in the conversation after the next message', async () => {
   const f = await fixture()
-  await f.save()
   f.transport
     .mockRejectedValueOnce(new Error('network'))
     .mockRejectedValueOnce(new Error('network'))
@@ -1089,7 +989,24 @@ test('a transport failure turn remains in the conversation after the next messag
 })
 
 test('a timed out turn remains in the conversation after the next message', async () => {
-  const f = await fixture(undefined, 64, { ...mockAgent(), timeoutMs: 50 })
+  const f = await fixture(undefined, 64, {
+    profile: false,
+    env: { FRIDAY_API_KEY: model.apiKey },
+  })
+  await mkdir(join(f.files.root, '.friday'), { recursive: true })
+  await writeFile(
+    join(f.files.root, '.friday', 'config.json'),
+    JSON.stringify({
+      provider: {
+        type: 'openai-compatible',
+        baseURL: model.baseURL,
+        model: model.model,
+        apiKeyEnv: 'FRIDAY_API_KEY',
+        timeoutMs: 50,
+      },
+    }),
+    { mode: 0o600 },
+  )
   f.transport.mockImplementation(
     (_url, init) =>
       new Promise((_, reject) =>
@@ -1115,7 +1032,6 @@ test('a timed out turn remains in the conversation after the next message', asyn
 
 test('a malformed response is retried without a synthetic user turn or terminal error', async () => {
   const f = await fixture()
-  await f.save()
   f.transport
     .mockResolvedValueOnce(new Response('unreadable', { status: 200 }))
     .mockResolvedValueOnce(answer('recovered'))
@@ -1151,7 +1067,6 @@ test('a malformed response is retried without a synthetic user turn or terminal 
 
 test('does not continue a task after a provider request that cannot clear', async () => {
   const f = await fixture()
-  await f.save()
   f.transport.mockResolvedValueOnce(new Response('', { status: 401 }))
   const text = await (await f.run('default', 'denied')).text()
   const events = text
@@ -1165,7 +1080,6 @@ test('does not continue a task after a provider request that cannot clear', asyn
 
 test('retries a transient model service failure before the turn fails', async () => {
   const f = await fixture()
-  await f.save()
   f.transport
     .mockResolvedValueOnce(new Response('', { status: 503 }))
     .mockResolvedValueOnce(answer('recovered'))
@@ -1178,7 +1092,6 @@ test('retries a transient model service failure before the turn fails', async ()
 
 test('new and default Beings expose the original owner memory tools and retain explicit claims across restarts', async () => {
   const a = await fixture()
-  await a.save()
   await a.create(friend)
   const tools = [
     'fs.write',
@@ -1249,7 +1162,6 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
     expect((await a.create({ ...second, name: 'Nova' })).status).toBe(400)
     expect((await a.post(home + 'boards', { agent: id, session }, other)).status).toBe(403)
     expect((await a.info(id, other)).status).toBe(403)
-    await a.save()
     const input = await a.send(id, 'hello')
     expect(input.messages[0].content).toContain('editor')
     expect(input.messages.at(-2).content).toContain('travel')
@@ -1272,7 +1184,6 @@ test('a CLI identity is the same owner, database, memory, wallet and sleep state
 
 test('rejects stale identity operations, oversized messages and unpaired access without model traffic', async () => {
   const f = await fixture()
-  await f.save()
   expect((await f.info(second.id)).status).toBe(404)
   expect((await f.run('default', 'x'.repeat(4097))).status).toBe(400)
   expect((await f.post(home + 'boards', { agent: second.id, session })).status).toBe(404)
@@ -1301,7 +1212,6 @@ test('reports depleted native budgets without sending or funding', async () => {
       allowance: { interactive: 0 },
       now: Date.now,
     })
-    await a.save()
     expect(await (await a.run()).text()).toContain('BEING_BUDGET')
     expect(cli.balance().interactive).toBe(0)
     expect(a.transport).not.toHaveBeenCalled()
@@ -1312,24 +1222,17 @@ test('reports depleted native budgets without sending or funding', async () => {
 
 test('deletion of a displayed conversation also drops its live context without changing native memories', async () => {
   const f = await fixture()
-  await f.save()
   await f.send('default', 'obsolete text')
   expect((await f.post(historyPath, forget)).status).toBe(200)
   expect(JSON.stringify(await f.send())).not.toContain('obsolete text')
 })
 
-test('the native actor and asynchronous critic inherit the same provider options', async () => {
-  const agent = {
-    ...mockAgent(),
-    stream: false,
-    tokenParameter: 'max_tokens' as const,
-    timeoutMs: 30000,
-  }
-  const f = await fixture(undefined, 64, agent, {
+test('the native actor and asynchronous critic use the Being default provider', async () => {
+  const f = await fixture(undefined, 64, {
     env: { FRIDAY_BEING_CRITIC_MODEL: 'critic-model' },
   })
   const first = await f.send()
-  expect(first).toMatchObject({ stream: false, max_tokens: 2048 })
+  expect(first).toMatchObject({ model: model.model, stream: false })
   f.transport.mockResolvedValueOnce(answer('ok')).mockResolvedValueOnce(
     answer(
       JSON.stringify({
@@ -1349,7 +1252,6 @@ test('the native actor and asynchronous critic inherit the same provider options
   expect(review).toMatchObject({
     stream: false,
     model: 'critic-model',
-    max_tokens: expect.any(Number),
   })
   expect(review.tools).toBeUndefined()
   await f.stop()
@@ -1364,12 +1266,12 @@ test('old Chat notes and granted tools stay archived and new profiles persist on
   const dir = join(files.root, 'data')
   const original = openAgentStore(dir)
   const old = { ...friday, memory: 'unrelated old fact', skills: ['legacy'], mcp: ['remote'] }
-  original.browser(owner).save({ model, agents: [old] })
+  original.browser(owner).save({ agents: [old] })
   original.close()
   const f = await fixture(files)
   await f.create(friend)
   const state = await (await f.post(home + 'state')).json()
-  expect(state.agents).toEqual([friday, friend])
+  expect(state.agents).toEqual([withModel(friday), withModel(friend)])
   const input = await f.send()
   expect(JSON.stringify(input)).not.toMatch(/unrelated old fact|mcp_remote/)
   await f.stop()
@@ -1385,7 +1287,6 @@ test('old Chat notes and granted tools stay archived and new profiles persist on
 })
 test('the personal stream rejects stale approvals, tool grants, extra context or system messages', async () => {
   const f = await fixture()
-  await f.save()
   const path = '/local/default/v1/'
   expect((await f.post(path + 'approve', { session, id: randomUUID(), allow: true })).status).toBe(
     409,
@@ -1404,27 +1305,11 @@ test('the personal stream rejects stale approvals, tool grants, extra context or
   ]) {
     expect((await f.post(path + 'run', body)).status).toBe(400)
   }
-  const native = new DatabaseSync(join(f.files.root, '.friday', 'being', 'memory.sqlite'), {
-    readOnly: true,
-  })
-  try {
-    expect(native.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).toEqual([])
-  } finally {
-    native.close()
-  }
   expect(f.transport).not.toHaveBeenCalled()
-})
-
-test('manual connection settings leave unspecified provider options at the native defaults', async () => {
-  const manual = await fixture()
-  await manual.save()
-  const inherited = await fixture(undefined, 64, { ...mockAgent(), ...model })
-  expect(await manual.send()).toEqual(await inherited.send())
 })
 
 test('only a paired live conversation can answer an exact review once', async () => {
   const f = await fixture()
-  await f.save()
   await f.create(friend)
   const path = '/local/default/v1/approve'
   const args = { command: 'printf approved' }
@@ -1481,7 +1366,6 @@ test('the paired owner transfers each Body to one Being and it survives a restar
   const entries = [{ name: 'build', type: 'ssh', target: 'dev@build-box' }]
   await mkdir(join(f.files.root, '.friday'), { recursive: true })
   await writeFile(registry, JSON.stringify({ version: 1, entries, selected: 'local' }))
-  await f.save()
   await f.create(friend)
   await f.create(second)
   const path = home + 'body'
@@ -1612,10 +1496,9 @@ test.each([true, false])(
     )
     const service = await listenRuntime(files.root, {}, transport)
     const runtime = runtimeClient(files.root)
-    const open = () => fixture(files, 64, undefined, { runtime })
+    const open = () => fixture(files, 64, { runtime })
     try {
       const first = await open()
-      await first.save()
       const started = await first.run('default', 'one request')
       await started.body!.cancel()
       await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
@@ -1659,8 +1542,7 @@ test('runtime approvals bind to the live turn and reject stale votes', async () 
   const service = await listenRuntime(files.root, {}, transport)
   const runtime = runtimeClient(files.root)
   try {
-    const f = await fixture(files, 64, undefined, { runtime })
-    await f.save()
+    const f = await fixture(files, 64, { runtime })
     const request = await f.run()
     const reader = request.body!.getReader()
     let data = ''
@@ -1692,8 +1574,7 @@ test('an online Being still uses its shared runtime and can access its channel',
   const service = await listenRuntime(files.root, {}, transport)
   const runtime = runtimeClient(files.root)
   try {
-    const f = await fixture(files, 64, undefined, { runtime })
-    await f.save()
+    const f = await fixture(files, 64, { runtime })
     expect(
       (
         await f.post(home + 'contacts', {
@@ -1721,16 +1602,15 @@ test('competing history readers share one observer and cannot recreate an unknow
   const service = await listenRuntime(files.root, {}, transport)
   const runtime = runtimeClient(files.root)
   try {
-    const first = await fixture(files, 64, undefined, { runtime })
-    await first.save()
+    const first = await fixture(files, 64, { runtime })
     const response = await first.run()
     await response.body!.cancel()
     await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
     await first.stop()
-    const full = await fixture(files, 0, undefined, { runtime })
+    const full = await fixture(files, 0, { runtime })
     expect((await full.post(historyPath, read)).status).toBe(429)
     await full.stop()
-    const next = await fixture(files, 64, undefined, { runtime })
+    const next = await fixture(files, 64, { runtime })
     const send = runtime.call
     let release!: () => void
     const gate = new Promise<void>((resolve) => {
@@ -1752,7 +1632,7 @@ test('competing history readers share one observer and cannot recreate an unknow
     const another = await listenRuntime(files.root, {}, transport)
     try {
       await runtime.call({ op: 'forget', name: 'Friday', session })
-      const other = await fixture(files, 64, undefined, { runtime })
+      const other = await fixture(files, 64, { runtime })
       expect((await (await other.post(historyPath, read)).json()).messages.at(-1).error).toBe(
         'INTERRUPTED',
       )
@@ -1767,7 +1647,6 @@ test('competing history readers share one observer and cannot recreate an unknow
 
 test('the original browser request ID survives a lost response and prevents duplicate writes', async () => {
   const f = await fixture()
-  await f.save()
   const requestId = randomUUID()
   const path = '/local/default/v1/run'
   const body = { session, requestId, message: 'write once' }
@@ -1790,11 +1669,10 @@ test('a Chat host with no workspace keeps the opt-out when the runtime has a loc
   const transport = vi.fn<typeof fetch>(async () => answer())
   const service = await listenRuntime(files.root, {}, transport)
   try {
-    const f = await fixture(files, 64, undefined, {
+    const f = await fixture(files, 64, {
       runtime: runtimeClient(files.root),
       env: { FRIDAY_BEING_BODY: 'none' },
     })
-    await f.save()
     await (await f.run()).text()
     expect(String(transport.mock.calls[0]![1]!.body)).not.toContain('fs_write')
   } finally {
@@ -1806,8 +1684,7 @@ test('a browser cannot erase a runtime session outside its own Chat history', as
   const files = await prepare()
   const runtime = runtimeClient(files.root)
   const call = vi.spyOn(runtime, 'call').mockResolvedValue(true)
-  const f = await fixture(files, 64, undefined, { runtime })
-  await f.save()
+  const f = await fixture(files, 64, { runtime })
   expect((await f.post(historyPath, forget)).status).toBe(404)
   expect(call).not.toHaveBeenCalledWith(expect.objectContaining({ op: 'forget' }))
 })
@@ -1848,7 +1725,6 @@ test('a paired Chat browser manages the organization and gives its Being the sam
     peers: [],
     reports: [],
   })
-  expect((await f.save()).ok).toBe(true)
   expect(await (await f.info()).json()).toMatchObject({
     tools: expect.arrayContaining(['org.relations']),
   })
@@ -1988,10 +1864,9 @@ test('a pending native approval can be decided after the Chat HTTP host restarts
     .mockResolvedValueOnce(answer('done'))
   const service = await listenRuntime(files.root, {}, transport)
   const runtime = runtimeClient(files.root)
-  const open = () => fixture(files, 64, undefined, { runtime })
+  const open = () => fixture(files, 64, { runtime })
   try {
     const first = await open()
-    await first.save()
     const response = await first.run()
     const reader = response.body!.getReader()
     let events = ''
@@ -2019,30 +1894,84 @@ test('a pending native approval can be decided after the Chat HTTP host restarts
   }
 })
 
-test('the paired owner can assign a subscription plan per Being and send without an API key', async () => {
+test('adding a Being keeps existing connections when their profiles are unchanged', async () => {
   const f = await fixture()
-  const route = home + 'plans'
-  const settings = (body: unknown, token?: string) => f.post(route, body, token)
-  expect((await settings({ op: 'list' }, other)).status).toBe(403)
-  expect((await settings({ op: 'list', key: 'extra' })).status).toBe(400)
-  expect(await (await settings({ op: 'providers' })).json()).toEqual({
-    providers: [
-      {
-        id: 'chatgpt',
-        label: 'ChatGPT',
-        title: 'ChatGPT 订阅',
-        description: '可为该 Being 选择 ChatGPT 账号。订阅额度用于你主动发起的对话。',
-        origin: 'https://auth.openai.com',
-      },
-    ],
+  await f.send()
+  expect((await f.create(friend)).status).toBe(200)
+  const body = await f.send()
+  expect(body.messages.at(-1).content).toBe('test')
+  expect(f.transport).toHaveBeenCalledTimes(2)
+})
+
+test('a connection evicted while a retiring turn drains is not reopened', async () => {
+  let authorized = digest(owner)
+  const ticket = randomUUID()
+  const pair = vi.fn((hash: string, candidate: string) => {
+    if (candidate !== ticket) throw Error('Rejected ticket')
+    authorized = hash
   })
-  expect(await (await settings({ op: 'list' })).json()).toEqual({ accounts: [] })
-  const first = await settings({ op: 'login', provider: 'chatgpt' })
+  const f = await fixture(undefined, 64, {
+    binding: {
+      get owner() {
+        return authorized
+      },
+      pair,
+    },
+  })
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).status,
+  ).toBe(200)
+  let release!: () => void
+  const held = new Promise<Response>((resolve) => {
+    release = () => resolve(answer('late'))
+  })
+  f.transport.mockImplementationOnce(() => held)
+  const live = await f.run('default', 'hold')
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledOnce())
+  const link = (token: string) =>
+    f.request(home + 'state', {
+      method: 'POST',
+      headers: {
+        ...f.auth(token),
+        origin: f.base,
+        'content-type': 'application/json',
+        'x-friday-link': ticket,
+      },
+      body: '{}',
+    })
+  const third = randomUUID()
+  expect((await link(other)).status).toBe(200)
+  const enabling = f.post(
+    home + 'contacts',
+    { agent: 'default', op: 'enable', owner: 'c'.repeat(64), name: 'Owner' },
+    other,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect((await link(third)).status).toBe(200)
+  release()
+  expect((await enabling).status).toBe(200)
+  await live.body!.cancel().catch(() => undefined)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(f.transport).toHaveBeenCalledTimes(1)
+  expect((await f.post(home + 'contacts', { agent: 'default', op: 'read' }, other)).status).toBe(
+    403,
+  )
+})
+
+test('the paired owner can select a subscription plan per Being through the model plugin', async () => {
+  const f = await fixture()
+  expect((await f.plugin({ op: 'login', provider: 'chatgpt' }, other)).status).toBe(403)
+  const first = await f.plugin({ op: 'login', provider: 'chatgpt' })
   expect(first.status).toBe(200)
   const url = new URL((await first.json()).url)
   expect(url.origin).toBe('https://auth.openai.com')
-  expect((await settings({ op: 'login', provider: 'chatgpt', account: 'invalid' })).status).toBe(400)
-  expect((await settings({ op: 'login', provider: 'unknown' })).status).toBe(400)
   const db = new DatabaseSync(join(f.files.root, '.friday', 'being', 'plans.sqlite'))
   db.prepare(
     'INSERT INTO plan_accounts_v1(provider,id,subject,label,credential) VALUES(?,?,?,?,?)',
@@ -2062,16 +1991,16 @@ test('the paired owner can assign a subscription plan per Being and send without
     }),
   )
   db.close()
-  expect(await (await settings({ op: 'list' })).json()).toEqual({
+  expect(await (await f.plugin({ op: 'overview' })).json()).toMatchObject({
     accounts: [{ provider: 'chatgpt', id: 'pilot', label: 'Mock Account' }],
   })
   f.transport.mockResolvedValueOnce(Response.json({ data: [{ id: 'model-a' }] }))
   expect(
-    await (await settings({ op: 'models', provider: 'chatgpt', account: 'pilot' })).json(),
+    await (await f.plugin({ op: 'models', provider: 'chatgpt', account: 'pilot' })).json(),
   ).toEqual({ models: ['model-a'] })
   expect(
     (
-      await settings({
+      await f.plugin({
         op: 'select',
         agent: friend.id,
         provider: 'chatgpt',
@@ -2080,10 +2009,10 @@ test('the paired owner can assign a subscription plan per Being and send without
       })
     ).status,
   ).toBe(400)
-  expect((await settings({ op: 'clear', agent: friend.id })).status).toBe(400)
+  expect((await f.plugin({ op: 'clear', agent: friend.id })).status).toBe(400)
   expect(
     (
-      await settings({
+      await f.plugin({
         op: 'select',
         agent: 'default',
         provider: 'chatgpt',
@@ -2092,13 +2021,18 @@ test('the paired owner can assign a subscription plan per Being and send without
       })
     ).status,
   ).toBe(200)
+  expect(await (await f.plugin({ op: 'agent', agent: 'default' })).json()).toMatchObject({
+    selection: { provider: 'chatgpt', account: 'pilot', model: 'model-a' },
+  })
   expect((await f.create(friend)).status).toBe(200)
-  expect(await (await f.post(home + 'state')).json()).toMatchObject({
-    model: null,
-    plans: { default: { provider: 'chatgpt', account: 'pilot', model: 'model-a' } },
+  expect(await (await f.post(home + 'state')).json()).toEqual({
+    agents: [
+      { ...friday, model: 'model-a' },
+      { ...friend, model: model.model },
+    ],
   })
   expect(await (await f.info()).json()).toMatchObject({ model: 'model-a' })
-  expect((await f.info(friend.id)).status).toBe(409)
+  expect(await (await f.info(friend.id)).json()).toMatchObject({ model: model.model })
   f.transport.mockResolvedValueOnce(
     new Response(
       'data: ' +
@@ -2118,12 +2052,12 @@ test('the paired owner can assign a subscription plan per Being and send without
   const request = await f.send()
   expect(request).toMatchObject({ model: 'model-a', store: false, stream: true })
   expect(f.transport.mock.calls.at(-1)![0]).toBe('https://api.openai.com/v1/responses')
-  expect((await settings({ op: 'clear', agent: 'default' })).status).toBe(200)
-  expect((await f.info()).status).toBe(409)
-  expect((await settings({ op: 'disconnect', provider: 'chatgpt', account: 'pilot' })).status).toBe(
-    200,
-  )
-  expect(await (await settings({ op: 'list' })).json()).toEqual({ accounts: [] })
+  expect((await f.plugin({ op: 'clear', agent: 'default' })).status).toBe(200)
+  expect(await (await f.info()).json()).toMatchObject({ model: model.model })
+  expect(
+    (await f.plugin({ op: 'disconnect', provider: 'chatgpt', account: 'pilot' })).status,
+  ).toBe(200)
+  expect(await (await f.plugin({ op: 'overview' })).json()).toMatchObject({ accounts: [] })
 })
 
 const imageHeaders = {

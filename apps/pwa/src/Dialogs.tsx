@@ -31,7 +31,7 @@ export const Connect = component<{ link?: Connection; onChange: (v?: Connection)
             <Txt mono selectable fontSize={12}>
               {link.config.url}
             </Txt>
-            <Txt>模型 · {link.info.model}</Txt>
+            <Txt>模型 · {link.info.model ?? '未配置'}</Txt>
             {link.info.tools && <Txt>可用工具 · {link.info.tools.join('、') || '仅对话'}</Txt>}
             <Hint>断开将清除本页的令牌和 Being 对话。</Hint>
             <Button onClick={() => onChange()}>断开连接</Button>

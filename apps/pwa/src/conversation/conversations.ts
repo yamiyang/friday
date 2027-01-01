@@ -104,7 +104,8 @@ export function createConversations(connect: (id: string) => Connection | undefi
     try {
       const page = await readHistory(id, session, control.signal, base.before)
       const messages = [...page.messages, ...base.messages]
-      const config = page.active ? configFor(id) : undefined
+      const link = page.active ? connect(id) : undefined
+      const config = link?.config.personal && link.info.model ? link.config : undefined
       if (!config) {
         put(id, {
           ...base,

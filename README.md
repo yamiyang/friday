@@ -36,7 +36,7 @@ friday-chat
 
 Run from a trusted directory. The personal edition uses [Being's Shared Body](docs/capabilities.md). Ordinary edits persist and sensitive actions ask for permission. Use `FRIDAY_BEING_BODY=none friday-chat` to disable workspace access.
 
-The launcher opens your browser. Choose **Friday** to use an [existing provider profile](docs/personal.md#reuse-friday-harness), or enter an OpenAI-compatible base URL, API key, and model in settings.
+The launcher opens your browser. Choose **Friday** to use an [existing provider profile](docs/personal.md#reuse-friday-harness), or open the **模型** tab in settings to save an OpenAI-compatible base URL, API key, and model for Friday Being.
 
 ## One Being in Chat and the terminal
 
@@ -74,4 +74,4 @@ Open [localhost:8080](http://localhost:8080). The shared server starts with mess
 
 ### Use a subscription plan
 
-In a saved Being's settings, open the subscription section (**ChatGPT 订阅** for the built-in ChatGPT provider). Connect through the provider, then choose an account and an available model for that Being. The local Friday Being CLI shares the same account and selection. A plan powers direct conversations you start. The local host keeps credentials and enforces the provider's request budget. Account providers are plugins, so another provider appears in the same section once registered. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)
+Model settings are a plugin. The **模型** tab connects subscription accounts (**ChatGPT 订阅** for the built-in ChatGPT provider) and saves the default OpenAI-compatible model. In a saved Being's settings, the subscription section chooses an account and an available model for that Being. The local Friday Being CLI shares the same accounts, selections and default model. A plan powers direct conversations you start. Being keeps credentials and enforces the provider's request budget; Chat only displays the model name Being reports. Another account provider appears in the same sections once its Being plugin is registered. [Friday Being CLI guide](https://github.com/yamiyang/friday-being/blob/main/docs/cli.md#connect-a-subscription-plan)
