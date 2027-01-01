@@ -2,26 +2,23 @@ import { TreeDiagram } from '../../src/organization/TreeDiagram'
 import { page } from 'vitest/browser'
 import {
   app,
+  deferred,
   fakeDirect,
   leave,
   leavePersonalMode,
   personalMode,
-  publish,
   stubFetch,
 } from './fixture'
 import { afterEach, expect, test, vi } from 'vitest'
 import { treeLayout } from '../../src/organization/tree'
 import { drag } from '../../src/organization/drag'
 import { OrganizationPanel } from '../../src/organization/OrganizationPanel'
-import { canvasOf, click, close, mount, see } from './canvas'
+import { absent, canvasOf, click, close, gone, mount, see } from './canvas'
 
 const alice = { id: 'alice', name: 'Alice', kind: 'being' as const, address: null, parent: null }
 const bob = { id: 'bob', name: 'Bob', kind: 'being' as const, address: null, parent: null }
-const candidates = [
-  { id: 'alice', name: 'Alice', kind: 'being' as const },
-  { id: 'bob', name: 'Bob', kind: 'being' as const },
-  { id: 'carol', name: 'Carol', kind: 'human' as const },
-]
+const owner = { key: 'a'.repeat(64), name: 'Owner' }
+const beings = [alice, bob]
 afterEach(() => {
   leave()
   leavePersonalMode()
@@ -77,26 +74,24 @@ test('dragging uses the destination card or the root target and ignores empty sp
   ])
 })
 
-test('organization panel lists members and can add a known person', async () => {
-  const data = [alice, bob]
-  const request = vi.fn<typeof fetch>(async (_url, init) => {
-    const body = JSON.parse(String(init?.body))
-    if (body.op === 'add')
-      data.push({ ...candidates[2]!, kind: 'being', address: null, parent: null })
-    return Response.json({ members: data })
-  })
+test('the owner and all local Beings are immediately visible while organization data loads', async () => {
+  const loading = deferred<Response>()
+  const request = vi.fn<typeof fetch>(() => loading.promise)
   vi.stubGlobal('fetch', request)
-  mount(<OrganizationPanel candidates={candidates} />, null)
+  mount(<OrganizationPanel owner={owner} beings={beings} />, null)
+  await see('Owner · 我')
   await see('Alice · Being')
   await see('Bob · Being')
-  await click('添加 Carol')
-  expect(request).toHaveBeenLastCalledWith(
+  await gone('组织中还没有成员。')
+  await absent('button', /^添加 /)
+  expect(request).toHaveBeenCalledWith(
     '/local/v1/organization',
     expect.objectContaining({
-      body: JSON.stringify({ op: 'add', ...candidates[2] }),
+      body: JSON.stringify({ op: 'list', owner }),
     }),
   )
-  await see('Carol · Being')
+  loading.resolve(Response.json({ members: [] }))
+  await see('Alice · Being')
 })
 
 test('the organization panel displays a failed request and can reload', async () => {
@@ -105,10 +100,10 @@ test('the organization panel displays a failed request and can reload', async ()
     .mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(Response.json({ members: [] }))
   vi.stubGlobal('fetch', request)
-  mount(<OrganizationPanel candidates={[]} />, null)
+  mount(<OrganizationPanel owner={owner} beings={[]} />, null)
   await see('组织架构操作失败，请重试。')
   await click('刷新组织架构')
-  await see('组织中还没有成员。')
+  await see('Owner · 我')
 })
 
 test('an actual organization dialog supports dragging and selecting nodes', async () => {
@@ -123,26 +118,17 @@ test('an actual organization dialog supports dragging and selecting nodes', asyn
     const body = JSON.parse(String(init?.body))
     return Response.json({
       members: [
-        alice,
-        { ...bob, parent: body.op === 'move' ? 'alice' : null },
-        { id: 'carol', name: 'Carol', kind: 'human', address: null, parent: 'alice' },
+        { ...alice, id: 'default' },
+        { ...bob, parent: body.op === 'move' ? 'default' : null },
+        { id: 'carol', name: 'Carol', kind: 'human', address: null, parent: 'default' },
       ],
     })
   })
   stubFetch(request)
   app(direct)
   await expect.poll(() => direct.start.mock.calls.length).toBeGreaterThan(0)
-  publish(direct, [
-    {
-      pubkey: 'a'.repeat(64),
-      name: 'Valerie',
-      request: false,
-      messages: [],
-      unreadCount: 0,
-    } as never,
-  ])
   await click('组织架构')
-  await see('添加 Valerie')
+  await absent('button', /^添加 /)
   await see('Alice · Being')
   await see('Bob · Being')
   await see('Carol · 人员')
@@ -164,7 +150,7 @@ test('an actual organization dialog supports dragging and selecting nodes', asyn
   expect(request).toHaveBeenLastCalledWith(
     '/local/v1/organization',
     expect.objectContaining({
-      body: JSON.stringify({ op: 'move', id: 'bob', parent: 'alice' }),
+      body: JSON.stringify({ op: 'move', id: 'bob', parent: 'default' }),
     }),
   )
   pointer('pointerdown', 'Bob · Being')
@@ -174,9 +160,12 @@ test('an actual organization dialog supports dragging and selecting nodes', asyn
   await see('直属下属 无')
   pointer('pointerdown', 'Alice · Being')
   pointer('pointerup', 'Alice · Being')
-  await see('直属上级 无')
+  await see('直属上级 Bob')
   await see('平级 无')
   await see('直属下属 Bob、Carol')
+  pointer('pointerdown', 'Bob · 我')
+  pointer('pointerup', 'Bob · 我')
+  await see('直属上级 无')
 })
 
 test('wide charts can pan and a drag highlights the destination before snapping', async () => {

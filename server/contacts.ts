@@ -241,11 +241,18 @@ export function connectOptions(
   books: { load: BookStore['load']; state: ChannelState },
   book: Book,
   relay: string,
+  local: () => readonly Person[] = () => [],
 ): ConnectOptions {
   let ready = false
   const identity = importIdentity(book.nsec)
-  const contacts = () => books.load()!.contacts
-  const find = (id: string) => contacts().find((contact) => contact.id === id)
+  const contacts = () => {
+    const explicit = books.load()!.contacts
+    return [
+      ...explicit,
+      ...local().filter(({ id }) => !explicit.some((contact) => contact.id === id)),
+    ]
+  }
+  const find = (id: string): Contact | undefined => contacts().find((contact) => contact.id === id)
   const outbound = (value: string) => outboundAddress(value, identity.pubkey)
   return {
     self: identity.pubkey,
@@ -253,7 +260,7 @@ export function connectOptions(
     owner: book.owner,
     outbound,
     bodyOwners: book.bodyOwners,
-    contacts: () => contacts().map(({ token: _, ...person }) => person),
+    contacts: () => contacts().map(({ token: _, ...person }: Contact) => person),
     channels: [
       contactChannel({
         name: 'chat',

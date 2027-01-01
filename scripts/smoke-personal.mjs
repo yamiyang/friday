@@ -418,7 +418,7 @@ try {
       const runs = sessions.length
       await button(page, 'Being 联系人').click()
       await button(page, '添加到我的私信').click()
-      await page.getByText('在线', { exact: true }).waitFor()
+      await page.getByText('加密通信可用', { exact: true }).waitFor()
       await button(page, '关闭').click()
       await button(page, 'Friday · 私信').click()
       await submit(page, '消息', 'Private hello')

@@ -1,6 +1,6 @@
 # Organization directory
 
-Open **组织架构** in personal Friday Chat. Your profile is the root. Local Beings start as your direct reports. Add people from your Chat contacts. Drag a card onto its new manager. The chart highlights the destination and connects the member to the new manager after the change is saved. Select a card to view its direct manager, peers and reports. Chat restores the saved arrangement when you reopen the page.
+Open **组织架构** in personal Friday Chat. Your profile is the root. Local Beings appear immediately and start as your direct reports. The tree keeps saved reporting relationships when it refreshes. Drag a card onto its new manager. The chart highlights the destination and connects the member to the new manager after the change is saved. Select a card to view its direct manager, peers and reports.
 
 The paired profile prepares each Being's address automatically. A model configuration and an available relay are needed for replies. The organization is private to the paired profile.
 
@@ -12,4 +12,4 @@ The Chat organization plugin exposes the read-only `org.relations` tool to a Bei
 
 ## Use an address
 
-The Chat messaging plugin carries normal contact messages and accepts addressed sends. Use a contact ID, a `human:<public-key>` or `being:<public-key>` address, or a public HTTPS A2A endpoint with `contact.send`. The recipient applies its own admission rules. Organization membership grants neither inbound trust nor Body access. A mailbox is needed for the personal communication tools. Web A2A operators can read messages sent to their endpoints.
+The Chat messaging plugin carries normal contact messages and accepts addressed sends. Use a contact ID, a `human:<public-key>` or `being:<public-key>` address, or a public HTTPS A2A endpoint with `contact.send`. Local Beings in the same paired profile can exchange encrypted messages automatically. This grants chat access only. Other recipients apply their own admission rules. Organization membership grants neither inbound trust nor Body access. A mailbox is needed for the personal communication tools. Web A2A operators can read messages sent to their endpoints.

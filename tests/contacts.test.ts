@@ -816,3 +816,33 @@ test('two offline Chat hosts route a delegated action through the signing Being 
   expect(b.transport).not.toHaveBeenCalled()
   expect(a.transport).toHaveBeenCalledTimes(2)
 })
+
+test('local Beings in the same paired profile exchange A2A without contact setup', async () => {
+  const root = await folder()
+  const relay = await start()
+  const boss = human(relay)
+  const transport = vi.fn<typeof fetch>()
+  const service = await listenRuntime(root, {}, transport, createAdapter())
+  clean.push(service.close)
+  const host = await start({ runtime: runtimeClient(root), managedChannels: true }, root, {
+    FRIDAY_RELAY: relay.relay,
+  })
+  await host.setup(river, ivy)
+  const { agents } = await host.ask('state', { owner: { key: boss.identity.pubkey, name: 'Boss' } })
+  expect(agents).toHaveLength(3)
+  const a = await host.contacts({ op: 'read' }, river.id)
+  const b = await host.contacts({ op: 'read' }, ivy.id)
+  expect(a.contacts).toHaveLength(1)
+  expect(b.contacts).toHaveLength(1)
+  transport
+    .mockResolvedValueOnce(use('contact_send', { to: 'being:' + b.self, text: 'local report' }))
+    .mockResolvedValueOnce(say('report received'))
+    .mockResolvedValueOnce(say('complete'))
+  await boss.box.send(a.self, { text: 'Send the report' }).sent
+  await soon(() => expect(boss.texts()).toEqual(['complete']))
+  expect(String(transport.mock.calls[1]![1]!.body)).toContain('local report')
+  expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(
+    /memory_read|sandbox_exec|contact_send/,
+  )
+  expect(String(transport.mock.calls[2]![1]!.body)).toContain('report received')
+})

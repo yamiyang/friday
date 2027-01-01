@@ -242,10 +242,10 @@ const Open = ({
       <Row className="gap-2 items-center">
         <Txt flex={1} color={book.online ? c.ok : c.warn}>
           {book.relayReady === false
-            ? '已启动，正在连接中继'
+            ? '正在连接加密中继'
             : book.online
-              ? '在线'
-              : '配置模型后即可接收消息。'}
+              ? '加密通信可用'
+              : '通信地址已准备。配置模型后可以自动回复。'}
         </Txt>
         <Button small disabled={busy} onClick={() => void submit({ op: 'read' })}>
           刷新状态

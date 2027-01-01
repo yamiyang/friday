@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 
 import { isDeepStrictEqual } from 'node:util'
-import { changeOrganization, organization, organizationTools } from './organization'
+import { changeOrganization, localPeers, organization, organizationTools } from './organization'
 import { atomic } from './atomic'
 import { createBoards } from './cards/boards'
 import { openAgentStore, type AgentProfile, type Model, type Profile } from './agent-store'
@@ -416,7 +416,9 @@ export function createPersonal(
     if (cache.get(key) !== entry) return
     const book = books(store, entry.id)
     entry.connection = await entry.person.connect({
-      ...connectOptions(book, book.load()!, relay),
+      ...connectOptions(book, book.load()!, relay, () =>
+        localPeers(database.db, store.owner, entry.id),
+      ),
       ownerTools: () => extraTools(entry.personName, store.owner),
     })
   }
@@ -843,6 +845,8 @@ export function createPersonal(
     if (action === 'body') return workspace(res, previous, body)
     if (action === 'organization') {
       try {
+        if (body.op === 'list' && body.owner !== undefined)
+          prepareDirectory(store, previous, body.owner)
         const result = changeOrganization(organization(database.db, store.owner), body, (id) => {
           const selected = lookup(previous, id)
           if (!selected) return

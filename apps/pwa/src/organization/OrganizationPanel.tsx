@@ -1,13 +1,32 @@
-import { Column, component, Row, signal, View } from '@kinyo/ui'
+import { Column, component, Row, signal } from '@kinyo/ui'
 import type { OrganizationMember } from '../../../../server/organization'
 import { Button, Heading, Txt } from '../components/ui'
 import { postPersonal } from '../personal'
 import { viewport } from '../theme'
 import { TreeDiagram } from './TreeDiagram'
 
-type Candidate = Pick<OrganizationMember, 'id' | 'kind' | 'name'>
+type Owner = { key: string; name: string }
+type Being = Pick<OrganizationMember, 'id' | 'name'>
 
-export const OrganizationPanel = component<{ candidates: readonly Candidate[] }>(
+function rosterOf(owner: Owner, beings: readonly Being[], saved: readonly OrganizationMember[]) {
+  const root = {
+    id: 'owner',
+    name: owner.name,
+    kind: 'human' as const,
+    address: 'human:' + owner.key,
+    parent: null,
+  }
+  const existing = saved.filter(({ id }) => id !== root.id)
+  return [
+    root,
+    ...existing.map((member) => ({ ...member, parent: member.parent ?? root.id })),
+    ...beings
+      .filter((being) => !existing.some((member) => member.id === being.id))
+      .map((being) => ({ ...being, kind: 'being' as const, address: null, parent: root.id })),
+  ]
+}
+
+export const OrganizationPanel = component<{ owner: Owner; beings: readonly Being[] }>(
   ({ onMount, onCleanup }) => {
     const lifetime = new AbortController()
     onCleanup(() => lifetime.abort())
@@ -30,24 +49,20 @@ export const OrganizationPanel = component<{ candidates: readonly Candidate[] }>
         busy.value = false
       }
     }
-    const reload = () => update({ op: 'list' })
+    let identity: Owner
+    const reload = () => update({ op: 'list', owner: identity })
     onMount(() => {
       void reload()
     })
-    return ({ candidates }) => {
-      const roster = members.value
+    return ({ owner, beings }) => {
+      identity = owner
+      const roster = rosterOf(owner, beings, members.value)
       const selected = roster.find(({ id }) => id === active.value)
       const manager = roster.find(({ id }) => id === selected?.parent)
       const peers = roster.filter(
         ({ id, parent }) => id !== selected?.id && parent === selected?.parent,
       )
       const reports = roster.filter(({ parent }) => parent === selected?.id)
-      const available = candidates.filter(
-        ({ id, kind }) =>
-          !roster.some((member) =>
-            kind === 'human' ? member.address === 'human:' + id : member.id === id,
-          ),
-      )
       return (
         <Column className="gap-3">
           <Row className="items-center gap-2">
@@ -59,42 +74,32 @@ export const OrganizationPanel = component<{ candidates: readonly Candidate[] }>
             </Button>
           </Row>
           {failed.value && <Txt>组织架构操作失败，请重试。</Txt>}
-          {roster.length ? (
-            <TreeDiagram
-              width={Math.max(1, Math.min(viewport.value.width - 64, 580))}
-              members={roster.map((member) => ({
-                ...member,
-                label: member.name + (member.kind === 'being' ? ' · Being' : ' · 人员'),
-              }))}
-              selected={active.value}
-              onSelect={(id) => {
-                active.value = id
-              }}
-              onMove={(id, parent) => {
-                void update({ op: 'move', id, parent })
-              }}
-            />
-          ) : (
-            <Txt muted>组织中还没有成员。</Txt>
-          )}
+          <TreeDiagram
+            width={Math.max(1, Math.min(viewport.value.width - 64, 580))}
+            members={roster.map((member) => ({
+              ...member,
+              label:
+                member.name +
+                (member.id === 'owner'
+                  ? ' · 我'
+                  : member.kind === 'being'
+                    ? ' · Being'
+                    : ' · 人员'),
+            }))}
+            selected={active.value}
+            onSelect={(id) => {
+              active.value = id
+            }}
+            onMove={(id, parent) => {
+              void update({ op: 'move', id, parent })
+            }}
+          />
           {selected && (
             <Column className="gap-1">
               <Heading>{selected.name}</Heading>
               <Txt>{'直属上级 ' + (manager?.name ?? '无')}</Txt>
               <Txt>{'平级 ' + (peers.map(({ name }) => name).join('、') || '无')}</Txt>
               <Txt>{'直属下属 ' + (reports.map(({ name }) => name).join('、') || '无')}</Txt>
-            </Column>
-          )}
-          {available.length > 0 && (
-            <Column className="gap-2">
-              <Heading>添加成员</Heading>
-              {available.map((candidate) => (
-                <View key={candidate.id}>
-                  <Button disabled={busy.value} onClick={() => update({ op: 'add', ...candidate })}>
-                    {'添加 ' + candidate.name}
-                  </Button>
-                </View>
-              ))}
             </Column>
           )}
         </Column>

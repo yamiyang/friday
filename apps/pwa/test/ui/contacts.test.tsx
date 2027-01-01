@@ -69,7 +69,7 @@ it('uses the provisioned inbox and lets the owner add a private conversation', a
   await click('关闭')
   reply(view())
   await click('Being 联系人')
-  await see('在线')
+  await see('加密通信可用')
   await absent('button', '上线')
   await absent('button', '下线')
   await click('添加到我的私信')
@@ -79,7 +79,7 @@ it('uses the provisioned inbox and lets the owner add a private conversation', a
 
 it('adds people and Beings by invitation or public key', async () => {
   await open(view([], { online: false }))
-  await see('配置模型后即可接收消息。')
+  await see('通信地址已准备。配置模型后可以自动回复。')
   const { pubkey, npub } = createIdentity().identity
   const ann = { id: pubkey, name: 'Ann', kind: 'human', channel: 'chat' }
   await click('添加联系人')
@@ -187,7 +187,7 @@ it('sets contact rights independently from the signer for shared local actions',
 
 it('distinguishes relay readiness and delivery from registration without a manual launch flow', async () => {
   await open(view([], { relayReady: false }))
-  await see('已启动，正在连接中继')
+  await see('正在连接加密中继')
   reply(
     view([{ id: 'a'.repeat(64), name: 'A', kind: 'human', channel: 'chat', lastDelivery: 100 }], {
       relayReady: true,
@@ -199,8 +199,8 @@ it('distinguishes relay readiness and delivery from registration without a manua
 
 it('transitions from connecting to online automatically once the encrypted inbox is ready', async () => {
   await open(view([], { relayReady: false }))
-  await see('已启动，正在连接中继')
+  await see('正在连接加密中继')
   reply(view([], { relayReady: true }))
-  await see('在线')
+  await see('加密通信可用')
   expect(sent()).toEqual({ agent: river.id, op: 'read' })
 })

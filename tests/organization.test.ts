@@ -129,6 +129,7 @@ test('Chat exposes the dialer through the transport and blocks the Being’s own
   const book = changeBook(undefined, { op: 'enable', owner: 'f'.repeat(64), name: 'Owner' })
   const state = {} as Parameters<typeof connectOptions>[0]['state']
   const options = connectOptions({ load: () => book, state }, book, 'ws://127.0.0.1/relay')
+  expect(options.contacts()).toHaveLength(1)
   expect(options.outbound?.('being:' + options.self)).toBeUndefined()
   expect(options.outbound?.(alice.address)?.id).toBe('a'.repeat(64))
 })

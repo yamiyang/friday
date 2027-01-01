@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { PluginContext, ToolProvider } from '@kinyo/being/client'
+import type { Person, PluginContext, ToolProvider } from '@kinyo/being/client'
 import { atomic } from './atomic'
 
 export type OrganizationMember = {
@@ -103,6 +103,19 @@ export function organization(db: DatabaseSync, owner: string) {
       }
     },
   }
+}
+
+/** The paired device may exchange chat with its own Beings, independent of reporting edges. */
+export function localPeers(db: DatabaseSync, owner: string, self: string): Person[] {
+  return db
+    .prepare(
+      `SELECT substr(m.address,7) AS id,m.name,'agent' AS kind,
+      'chat' AS channel,'chat' AS access
+    FROM organization_members m JOIN agents a ON a.owner=m.owner AND a.id=m.id
+    WHERE m.owner=? AND m.id<>? AND m.kind='being' AND m.address LIKE 'being:%'
+    ORDER BY m.id`,
+    )
+    .all(owner, self) as unknown as Person[]
 }
 
 export function organizationTools(db: DatabaseSync) {

@@ -190,15 +190,8 @@ const Body = component<Props & { close: () => void }>(() => ({ chat, close }) =>
     case '组织架构':
       return (
         <OrganizationPanel
-          candidates={[
-            ...personal!.agents.map(({ id, name }) => ({ id, name, kind: 'being' as const })),
-            { id: chat.direct.identity.pubkey, name: chat.direct.name, kind: 'human' as const },
-            ...chat.snapshot.value.peers.map(({ pubkey, name }) => ({
-              id: pubkey,
-              name,
-              kind: 'human' as const,
-            })),
-          ]}
+          owner={{ key: chat.direct.identity.pubkey, name: chat.direct.name }}
+          beings={personal!.agents}
         />
       )
     case 'Being 联系人':

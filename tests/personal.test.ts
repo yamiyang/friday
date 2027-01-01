@@ -1850,3 +1850,23 @@ test('the paired owner automatically heads the local organization and Beings get
   ).toBe(409)
   expect((await f.post(home + 'state', { owner: { ...self, key: 'invalid' } })).status).toBe(400)
 })
+
+test('organization reads bootstrap the owner and local Beings without a configured model', async () => {
+  const f = await fixture()
+  const result = await f.post(home + 'organization', {
+    op: 'list',
+    owner: { key: 'a'.repeat(64), name: 'Owner' },
+  })
+  expect(result.status).toBe(200)
+  expect((await result.json()).members).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'owner', parent: null }),
+      expect.objectContaining({
+        id: 'default',
+        parent: 'owner',
+        address: expect.stringMatching(/^being:/),
+      }),
+    ]),
+  )
+  expect(f.transport).not.toHaveBeenCalled()
+})
