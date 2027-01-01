@@ -17,7 +17,8 @@ const GAP = 10
 const RAIL_WIDTH = 40
 const TICK_LEFT = 8
 const TICK_WIDTH = 6
-const HOVER_WIDTH = 28
+const HOVER_WIDTH = 18
+const HOVER_SPREAD = 3
 const TICK_HEIGHT = 2
 const FADE = 44
 
@@ -44,7 +45,7 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
     function ensure() {
       if (widths.length === count) return
       widths = Array.from({ length: count }, (_, i) => widths[i] ?? 0)
-      targets = Array.from({ length: count }, (_, i) => (i === hovered ? 1 : 0))
+      targets = Array.from({ length: count }, (_, i) => (hovered >= 0 ? Math.max(0, 1 - Math.abs(i - hovered) / HOVER_SPREAD) : 0))
     }
 
     function step(now: number) {
@@ -74,7 +75,8 @@ export const ScrollTicks = component<{ indicator: ScrollIndicator }>(
       if (next === hovered) return next
       hovered = next
       ensure()
-      for (let i = 0; i < count; i++) targets[i] = i === hovered ? 1 : 0
+      for (let i = 0; i < count; i++)
+        targets[i] = hovered >= 0 ? Math.max(0, 1 - Math.abs(i - hovered) / HOVER_SPREAD) : 0
       start()
       return next
     }
