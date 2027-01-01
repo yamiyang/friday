@@ -946,7 +946,7 @@ packages:
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
   '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.12.tgz':
-    resolution: {integrity: sha512-xIG5MpbbruYDO9fjyaMqVbglcVrXnPntdVqf6a8lEmGhDUIqhRV3hpud90jM770dBfNM6HcZCd+LxmLCEBOM9A==, tarball: file:vendor/kinyo-being-0.10.0-alpha.12.tgz}
+    resolution: {integrity: sha512-dEi7a6M1pyZbnbasdo+fAsmZ5jUBtG2cYPX3OnVx1q6061KGsKDw3QMduV4PDEGVkONofLFdbZtTEDbxjoLi0g==, tarball: file:vendor/kinyo-being-0.10.0-alpha.12.tgz}
     version: 0.10.0-alpha.12
     engines: {node: '>=22.18'}
     hasBin: true
