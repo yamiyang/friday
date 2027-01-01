@@ -17,6 +17,7 @@ import { agentSeed } from '../personal'
 import { narrow, palette, themeOf } from '../theme'
 import { Answer } from './Thread'
 import { Cards, pagesOf } from '../cards/host/Cards'
+import type { MessagePosition } from '../cards/host/message'
 import { Composer } from './Composer'
 import { ConsentCard } from '../controls/ConsentCard'
 import { MessageItem } from './MessageItem'
@@ -274,7 +275,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
         row(
           key,
           (memory) => {
-            const slot = (position: 'before' | 'after') =>
+            const slot = (position: MessagePosition) =>
               profile && chat.messageCards(id, message, position)
             return (
               <Column className="gap-1">
@@ -282,6 +283,7 @@ export const ChatView = mot<{ chat: Chat; id: string }>(({ signal, ref }) => {
                 <MessageItem
                   mine={mine}
                   message={{ id: key, createdAt, text: content }}
+                  header={slot('header')}
                   onCopy={content ? () => copy(content) : undefined}
                   memory={memory}
                 >

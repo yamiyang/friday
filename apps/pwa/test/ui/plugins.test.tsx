@@ -33,15 +33,15 @@ it('allows independent installation and removal without changing the conversatio
     },
   }
   expect(
-    messageRegistry([history])({ ...context, status: 'completed' }, 'before', [history.id]),
+    messageRegistry([history])({ ...context, status: 'completed' }, 'header', [history.id]),
   ).toEqual([])
   expect(
-    messageRegistry([history])({ ...context, status: 'completed' }, 'before', ['unrelated']),
+    messageRegistry([history])({ ...context, status: 'completed' }, 'header', ['unrelated']),
   ).toHaveLength(1)
   expect(() => messageRegistry([broken, broken])).toThrow('Duplicate')
   expect(messageRegistry([])(context, 'before')).toEqual([])
   expect(
-    messageRegistry([broken, history])({ ...context, status: 'completed' }, 'before'),
+    messageRegistry([broken, history])({ ...context, status: 'completed' }, 'header'),
   ).toHaveLength(1)
   expect(messageRegistry([broken])({ ...context, status: 'completed' }, 'before')).toEqual([])
   expect(

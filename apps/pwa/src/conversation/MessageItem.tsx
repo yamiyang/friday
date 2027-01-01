@@ -1,4 +1,4 @@
-import { Column, Row, View, type Children } from 'motmot'
+import { Column, Row, View, type Children, type Node } from 'motmot'
 import type { ChatMessage } from '@friday/core'
 import type { Memory } from '../lib/memory'
 import { Copy, Reply } from 'lucide'
@@ -10,6 +10,7 @@ import { IconButton, Txt } from '../components/ui'
 export interface MessageItemProps {
   key?: string
   children?: Children
+  header?: readonly Node[]
   pending?: boolean
   message: Pick<ChatMessage, 'id' | 'text' | 'createdAt' | 'replyTo'>
   mine: boolean
@@ -31,6 +32,7 @@ export function MessageItem({
   onCopy,
   pending,
   children,
+  header,
   memory,
   first = true,
   last = true,
@@ -38,6 +40,7 @@ export function MessageItem({
   const c = palette.value
   const fill = mine ? c.mine : c.bg
   const whole = first && last
+  const hasHeaderActions = !!header?.length
   const bubble = (
     <Column
       key="bubble"
@@ -77,16 +80,36 @@ export function MessageItem({
       {last && onCopy && <IconButton icon={Copy} size={14} label="复制" onClick={onCopy} />}
     </Row>
   )
+  const time = (
+    <Txt
+      key="time"
+      muted
+      fontSize={11}
+      lineHeight={hasHeaderActions ? 24 : 17}
+      marginLeft={4}
+      marginRight={4}
+    >
+      {clock(message.createdAt)}
+      {pending && ' · 等待发送'}
+    </Txt>
+  )
+  const body =
+    first && hasHeaderActions ? (
+      <Column key="with-header" className="gap-[3px] min-w-0">
+        <Row alignSelf="stretch" className="items-center justify-between gap-2">
+          {time}
+          <Row className="items-center gap-2 shrink-0">{header}</Row>
+        </Row>
+        {bubble}
+      </Column>
+    ) : (
+      bubble
+    )
   return (
     <Column key={key} alignItems={mine ? 'end' : 'start'} className="gap-[3px]">
-      {first && (
-        <Txt key="time" muted fontSize={11} marginLeft={4} marginRight={4}>
-          {clock(message.createdAt)}
-          {pending && ' · 等待发送'}
-        </Txt>
-      )}
+      {first && !hasHeaderActions && time}
       <Row key="row" width={whole ? undefined : '92%'} className="max-w-[92%] gap-1 items-end">
-        {mine ? [actions, bubble] : [bubble, actions]}
+        {mine ? [actions, body] : [body, actions]}
       </Row>
     </Column>
   )

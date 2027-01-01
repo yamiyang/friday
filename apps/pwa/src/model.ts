@@ -1,3 +1,4 @@
+import type { MessagePosition } from './cards/host/message'
 import { signal } from 'motmot'
 import { composerCard, messageCards, messagePlugins } from './cards/catalog'
 import { emptyBoard, type Board } from '@friday/schema'
@@ -219,7 +220,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     messageCards(
       agent: string,
       message: import('@friday/schema').ChatMessage,
-      position: 'before' | 'after',
+      position: MessagePosition,
     ) {
       const boards = boardsOf(agent)!
       const { id: messageId, turnId, sessionId, senderId, createdAt, status } = message

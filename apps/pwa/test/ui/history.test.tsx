@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { approve, runAgent, type AgentEvent } from '../../src/conversation/agent'
+import { clock } from '../../src/lib/format'
 import {
   absent,
   all,
@@ -120,6 +121,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+it.each([1180, 320])(
+  'puts the execution entry beside the answer timestamp at %ipx',
+  async (width) => {
+    await page.viewport(width, 900)
+    try {
+      await restored()
+      const entry = (await shown('button', '查看执行过程')).element().getBoundingClientRect()
+      const timestamps = page.getByText(clock(saved[1]!.createdAt), { exact: true }).elements()
+      const time = timestamps.at(-1)!.getBoundingClientRect()
+      const answer = page
+        .getByText('saved answer', { exact: true })
+        .element()
+        .getBoundingClientRect()
+      expect(entry.top + entry.height / 2).toBeCloseTo(time.top + time.height / 2, 0)
+      expect(entry.left).toBeGreaterThan(time.right)
+      expect(entry.right - answer.right).toBeGreaterThan(0)
+      expect(entry.right - answer.right).toBeLessThan(32)
+      expect(entry.right).toBeLessThan(width)
+      expect(entry.bottom).toBeLessThanOrEqual(answer.top)
+    } finally {
+      await page.viewport(1180, 1400)
+    }
+  },
+)
 
 it('queries only the selected trace on demand and recovers when a page is unavailable', async () => {
   await restored()

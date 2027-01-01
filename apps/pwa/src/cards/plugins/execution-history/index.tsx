@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { TracePage } from '@friday/schema'
 import type { MessagePlugin, MessageContext } from '../../host/message'
 import { Dialog } from '../../../components/Dialog'
-import { Button, Disclosure, TextButton, Txt } from '../../../components/ui'
+import { Button, Disclosure, TextTap, Txt } from '../../../components/ui'
 import { postPersonal } from '../../../personal'
 import { clock } from '../../../lib/format'
 
@@ -98,7 +98,7 @@ const History = mot<{ context: MessageContext }>(({ signal, onMount }) => {
 export default {
   id: 'execution-history',
   name: '历史过程入口',
-  slot: 'message.before',
+  slot: 'message.header',
   render(context) {
     if (
       context.senderId !== context.agent ||
@@ -106,10 +106,18 @@ export default {
       context.status === 'waiting'
     )
       return null
+    const label = '查看执行过程'
     return (
-      <TextButton
+      <TextTap
         key="execution-history"
-        label="查看执行过程"
+        label={label}
+        paddingLeft={4}
+        paddingRight={4}
+        renderLabel={(color) => (
+          <Txt fontSize={11} lineHeight={24} color={color}>
+            {label}
+          </Txt>
+        )}
         onClick={() => context.show(<History context={context} />)}
       />
     )

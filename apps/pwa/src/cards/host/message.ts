@@ -10,10 +10,12 @@ export type MessageContext = Pick<
   data: Data
   show: (node?: Node) => void
 }
+export type MessagePosition = 'before' | 'header' | 'after'
+
 export type MessagePlugin = {
   id: string
   name: string
-  slot: 'message.before' | 'message.active' | 'message.after'
+  slot: `message.${MessagePosition | 'active'}`
   render: (context: MessageContext) => Node | null
 }
 
@@ -23,7 +25,7 @@ export function messageRegistry(plugins: readonly MessagePlugin[]) {
     if (ids.has(plugin.id)) throw Error('Duplicate message card')
     ids.add(plugin.id)
   }
-  return (context: MessageContext, position: 'before' | 'after', disabled?: unknown) => {
+  return (context: MessageContext, position: MessagePosition, disabled?: unknown) => {
     const active = context.status === 'running' || context.status === 'waiting'
     return plugins.flatMap((plugin) => {
       if (Array.isArray(disabled) && disabled.includes(plugin.id)) return []
