@@ -1,0 +1,6 @@
+[submodule "harness"]
+	path = harness
+	url = https://github.com/yamiyang/friday-harness.git
+[submodule "being"]
+	path = being
+	url = https://github.com/yamiyang/friday-being.git

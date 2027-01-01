@@ -12,7 +12,7 @@ const manifest = {
   name: pkg.name,
   version: pkg.version,
   license: 'UNLICENSED',
-  repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday-chat.git' },
+  repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday.git' },
   description: 'Friday Chat personal client with a local relay and Friday Being',
   exports: {},
   type: 'module',

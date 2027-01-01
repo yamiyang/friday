@@ -24,7 +24,7 @@ test('the two npm artifacts are public, version-locked and forward the same API 
     assert.equal(pkg.version,project.version)
     assert.equal(pkg.private,undefined)
     assert.equal(pkg.publishConfig.access,'public')
-    assert.equal(pkg.repository.url,'git+https://github.com/yamiyang/'+(product==='harness'?'friday':brand)+'.git')
+    assert.equal(pkg.repository.url,'git+https://github.com/yamiyang/'+(product==='harness'?'friday-harness':product==='chat'?'friday':brand)+'.git')
     assert.deepEqual(Object.keys(pkg.bin),[bin])
     assert.deepEqual(Object.keys(pkg.exports).sort(),[...expected,'./cli'].sort())
     assert.equal(pkg.scripts,undefined)

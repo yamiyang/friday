@@ -1,13 +1,13 @@
 <div align="center">
-  <h1>Friday Chat</h1>
+  <h1>Friday</h1>
   <p><strong>Private conversations with people. A shared home for your Beings.</strong></p>
-  <p><a href="https://github.com/yamiyang/friday">Friday Harness</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <strong>Friday Chat</strong></p>
-  <p><a href="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml"><img src="https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml/badge.svg?branch=main" alt="Build and tests on main"></a></p>
+  <p><strong>Friday</strong> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-harness">Friday Harness</a></p>
+  <p><a href="https://github.com/yamiyang/friday/actions/workflows/verify.yml"><img src="https://github.com/yamiyang/friday/actions/workflows/verify.yml/badge.svg?branch=main" alt="Build and tests on main"></a></p>
 </div>
 
 [Install](#install-friday-chat) · [Personal setup](docs/personal.md) · [Self-hosting](docs/deployment.md) · [Privacy](docs/architecture.md#privacy-and-storage)
 
-Friday Chat is a self-hosted messenger with end-to-end encrypted conversations between people and a visual client for Friday Being. Bring your own model. No Friday account required.
+**Friday** is the complete, local-first product for talking to your agents, managing their memories, and reviewing tool calls. This repository contains **Friday Chat** — the app, the `friday-chat` CLI, and the npm packages `friday-chat` / `@kinyo/chat`. Friday Chat is a self-hosted messenger with end-to-end encrypted conversations between people and a visual client for Friday Being. Bring your own model. No Friday account required.
 
 Personal Chat and the terminal share one [Friday Being runtime](https://github.com/yamiyang/friday-being/blob/main/docs/runtime.md) on your computer. Close Chat while a task runs and inspect it with `friday-being turns`. Reopening the conversation attaches to the same work.
 
@@ -23,9 +23,9 @@ npm install -g friday-chat@next
 npm install -g @kinyo/chat@next
 ```
 
-Both install `friday-chat`. The `friday-chat` package forwards to the same version of `@kinyo/chat`. The personal edition includes Being and its channel plugin. Remove the previous global package before switching names to avoid a command conflict.
+Both install `friday-chat`. The `friday-chat` package forwards to the same version of `@kinyo/chat`. The personal edition includes Being and its channel plugin. Remove the previous global package before switching names to avoid a command conflict. The repository is named `friday`; the npm package names remain `friday-chat` and `@kinyo/chat`, and the command remains `friday-chat`.
 
-Run `friday-chat` to open the app. For an offline install, download and extract the **friday-chat** artifact from a [passing GitHub Actions build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml).
+Run `friday-chat` to open the app. For an offline install, download and extract the **friday-chat** artifact from a [passing GitHub Actions build](https://github.com/yamiyang/friday/actions/workflows/verify.yml).
 
 On macOS, unzip **Friday-Chat-Mac.zip** and open **Friday Chat.command**. On macOS or Linux, you can install from the extracted folder with npm.
 
@@ -57,15 +57,17 @@ Bring a Being online and it can still answer messages after you close Chat. Its 
 With Docker Compose installed, start the web client and relay together.
 
 ```sh
-git clone https://github.com/yamiyang/friday-chat.git
-cd friday-chat
+git clone --recurse-submodules https://github.com/yamiyang/friday.git
+cd friday
 docker compose up --build -d
 ```
 
 Open [localhost:8080](http://localhost:8080). The shared server starts with messaging and a relay. Follow the [deployment guide](docs/deployment.md) to connect an external service or set up HTTPS for other devices.
 
+`harness/` and `being/` are pinned Git submodules containing the Friday Harness and Friday Being source trees. The build uses the pinned archives in `vendor/`, so the submodules do not change the build. If you cloned without them, run `git submodule update --init --recursive`.
+
 ## The Friday ecosystem
 
-**Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Harness](https://github.com/yamiyang/friday) runs the tools and checks permissions. The personal edition uses [Friday Being Client](vendor/README.md) to open the same SQLite store as the Being CLI. The shared server only serves the web app and relay.
+**Friday Chat** is the official client for [Friday Being](https://github.com/yamiyang/friday-being), which carries an agent’s state across conversations. [Friday Harness](https://github.com/yamiyang/friday-harness) runs the tools and checks permissions. The personal edition uses [Friday Being Client](vendor/README.md) to open the same SQLite store as the Being CLI. The shared server only serves the web app and relay.
 
 [Architecture](docs/architecture.md) · [Development and browser tests](docs/development.md) · [Roadmap](docs/roadmap.md)
