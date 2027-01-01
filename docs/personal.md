@@ -4,7 +4,7 @@ Friday Chat is a messenger and a visual client for [Friday Being](https://github
 
 ## Start the personal edition
 
-Use Node.js 22.18 or later. After the first [npm prerelease](releasing.md), run `npm install -g friday-chat@next` or `npm install -g @kinyo/chat@next`. Both expose `friday-chat`. If you also use the Being CLI, install it under the same Node prefix so it can find Chat’s channel plugin.
+Use Node.js 22.18 or later. For the [npm preview](releasing.md), run `npm install -g friday-chat@next` or `npm install -g @kinyo/chat@next`. Both expose `friday-chat`. If you also use the Being CLI, install it under the same Node prefix so it can find Chat’s channel plugin.
 
 For offline installation, use the extracted personal build artifact.
 

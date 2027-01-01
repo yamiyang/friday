@@ -13,7 +13,9 @@ Personal Chat and the terminal share one [Friday Being runtime](https://github.c
 
 ## Install Friday Chat
 
-After the first [npm prerelease](docs/releasing.md), install **one** of these packages. Until then, use the build instructions below.
+Install the [preview](docs/releasing.md) from npm with **one** of these names. Use Node.js 22.18 or later.
+
+[`friday-chat`](https://www.npmjs.com/package/friday-chat) · [`@kinyo/chat`](https://www.npmjs.com/package/@kinyo/chat)
 
 ```sh
 npm install -g friday-chat@next
@@ -23,7 +25,7 @@ npm install -g @kinyo/chat@next
 
 Both install `friday-chat`. The `friday-chat` package forwards to the same version of `@kinyo/chat`. The personal edition includes Being and its channel plugin. Remove the previous global package before switching names to avoid a command conflict.
 
-Download the **friday-chat** artifact from a [passing GitHub Actions build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml) and extract it. Use Node.js 22.18 or later.
+Run `friday-chat` to open the app. For an offline install, download and extract the **friday-chat** artifact from a [passing GitHub Actions build](https://github.com/yamiyang/friday-chat/actions/workflows/verify.yml).
 
 On macOS, unzip **Friday-Chat-Mac.zip** and open **Friday Chat.command**. On macOS or Linux, you can install from the extracted folder with npm.
 
