@@ -1,4 +1,4 @@
-import type { ChannelPort } from 'friday-being/client'
+import type { ChannelPort } from '@kinyo/being/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SqliteEventStore, startRelay, type RunningRelay } from '../apps/relay/src/index'
 import {

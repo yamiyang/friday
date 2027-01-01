@@ -11,7 +11,7 @@ flowchart LR
     R --> DB[(messages.db)]
     SDK --> H[Personal host]
     H --> A[(agent.db)]
-    H --> C[friday-being/client]
+    H --> C[@kinyo/being/client]
     F <-->|Channel plugin| B[Background mailbox]
     B <-->|Encrypted envelopes| R
     B -->|A2A over HTTPS| T[Third-party agent]
@@ -25,7 +25,7 @@ flowchart LR
 
 ## Runtime boundary
 
-The personal host resolves a browser conversation reference and forwards the session ID and current message to friday-being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
+The personal host resolves a browser conversation reference and forwards the session ID and current message to @kinyo/being/client. The client in the Being package opens the same owner scope and SQLite store as the CLI. The browser credential controls access to Chat transcripts. It never enters the native identity key.
 
 Being constructs the prompt, chooses memories, runs tools, settles usage and schedules eligible reviews. The adapter observes the event stream and returns a read-only view of native state. The personal server submits the owner intent once with a stable request ID. Being records the turn and runs it independently of the reader. Chat stores the transcript and forwards explicit approval or cancellation. After a server restart the host can reattach to a pending turn or read its final outcome. Being manages the model context independently of the Chat transcript.
 
@@ -80,7 +80,7 @@ The remote client holds the service token and transcript in page memory. Reloadi
 
 ## Being contacts
 
-`server/contact-channel.ts` implements the channel interface of `friday-being/client`. It verifies the author of each envelope before Being sees the message. The adapter for people turns a chat message into an A2A request and the result back into a message. Between Beings, custom parts carry the original A2A text in numbered pieces of 15 KB. Each piece has its own envelope. The receiver restores the order and drops incomplete, malformed or oversized content.
+`server/contact-channel.ts` implements the channel interface of `@kinyo/being/client`. It verifies the author of each envelope before Being sees the message. The adapter for people turns a chat message into an A2A request and the result back into a message. Between Beings, custom parts carry the original A2A text in numbered pieces of 15 KB. Each piece has its own envelope. The receiver restores the order and drops incomplete, malformed or oversized content.
 
 A connection belongs to one open Being. It ends with eviction, a changed model, a new pairing or shutdown, and the next instance waits until the previous one has stopped. Answered messages are recorded, so a restart answers what is left and repeats nothing. `server/web-access.ts` is the only path to third-party agents. [Being contacts](contacts.md)
 

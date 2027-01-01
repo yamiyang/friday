@@ -11,9 +11,9 @@ importers:
 
   .:
     dependencies:
-      friday-being:
-        specifier: file:vendor/friday-being-0.10.0-alpha.4.tgz
-        version: file:vendor/friday-being-0.10.0-alpha.4.tgz
+      '@kinyo/being':
+        specifier: file:vendor/kinyo-being-0.10.0-alpha.5.tgz
+        version: file:vendor/kinyo-being-0.10.0-alpha.5.tgz
       ws:
         specifier: ^8.22.0
         version: 8.22.0
@@ -954,6 +954,14 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
+  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.5.tgz':
+    resolution: {integrity: sha512-cL0XftW6FD4P+83adzvsx+5kMLpcMKbLPLMYRZNWntIaE1HCIQjtGXQKd7tvVDOAVtUWX2BMmZmXgyreQR7kkA==, tarball: file:vendor/kinyo-being-0.10.0-alpha.5.tgz}
+    version: 0.10.0-alpha.5
+    engines: {node: '>=22.18'}
+    hasBin: true
+    bundledDependencies:
+      - '@kinyo/harness'
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
     engines: {node: ^22.20 || ^24.12 || >=25}
@@ -1758,14 +1766,6 @@ packages:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
 
-  friday-being@file:vendor/friday-being-0.10.0-alpha.4.tgz:
-    resolution: {integrity: sha512-ftaximdRoG+wao9Q1fvtIk9Hl7G1kb0QyH+MYpojWlK1u2iTC1XrRdxtLT7erKIrdxAXOzsAdfbqxm3+VIBgQw==, tarball: file:vendor/friday-being-0.10.0-alpha.4.tgz}
-    version: 0.10.0-alpha.4
-    engines: {node: '>=22.18'}
-    hasBin: true
-    bundledDependencies:
-      - fridai-sdk
-
   fs-extra@9.1.0:
     resolution: {integrity: sha512-hcg3ZmepS30/7BSFqRvoo3DOMQu7IjqxO5nCDt+zM9XWjb33Wg7ziNT+Qvqbuc3+gWpzO02JubVyk2G4Zvo1OQ==}
     engines: {node: '>=10'}
@@ -1820,7 +1820,6 @@ packages:
   glob@11.1.0:
     resolution: {integrity: sha512-vuNwKSaKiqm7g0THUBu2x7ckSs3XJLXE+2ssL7/MfTGPLLcrJQ/4Uq1CjPTtO5cCIiRxqvN6Twy1qOwhL0Xjcw==}
     engines: {node: 20 || >=22}
-    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
     hasBin: true
 
   globalthis@1.0.4:
@@ -2753,6 +2752,7 @@ packages:
 
   tldts-core@7.4.20:
     resolution: {integrity: sha512-C630TWXZCZmLq0F2bW4QqwnaaxCQ/svpAqvJwnC4JvgEM5ohhBnGsEzTLSOXcN+xjz+kEaHS5uoWIw2klnqd0A==}
+    deprecated: Partial release, see https://github.com/remusao/tldts/issues/2735. Use >=7.4.22.
 
   tldts@7.4.19:
     resolution: {integrity: sha512-48dH6aSpQnpbzDUc4vIQZ1VjB8tkK+e8c1yx05/SZK+rkssgjEOlxDd/yU8/a4vGYQ9vRgJr9dwMq9TJ0b3X2Q==}
@@ -3960,6 +3960,8 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
+  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.5.tgz': {}
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
@@ -4723,8 +4725,6 @@ snapshots:
     dependencies:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
-
-  friday-being@file:vendor/friday-being-0.10.0-alpha.4.tgz: {}
 
   fs-extra@9.1.0:
     dependencies:

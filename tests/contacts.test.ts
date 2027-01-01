@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { webChannel } from 'friday-being/client'
+import { webChannel } from '@kinyo/being/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   consentAnswer,
@@ -536,7 +536,7 @@ test('people on other computers meet at a shared relay', async () => {
 })
 
 import { createAdapter } from '../server/channel'
-import { listenRuntime, runtimeClient } from 'friday-being/client'
+import { listenRuntime, runtimeClient } from '@kinyo/being/client'
 test('a paired Being receives and replies over encrypted relay after the Chat HTTP server exits', async () => {
   const root = await folder()
   const shared = await start()

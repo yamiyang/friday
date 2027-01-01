@@ -5,7 +5,7 @@ import {
   type Connection,
   type ChannelSync,
   type runtimeClient,
-} from 'friday-being/client'
+} from '@kinyo/being/client'
 import { executionTrace } from './agent-host/execution-trace'
 import { liveProjection } from './cards/live'
 import { cards } from './cards/catalog'

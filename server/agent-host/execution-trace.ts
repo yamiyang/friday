@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { chmodSync, closeSync, constants, lstatSync, openSync } from 'node:fs'
-import type { Reply } from 'friday-being/client'
+import type { Reply } from '@kinyo/being/client'
 import type { TraceItem, TracePage } from '../../packages/schema/src/execution'
 import type { StreamEvent } from '../../apps/bridge/src/recording'
 import type { Codec } from '../codec'

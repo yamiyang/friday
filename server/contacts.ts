@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ConnectOptions, Person } from 'friday-being/client'
-import { webChannel } from 'friday-being/client'
+import type { ConnectOptions, Person } from '@kinyo/being/client'
+import { webChannel } from '@kinyo/being/client'
 import {
   createIdentity,
   HEX64,

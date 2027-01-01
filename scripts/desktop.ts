@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { ensureRuntime } from 'friday-being/client'
+import { ensureRuntime } from '@kinyo/being/client'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { parse, resolve } from 'node:path'

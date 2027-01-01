@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { openBeing } from 'friday-being'
+import { openBeing } from '@kinyo/being'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
@@ -1489,7 +1489,7 @@ test('a transfer that cannot be saved reports a service failure', async () => {
   expect(response.status).toBe(503)
 })
 
-import { listenRuntime, runtimeClient } from 'friday-being/client'
+import { listenRuntime, runtimeClient } from '@kinyo/being/client'
 test.each([true, false])(
   'Chat restores an existing runtime turn after restart, finished=%s',
   async (finished) => {

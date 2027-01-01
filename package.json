@@ -1,5 +1,5 @@
 {
-  "name": "friday-chat",
+  "name": "@kinyo/chat",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.20.0",
@@ -16,9 +16,11 @@
     "start": "node dist/chat.mjs",
     "smoke": "node scripts/smoke.mjs",
     "desktop": "node dist/desktop.mjs",
-    "pack:chat": "pnpm build && node scripts/pack.mjs",
+    "pack:chat": "pnpm pack:npm",
     "smoke:personal": "node scripts/smoke-personal.mjs",
-    "pack:mac": "bash scripts/pack-mac.sh && bash scripts/check-mac.sh"
+    "pack:mac": "bash scripts/pack-mac.sh && bash scripts/check-mac.sh",
+    "pack:npm": "pnpm build && node scripts/pack.mjs && node --test tests/npm-pair.mjs",
+    "test:release": "node --experimental-test-coverage --test-coverage-include=scripts/release.mjs --test-coverage-include=scripts/pack-pair.mjs --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 --test tests/release.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -33,7 +35,8 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "friday-being": "file:vendor/friday-being-0.10.0-alpha.4.tgz",
-    "ws": "^8.22.0"
-  }
+    "ws": "^8.22.0",
+    "@kinyo/being": "file:vendor/kinyo-being-0.10.0-alpha.5.tgz"
+  },
+  "version": "0.7.0-alpha.0"
 }

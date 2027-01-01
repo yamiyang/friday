@@ -105,7 +105,7 @@ function install() {
     },
   )
   const bin = join(prefix, 'bin')
-  const help = execFileSync(join(bin, 'fridai-chat'), ['--help'], {
+  const help = execFileSync(join(bin, 'friday-chat'), ['--help'], {
     env,
     cwd: scratch,
     encoding: 'utf8',
@@ -420,7 +420,7 @@ try {
     // Return to the same locked-channel state as the original parity fixture.
     execFileSync(
       process.execPath,
-      [join(prefix, 'lib/node_modules/fridai-chat/dist/being.mjs'), 'shutdown'],
+      [join(prefix, 'lib/node_modules/@kinyo/chat/dist/being.mjs'), 'shutdown'],
       { cwd: scratch, env },
     )
     const cli = spawn('friday-being', ['run', 'hello again'], {
@@ -449,7 +449,7 @@ try {
   try {
     execFileSync(
       process.execPath,
-      [join(prefix, 'lib/node_modules/fridai-chat/dist/being.mjs'), 'shutdown'],
+      [join(prefix, 'lib/node_modules/@kinyo/chat/dist/being.mjs'), 'shutdown'],
       { cwd: scratch, env, stdio: 'ignore', timeout: 5000 },
     )
   } catch {}

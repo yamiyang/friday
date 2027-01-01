@@ -1,15 +1,6 @@
-import { execFileSync } from 'node:child_process'
-import {
-  chmod,
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { packPair } from './pack-pair.mjs'
+import pkg from '../package.json' with { type: 'json' }
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,13 +9,15 @@ const output = join(root, '.release')
 const executable = 'dist/desktop.mjs'
 const web = 'apps/pwa/dist'
 const manifest = {
-  name: 'fridai-chat',
-  version: '0.6.0',
+  name: pkg.name,
+  version: pkg.version,
+  license: 'UNLICENSED',
+  repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday-chat.git' },
   description: 'Friday Chat personal client with a local relay and Friday Being',
-  private: true,
+  exports: {},
   type: 'module',
   engines: { node: '>=22.18.0' },
-  bin: { 'friday-chat': executable, 'fridai-chat': executable },
+  bin: { 'friday-chat': executable },
 }
 
 await mkdir(output, { recursive: true })
@@ -39,7 +32,7 @@ async function include(path) {
 try {
   await mkdir(join(stage, 'dist'), { recursive: true })
   await mkdir(join(stage, web, 'assets'), { recursive: true })
-  await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
+  await include('README.md')
   await include(executable)
   await include('dist/being.mjs')
   await include('dist/channel.mjs')
@@ -60,18 +53,7 @@ try {
     if (file.isFile() && /^[\w.-]+-[\w-]{8}\.(?:js|css|png|webp|svg|woff2)$/.test(file.name))
       await include(web + '/assets/' + file.name)
   }
-  execFileSync(
-    'npm',
-    ['pack', '--ignore-scripts', '--offline', '--silent', '--pack-destination', scratch],
-    {
-      cwd: stage,
-      env: { ...process.env, npm_config_cache: join(scratch, 'cache') },
-    },
-  )
-  await rename(
-    join(scratch, manifest.name + '-' + manifest.version + '.tgz'),
-    join(output, 'friday-chat.tgz'),
-  )
+  packPair(stage, manifest, join(output, 'friday-chat.tgz'))
   console.log('Created .release/friday-chat.tgz')
 } finally {
   await rm(scratch, { recursive: true, force: true })

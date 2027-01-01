@@ -1,4 +1,4 @@
-import { parseConsent } from 'friday-being/client'
+import { parseConsent } from '@kinyo/being/client'
 import { expect, test } from 'vitest'
 import { readConsent } from '../packages/core/src/index'
 

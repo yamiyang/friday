@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Authorization, Channel, ChannelPort } from 'friday-being/client'
+import type { Authorization, Channel, ChannelPort } from '@kinyo/being/client'
 import {
   consentAnswer,
   consentRequest,

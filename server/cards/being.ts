@@ -1,5 +1,5 @@
 import type { Board } from '../../packages/schema/src/index'
-import type { openLibrary } from 'friday-being/client'
+import type { openLibrary } from '@kinyo/being/client'
 
 /** The plugin between Being and Chat. It turns native state into JSON and brings the cards that
  *  show it. Everything specific to a Being is in this file. Chat only stores, sends and draws. */

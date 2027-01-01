@@ -24,7 +24,7 @@ await build({
   entryPoints: {
     desktop: 'scripts/desktop.ts',
     channel: 'server/channel.ts',
-    being: 'node_modules/friday-being/bin/friday-being.mjs',
+    being: 'node_modules/@kinyo/being/bin/friday-being.mjs',
   },
   banner: {
     js: `/* ws\n${license}*/\nimport { createRequire } from 'node:module'; const require = createRequire(import.meta.url);`,

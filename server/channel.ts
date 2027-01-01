@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { ChannelAdapter } from 'friday-being/client'
+import type { ChannelAdapter } from '@kinyo/being/client'
 import { startRelay, SqliteEventStore } from '../apps/relay/src/index'
 import { openAgentStore } from './agent-store'
 import { type Book, connectOptions, deliveryState } from './contacts'

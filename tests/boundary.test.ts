@@ -16,7 +16,7 @@ test('conversations never import concrete cards; each plugin imports only shared
   for (const file of files) {
     const source = readFileSync(file, 'utf8')
     expect(source, file).not.toMatch(
-      /from ['"][^'"]*(?:cards\/(?:catalog|plugins)|\/conversation\/|\/agent-host\/|friday-being)/,
+      /from ['"][^'"]*(?:cards\/(?:catalog|plugins)|\/conversation\/|\/agent-host\/|friday-being|@kinyo\/being)/,
     )
     if (file.includes('/plugins/'))
       for (const match of source.matchAll(/from ['"]([^'"]+)['"]/g)) {
@@ -42,7 +42,9 @@ test('the shared relay bundle has no path to the local runtime, even with legacy
   })
   expect(
     Object.keys(bundle.metafile.inputs).filter((file) =>
-      /friday-being|fridai-sdk|server\/(personal|agent-store)|apps\/bridge/.test(file),
+      /friday-being|@kinyo\/being|(?:friday-harness|@kinyo\/harness)|server\/(personal|agent-store)|apps\/bridge/.test(
+        file,
+      ),
     ),
   ).toEqual([])
 })
@@ -52,7 +54,7 @@ test('Chat contains no agent implementation, native-table access or model histor
   for (const f of files) {
     const code = readFileSync(f, 'utf8')
     expect(code, f).not.toMatch(
-      /\b(createBodyAuthority|openPersonal|needsReview|openAICompatible|createBeingSession|openBeing|LocalBody|FRIDAY_WITH_AGENT|FRIDAY_WORKSPACE|FRIDAY_BEING_CRITIC_TOKENS|allowance|learnFromOwner|psyche_v1|life_v1|dream_v1|learned_memories|summaries)\b|\.hold\(|\.reconcile\(|['"](?:fridai-sdk(?:\/body)?|friday-being|@friday\/body)['"]/,
+      /\b(createBodyAuthority|openPersonal|needsReview|openAICompatible|createBeingSession|openBeing|LocalBody|FRIDAY_WITH_AGENT|FRIDAY_WORKSPACE|FRIDAY_BEING_CRITIC_TOKENS|allowance|learnFromOwner|psyche_v1|life_v1|dream_v1|learned_memories|summaries)\b|\.hold\(|\.reconcile\(|['"](?:(?:friday-harness|@kinyo\/harness)(?:\/body)?|friday-being|@kinyo\/being|@friday\/body)['"]/,
     )
   }
 })

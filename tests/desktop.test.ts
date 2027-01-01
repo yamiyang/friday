@@ -8,7 +8,7 @@ import runtime from 'node:process'
 
 vi.mock('../server/agent-link', () => ({ desktopLink: vi.fn(), browserLink: vi.fn() }))
 const boot = vi.hoisted(() => vi.fn())
-vi.mock('friday-being/client', () => ({ ensureRuntime: boot }))
+vi.mock('@kinyo/being/client', () => ({ ensureRuntime: boot }))
 vi.mock('../server/host', () => ({ startChat: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 vi.mock('node:os', () => ({ homedir: () => resolve('../../work/desktop-home') }))

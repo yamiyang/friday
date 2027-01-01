@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { validateProvider } from 'friday-being/client'
+import { validateProvider } from '@kinyo/being/client'
 
 // Only fixed, local files can supply provider settings. Never evaluate a shell profile.
 function read(path: string) {

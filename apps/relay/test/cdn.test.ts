@@ -17,7 +17,9 @@ async function fixture(extra = {}) {
     cdn: { directory, ttlSeconds: 10, maxBytes: 128, capacityBytes: 256, ...extra } } as RelayOptions)
   running.push(relay)
   const url = `http://127.0.0.1:${relay.port}/relay?cdn=`
-  return { directory, url, advance: (n: number) => { now += n } }
+  // Blob mtime uses the filesystem clock. Cross the TTL from after the write,
+  // even when the upload crossed a wall-clock second since fixture setup.
+  return { directory, url, advance: (n: number) => { now = Math.floor(Date.now() / 1000) + n } }
 }
 function auth(url: string, body: Uint8Array, overrides = {}) {
   const event = finalizeEvent({ kind: 27235, created_at: Math.floor(Date.now() / 1000), content: '',
