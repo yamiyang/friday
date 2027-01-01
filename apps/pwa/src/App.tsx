@@ -2,6 +2,7 @@ import { Column, component, Paint, Row, View } from '@kinyo/ui'
 import { CardEditor } from './cards/host/CardEditor'
 import { CardPanel } from './cards/host/CardPanel'
 import { ChatView } from './conversation/ChatView'
+import { SessionView } from './conversation/SessionView'
 import { Dialog } from './components/Dialog'
 import { HistoryDialog } from './conversation/HistoryDialog'
 import { Sidebar } from './components/Sidebar'
@@ -79,6 +80,7 @@ function Corner() {
 const Workspace = component<Props>(() => ({ chat }) => {
   const c = palette.value
   const selected = chat.selected.value
+  const unified = chat.selectedUnified.value
   const known = !!chat.peerOf() || chat.agents().some((a) => a.id === selected)
   const compact = narrow.value
   return (
@@ -92,8 +94,15 @@ const Workspace = component<Props>(() => ({ chat }) => {
       {(!compact || selected) && (
         <Column key="main" className="flex-1">
           {!compact && <Rule key="top" />}
-          {selected && known ? (
-            <ChatView key={selected} chat={chat} id={selected} />
+          {unified ? (
+            <SessionView key={unified.id} chat={chat} session={unified} />
+          ) : selected && known ? (
+            <ChatView
+              key={selected + ':' + (chat.selectedSession.value ?? 'default')}
+              chat={chat}
+              id={selected}
+              session={chat.selectedSession.value}
+            />
           ) : (
             <Column key="none" className="flex-1 gap-3 items-center justify-center">
               <Heading fontSize={18}>选择一个会话开始聊天</Heading>

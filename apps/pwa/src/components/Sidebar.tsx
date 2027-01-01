@@ -2,6 +2,8 @@ import { Column, component, Row, ScrollView, Text, View, Input } from '@kinyo/ui
 import { Network, Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
+import { parseLocalSession } from '../sessions'
+import type { SessionSummary } from '@friday/schema'
 import { agentSeed } from '../personal'
 import { palette, SANS, themeOf } from '../theme'
 import { Cards } from '../cards/host/Cards'
@@ -12,8 +14,72 @@ function lastLine(text: string, mine: boolean): string {
   return mine ? `我：${body}` : body
 }
 
-function rows(chat: Chat, now: Date) {
+type Row = {
+  type: string
+  id: string
+  title: string
+  seed: string
+  time: string
+  badge: string
+  preview: string
+  text: string
+  label?: string
+  meta?: string
+  open: () => void
+  active: boolean
+}
+
+const statusLabel: Record<string, string> = {
+  idle: '空闲',
+  running: '进行中',
+  waiting: '等待',
+  stopped: '已停止',
+  failed: '失败',
+}
+
+function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
+  const names = item.participants.map((actor) => actor.name).join('、')
+  const status = statusLabel[item.status]!
+  const local = parseLocalSession(item.id)
+  const agent = local ? chat.agents().find((value) => value.id === local.agentId) : undefined
+  return {
+    type: 'session',
+    id: item.id,
+    title: item.title || names || '会话',
+    seed: local ? agentSeed(local.agentId) : item.id,
+    time: '',
+    badge: item.unread ? `${item.unread} 未读` : status,
+    preview: item.lastMessage || item.goal || '',
+    text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
+    meta: [names, item.goal, status, item.nextCheckAt ? listTime(item.nextCheckAt / 1000, now) : '']
+      .filter(Boolean)
+      .join(' · '),
+    label: [
+      item.title || names || '会话',
+      names,
+      item.goal,
+      item.lastMessage,
+      item.unread ? `${item.unread} 未读` : '',
+      status,
+    ]
+      .filter(Boolean)
+      .join('，'),
+    open: () =>
+      local ? chat.openSession(local.agentId, local.session) : chat.openUnified(item),
+    active: local
+      ? chat.selected.value === local.agentId && chat.selectedSession.value === local.session
+      : chat.selectedUnified.value?.id === item.id,
+  }
+}
+
+function rows(chat: Chat, now: Date): Row[] {
   const { threads } = chat.conversations
+  const latestLocal = new Set(
+    (chat.personal.value?.agents ?? []).flatMap(({ id }) => {
+      const head = chat.personal.value?.history?.[id]
+      return head ? [`local:${id}:${head.session}`] : []
+    }),
+  )
   return [
     ...chat.agents().map(({ id, name, connected }) => {
       const thread = threads.value[id]
@@ -37,11 +103,13 @@ function rows(chat: Chat, now: Date) {
               ? '已连接'
               : '未连接',
         text: lastPrompt ?? '',
+        open: () => chat.open(id),
+        active: chat.selected.value === id,
       }
     }),
-    ...chat.snapshot.value.peers.map((peer) => {
+    ...chat.snapshot.value.peers.flatMap((peer) => {
       const message = peer.messages.at(-1)
-      return {
+      const base = {
         type: 'peer',
         id: peer.pubkey,
         title: peer.name,
@@ -50,8 +118,34 @@ function rows(chat: Chat, now: Date) {
         time: message ? listTime(message.time / 1000, now) : '',
         preview: message ? lastLine(message.text, message.mine) : '',
         text: message?.text ?? '',
+        open: () => chat.open(peer.pubkey),
+        active: chat.selected.value === peer.pubkey && !chat.selectedSession.value,
       }
+      const extra = (peer.sessions ?? [])
+        .filter((session) => session.id !== 'default')
+        .map((session) => {
+          const last = peer.messages.findLast((m) => m.session === session.id)
+          const preview = last ? lastLine(last.text, last.mine) : '新会话'
+          return {
+            type: 'direct-session',
+            id: `direct:${peer.pubkey}:${session.id}`,
+            title: session.title,
+            seed: peer.pubkey,
+            badge: '会话',
+            time: last ? listTime(last.time / 1000, now) : '',
+            preview,
+            text: [peer.name, session.title, last?.text].filter(Boolean).join(' '),
+            label: [session.title, peer.name, preview].join('，'),
+            open: () => chat.openSession(peer.pubkey, session.id),
+            active:
+              chat.selected.value === peer.pubkey && chat.selectedSession.value === session.id,
+          }
+        })
+      return [base, ...extra]
     }),
+    ...chat.unified.items.value
+      .filter((item) => !latestLocal.has(item.id))
+      .map((item) => sessionRow(item, chat, now)),
   ]
 }
 
@@ -80,7 +174,11 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
     const status = connected ? '已连接' : '离线'
     const q = query.value.trim().toLowerCase()
     const list = rows(chat, new Date()).filter(
-      (item) => !q || `${item.title} ${item.text}`.toLowerCase().includes(q),
+      (item) =>
+        !q ||
+        `${item.title} ${item.text} ${item.meta ?? ''}`
+          .toLowerCase()
+          .includes(q),
     )
     return (
       <Column className="flex-1" backgroundColor={c.bg}>
@@ -132,10 +230,12 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             <Tap
               key={item.id}
               testId={item.type + ':' + item.id}
-              label={[item.title, item.badge, item.preview, item.time].filter(Boolean).join('，')}
-              onClick={() => chat.open(item.id)}
+              label={
+                item.label ?? [item.title, item.badge, item.preview, item.time].filter(Boolean).join('，')
+              }
+              onClick={item.open}
               borderRadius={8}
-              backgroundColor={item.id === chat.selected.value ? c.hover : undefined}
+              backgroundColor={item.active ? c.hover : undefined}
             >
               <Row className="p-[9px] gap-2.5 items-center">
                 <Avatar seed={item.seed} size={36} />
@@ -144,7 +244,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                     <Line key="name" weight={500} minWidth={0} flexShrink={1}>
                       {item.title}
                     </Line>
-                    <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />
+                    {item.type !== 'session' && item.type !== 'direct-session' && (
+                      <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />
+                    )}
                     <View key="space" className="flex-1" />
                     <Txt key="time" muted fontSize={11} flexShrink={0}>
                       {item.time}
@@ -156,6 +258,11 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                     </Line>
                     {item.badge && <Badge label={item.badge} />}
                   </Row>
+                  {item.meta && (
+                    <Line key="meta" size={11} color={c.muted}>
+                      {item.meta}
+                    </Line>
+                  )}
                 </Column>
               </Row>
             </Tap>

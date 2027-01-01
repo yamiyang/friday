@@ -1,0 +1,93 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { parseLocalSession, createUnifiedSessions } from '../src/sessions'
+
+const summary = {
+  id: 'local:default:s1',
+  kind: 'human',
+  title: 'Topic',
+  goal: 'Goal',
+  participants: [{ kind: 'human', id: 'self', principalId: 'self', name: '我' }],
+  members: [],
+  unread: 1,
+  status: 'idle',
+  lastMessage: 'hello',
+}
+const message = {
+  id: 'm1',
+  senderId: 'self',
+  senderName: '我',
+  senderKind: 'human',
+  role: 'user',
+  text: 'hello',
+  at: 1700000000000,
+}
+
+function setup(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+  const values = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  })
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => handler(String(input), init))
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+const body = (init?: RequestInit) => JSON.parse(String(init?.body))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('parses only well-formed local session ids', () => {
+  expect(parseLocalSession('local:default:s1')).toEqual({ agentId: 'default', session: 's1' })
+  expect(parseLocalSession('local:a:b:c')).toEqual({ agentId: 'a:b', session: 'c' })
+  for (const value of ['', 'a2a:x:y', 'local:', 'local::s', 'local:a:'])
+    expect(parseLocalSession(value)).toBeUndefined()
+})
+
+it('lists, reads, stops and interjects through the generic session endpoint', async () => {
+  const requests: { url: string; body: object }[] = []
+  const fetchMock = setup(async (url, init) => {
+    const input = body(init)
+    requests.push({ url, body: input })
+    if (input.op === 'list') return Response.json({ items: [summary] })
+    if (input.op === 'read') return Response.json({ messages: [message] })
+    return Response.json({ ok: input.op !== 'stop' || input.session === 'local:default:s1' })
+  })
+  const sessions = createUnifiedSessions()
+  expect(sessions.loading.value).toBe(false)
+  await sessions.refresh()
+  expect(sessions.items.value).toEqual([summary])
+  expect(sessions.failed.value).toBe(false)
+  expect(sessions.loading.value).toBe(false)
+  await expect(sessions.read('local:default:s1')).resolves.toEqual([message])
+  await expect(sessions.stop('local:default:s1')).resolves.toBe(true)
+  await expect(sessions.stop('local:default:s2')).resolves.toBe(false)
+  await expect(sessions.interject('local:default:s1', 'note')).resolves.toBe(true)
+  expect(requests.map(({ body }) => body)).toEqual([
+    { op: 'list' },
+    { op: 'read', session: 'local:default:s1' },
+    { op: 'stop', session: 'local:default:s1' },
+    { op: 'stop', session: 'local:default:s2' },
+    { op: 'interject', session: 'local:default:s1', text: 'note' },
+  ])
+  expect(requests.every(({ url }) => url === '/local/v1/sessions')).toBe(true)
+  expect(fetchMock).toHaveBeenCalledTimes(5)
+})
+
+it('reports list failures without dropping previous items and validates responses', async () => {
+  const fetchMock = setup(() => Response.json({ items: [summary] }))
+  const sessions = createUnifiedSessions()
+  await sessions.refresh()
+  fetchMock.mockResolvedValueOnce(Response.json({ error: 'x' }, { status: 503 }))
+  await sessions.refresh()
+  expect(sessions.failed.value).toBe(true)
+  expect(sessions.items.value).toEqual([summary])
+  fetchMock.mockResolvedValueOnce(Response.json({ items: [{ bad: true }] }))
+  await expect(sessions.read('x')).rejects.toThrow()
+  fetchMock.mockResolvedValueOnce(new Response('not json'))
+  await expect(sessions.stop('x')).rejects.toThrow()
+  fetchMock.mockResolvedValueOnce(Response.json({ messages: [] }))
+  await expect(sessions.read('x', new AbortController().signal)).resolves.toEqual([])
+})

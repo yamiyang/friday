@@ -467,3 +467,57 @@ it('sends and lists encrypted image parts without losing the text fallback', asy
   await alice.send(b, 'caption', undefined, [image])
   await vi.waitFor(() => expect(right!.peers[0]!.messages[1]).toMatchObject({ text: 'caption', parts: [image] }))
 })
+
+it('keeps multiple sessions per peer and maps replies to the session of the message they answer', async () => {
+  const storage = newStorage()
+  const alice = device(storage)
+  const bob = device()
+  let state!: DirectState
+  let bobState!: DirectState
+  await alice.start((value) => {
+    state = value
+  })
+  await alice.add(bob.identity.pubkey)
+  await vi.waitFor(() => expect(state.peers).toHaveLength(1))
+  const first = await alice.send(bob.identity.pubkey, 'default topic')
+  const topic = alice.newSession(bob.identity.pubkey, ' 旅行 ')
+  await vi.waitFor(() =>
+    expect(state.peers[0]!.sessions).toContainEqual(
+      expect.objectContaining({ id: topic, title: '旅行' }),
+    ),
+  )
+  const second = await alice.send(bob.identity.pubkey, 'travel topic', undefined, undefined, topic)
+  const fresh = crypto.randomUUID()
+  const third = await alice.send(bob.identity.pubkey, 'unlisted topic', undefined, undefined, fresh)
+  await vi.waitFor(() => expect(state.peers[0]!.messages).toHaveLength(3))
+  expect(state.peers[0]!.sessions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'default', unread: expect.any(Number) }),
+      expect.objectContaining({ id: fresh, title: '新会话' }),
+    ]),
+  )
+  expect(state.peers[0]!.messages.find((m) => m.id === first)?.session).toBe('default')
+  expect(state.peers[0]!.messages.find((m) => m.id === second)?.session).toBe(topic)
+  expect(state.peers[0]!.messages.find((m) => m.id === third)?.session).toBe(fresh)
+
+  await bob.start((value) => {
+    bobState = value
+  })
+  await bob.add(alice.identity.npub)
+  await vi.waitFor(() => expect(bobState.peers[0]?.messages).toHaveLength(3))
+  const received = bobState.peers[0]!.messages.find((m) => m.text === 'default topic')!
+  await bob.send(alice.identity.pubkey, 'reply default', received.id)
+  await vi.waitFor(() => expect(state.peers[0]!.messages).toHaveLength(4))
+  expect(state.peers[0]!.messages.find((m) => m.text === 'reply default')?.session).toBe('default')
+  const travel = bobState.peers[0]!.messages.find((m) => m.text === 'travel topic')!
+  await bob.send(alice.identity.pubkey, 'reply travel', travel.id)
+  await vi.waitFor(() => expect(state.peers[0]!.messages).toHaveLength(5))
+  expect(state.peers[0]!.messages.find((m) => m.text === 'reply travel')?.session).toBe(topic)
+
+  const key = 'friday.chat.direct.sessions.v1:' + alice.identity.pubkey
+  expect(alice.newSession('c'.repeat(64))).toBeTruthy()
+  storage.setItem(key, '{bad')
+  expect(alice.newSession(bob.identity.pubkey)).toBeTruthy()
+  storage.setItem(key, '[]')
+  expect(alice.newSession(bob.identity.pubkey)).toBeTruthy()
+})

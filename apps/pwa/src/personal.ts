@@ -15,6 +15,7 @@ export const summary = z.object({
   updatedAt: z.int().nonnegative(),
 })
 const state = z.object({
+  sessions: z.boolean().optional(),
   history: z.record(z.string(), summary).optional(),
   agents: z
     .array(profile)

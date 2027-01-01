@@ -31,6 +31,8 @@ export type ConsentMessage = {
   /** Undefined until this identity has answered. */
   allowed?: boolean
 }
+export type DirectSession = { id: string; title: string; createdAt: number; unread?: number }
+
 type Message = {
   id: string
   text: string
@@ -40,6 +42,7 @@ type Message = {
   replyTo?: string
   consent?: ConsentMessage
   parts?: Part[]
+  session?: string
 }
 /** One board for everyone, and an unrelated one for a single conversation. */
 export type BoardPair = { public: Board; session: Board }
@@ -49,6 +52,7 @@ type Peer = {
   request: boolean
   unread: number
   messages: Message[]
+  sessions?: DirectSession[]
   /** What this contact shows to me, and what I show in this conversation. */
   boards?: BoardPair & { mine: Board }
 }
@@ -108,6 +112,42 @@ function readMessage(row: ChatMessage, answers: Map<string, boolean>) {
   return { ...request, details: readConsent(request.challenge)!, allowed: answers.get(row.id) }
 }
 
+type SessionBook = Record<string, { sessions: DirectSession[]; messages: Record<string, string> }>
+const sessionBookKey = (owner: string) => 'friday.chat.direct.sessions.v1:' + owner
+function readBook(storage: Storage, owner: string): SessionBook {
+  try {
+    const value = JSON.parse(storage.getItem(sessionBookKey(owner)) ?? '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as SessionBook) : {}
+  } catch {
+    return {}
+  }
+}
+function writeBook(storage: Storage, owner: string, book: SessionBook) {
+  storage.setItem(sessionBookKey(owner), JSON.stringify(book))
+}
+function decoratePeers(peers: Peer[], storage: Storage, owner: string): Peer[] {
+  const book = readBook(storage, owner)
+  return peers.map((peer) => {
+    const entry = book[peer.pubkey]
+    const sessions: DirectSession[] =
+      entry?.sessions?.length ? entry.sessions : [{ id: 'default', title: peer.name, createdAt: 0 }]
+    const messages = peer.messages.map((message) => ({
+      ...message,
+      session:
+        entry?.messages?.[message.id] ??
+        (message.replyTo ? entry?.messages?.[message.replyTo] : undefined) ??
+        (sessions.length === 1 ? sessions[0]!.id : 'default'),
+    }))
+    return {
+      ...peer,
+      messages,
+      sessions: sessions.map((session) =>
+        session.id === 'default' ? { ...session, unread: peer.unread } : session,
+      ),
+    }
+  })
+}
+
 /** Derive the UI atomically from IndexedDB. This also observes retries, relay replays and other tabs. */
 async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
   const [contacts, conversations, outbox] = await Promise.all([
@@ -158,6 +198,10 @@ async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
   )
 }
 
+function defaultTitle(peers: Peer[], pubkey: string): string {
+  return peers.find((peer) => peer.pubkey === pubkey)?.name ?? '会话'
+}
+
 export class Direct {
   readonly identity: Pick<Identity, 'pubkey' | 'npub'>
   readonly #privateIdentity: Identity
@@ -168,6 +212,7 @@ export class Direct {
   #client?: PrivateClient
   #boards?: BoardClient
   #dispose?: () => void
+  #emit?: () => void
   #peers: Peer[] = []
 
   constructor() {
@@ -225,7 +270,7 @@ export class Direct {
       onChange({
         connected: relay.status === 'open',
         board: boards.get(me),
-        peers: this.#peers.map((peer) => {
+        peers: decoratePeers(this.#peers, this.#storage, me).map((peer) => {
           if (peer.request) return peer
           const id = peer.pubkey
           const session = boards.get(id, id)
@@ -234,6 +279,7 @@ export class Direct {
       })
     const boards = new BoardClient(this.#privateIdentity, client.pool, emit)
     this.#boards = boards
+    this.#emit = emit
     const off = relay.on('status', emit)
     const subscription = liveQuery(() =>
       store.db.transaction('r', store.db.tables, () => listPeers(store, client.pubkey)),
@@ -267,6 +313,7 @@ export class Direct {
   }
 
   stop(): void {
+    this.#emit = undefined
     this.#client = undefined
     this.#boards = undefined
     this.#dispose?.()
@@ -293,16 +340,58 @@ export class Direct {
     return new LocalDraft(this.#storage, this.#privateIdentity, id)
   }
 
-  async send(pubkey: string, text: string, replyTo?: string, parts?: Part[]): Promise<void> {
+  newSession(pubkey: string, title?: string): string {
+    const book = readBook(this.#storage, this.identity.pubkey)
+    const entry = book[pubkey] ?? { sessions: [], messages: {} }
+    if (!entry.sessions.length)
+      entry.sessions.push({
+        id: 'default',
+        title: defaultTitle(this.#peers, pubkey),
+        createdAt: 0,
+      })
+    const id = crypto.randomUUID()
+    entry.sessions.push({
+      id,
+      title: title?.trim().slice(0, 80) || '新会话',
+      createdAt: Date.now(),
+    })
+    book[pubkey] = entry
+    writeBook(this.#storage, this.identity.pubkey, book)
+    this.#emit?.()
+    return id
+  }
+
+  async send(
+    pubkey: string,
+    text: string,
+    replyTo?: string,
+    parts?: Part[],
+    sessionId = 'default',
+  ): Promise<string> {
     if (!text.trim() && !parts?.length) throw new Error('Message cannot be empty')
     const client = this.#active
     if (!(await client.store.getContact(pubkey)))
       throw new Error('Accept this request before replying')
-    await client.send(
+    const result = await client.send(
       pubkey,
       parts?.length ? { text: text.trim() ? text : '[图片]', parts } : text,
       { replyTo },
     )
+    const book = readBook(this.#storage, this.identity.pubkey)
+    const entry = book[pubkey] ?? { sessions: [], messages: {} }
+    if (!entry.sessions.length)
+      entry.sessions.push({
+        id: 'default',
+        title: defaultTitle(this.#peers, pubkey),
+        createdAt: 0,
+      })
+    if (sessionId !== 'default' && !entry.sessions.some((session) => session.id === sessionId))
+      entry.sessions.push({ id: sessionId, title: '新会话', createdAt: Date.now() })
+    entry.messages[result.message.id] = sessionId
+    book[pubkey] = entry
+    writeBook(this.#storage, this.identity.pubkey, book)
+    this.#emit?.()
+    return result.message.id
   }
 
   /** Sign the exact action that was shown, or refuse it. */

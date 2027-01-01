@@ -1,7 +1,7 @@
 import type { MessagePosition } from './cards/host/message'
 import { signal } from '@kinyo/ui'
 import { composerCard, messageCards, messagePlugins } from './cards/catalog'
-import { emptyBoard, type Board } from '@friday/schema'
+import { emptyBoard, type Board, type SessionSummary } from '@friday/schema'
 import { createBeingBoards } from './cards/host/being-boards'
 import type { BoardPair, Direct, DirectState } from './direct'
 import { createConversations } from './conversation/conversations'
@@ -9,6 +9,7 @@ import type { Scope } from './cards/templates'
 import type { Connection } from './Dialogs'
 import { announce } from './host'
 import { loadPersonal, localConnection, type PersonalState } from './personal'
+import { createUnifiedSessions } from './sessions'
 
 export type Panel =
   | '新建聊天'
@@ -31,6 +32,9 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const tab = signal<SettingsTab>({ initial: 'agents' })
   const snapshot = signal<DirectState>({ connected: false, peers: [] })
   const selected = signal<string | undefined>(undefined)
+  const selectedSession = signal<string | undefined>(undefined)
+  const selectedUnified = signal<SessionSummary | undefined>(undefined)
+  const unified = createUnifiedSessions()
   const panel = signal<Panel | undefined>(
     initial && !initial.agents.some((agent) => agent.model) && !location.hash.startsWith('#/add?')
       ? 'Being 设置'
@@ -125,11 +129,47 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     if (peer?.unread) void direct.read(peer.pubkey).catch(() => notify('未能标记为已读'))
   }
   function open(id?: string) {
+    const hadSession = selectedSession.value
     selected.value = id
+    selectedSession.value = undefined
+    selectedUnified.value = undefined
     show()
     notify('')
-    if (id && profileOf()) conversations.open(id, latest(id))
+    if (id && profileOf()) {
+      const latestSession = latest(id)
+      if (latestSession && hadSession) conversations.openSession(id, latestSession)
+      else conversations.open(id, latestSession)
+    }
     markRead()
+  }
+  function openSession(id: string, session: string) {
+    selected.value = id
+    selectedSession.value = session
+    selectedUnified.value = undefined
+    show()
+    notify('')
+    if (profileOf()) conversations.openSession(id, session)
+    markRead()
+  }
+  function openUnified(session: SessionSummary) {
+    selectedUnified.value = session
+    selected.value = 'unified:' + session.id
+    selectedSession.value = undefined
+    show()
+    notify('')
+  }
+  function newPersonalSession(id: string) {
+    selectedSession.value = undefined
+    conversations.reset(id)
+    selected.value = id
+    selectedUnified.value = undefined
+    show()
+    notify('')
+  }
+  function newDirectSession(id: string) {
+    const session = direct.newSession(id)
+    openSession(id, session)
+    return session
   }
   function agents() {
     const state = personal.value
@@ -164,6 +204,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
         conversations.reset(previous.id)
     }
     personal.value = next
+    if (next.sessions) void unified.refresh()
     open(has(changedId) ? changedId : has(selected.value) ? selected.value : next.agents[0]?.id)
   }
   function connect(value?: Connection) {
@@ -177,13 +218,16 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
       settings()
       return false
     }
-    return conversations.send(selected.value!, target, message, parts)
+    const sent = await conversations.send(selected.value!, target, message, parts)
+    if (sent && personal.value?.sessions) void unified.refresh()
+    return sent
   }
   function add() {
     invite.value = ''
     show('新建聊天')
   }
   function start() {
+    if (personal.value?.sessions) void unified.refresh()
     if (initial) beings.start()
     void direct
       .start((next) => {
@@ -215,6 +259,9 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     tab,
     snapshot,
     selected,
+    selectedSession,
+    selectedUnified,
+    unified,
     panel,
     cardDialog,
     messagePlugins,
@@ -253,6 +300,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     profileOf,
     latest,
     open,
+    openSession,
+    openUnified,
+    newPersonalSession,
+    newDirectSession,
     agents,
     link,
     preferences,

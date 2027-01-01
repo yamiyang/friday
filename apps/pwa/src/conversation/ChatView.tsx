@@ -87,34 +87,51 @@ const Request = component<{ add: (name?: string) => void }>(({ signal }) => {
   }
 })
 
-export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) => {
+export const ChatView = component<{ chat: Chat; id: string; session?: string }>(({ signal, ref }) => {
   const limit = signal(PAGE_SIZE)
   const replyTo = signal<Message | undefined>(undefined)
   const list = ref()
   let draft: LocalDraft | undefined
   let draftKey: string | undefined
 
-  return ({ chat, id }) => {
+  return ({ chat, id, session }) => {
     const c = palette.value
     const now = new Date()
     const { conversations, direct, notify } = chat
     const peer = chat.peerOf()
     const profile = chat.profileOf()
     const agent = chat.agents().find((a) => a.id === id)
-    const title = (peer ?? agent)!.name
+    const sessionId = session ?? 'default'
+    const peerSession = peer?.sessions?.find((item) => item.id === sessionId)
+    const title = peer
+      ? sessionId !== 'default' && peerSession
+        ? `${peer.name} · ${peerSession.title}`
+        : peer.name
+      : agent!.name
     const link = chat.link()
     const boards = chat.boardsOf(id)
     const thread = conversations.threads.value[id]
     const local = peer ? [] : (thread?.messages ?? [])
-    const history = profile && conversations.historyFor(id, chat.latest(id))
+    const history = profile && conversations.historyFor(id, chat.latest(id), session)
     const composerSession = (history && history.session) ?? chat.latest(id)
     const stop = !peer && thread?.busy ? () => conversations.stop(id) : undefined
     const restoring = !!history?.read && !local.length
-    const messages = peer?.messages.slice(-limit.value) ?? []
+    const allPeerMessages = peer?.messages ?? []
+    const messages = peer
+      ? allPeerMessages.filter((m) => (m.session ?? 'default') === sessionId).slice(-limit.value)
+      : []
     const byId = new Map(messages.map((m) => [m.id, m]))
 
     // Keep drafts written before the first Agent entered the roster.
-    const nextKey = history?.session ? id + '/' + history.session : id === 'default' ? 'agent' : id
+    const nextKey = peer
+      ? sessionId === 'default'
+        ? id
+        : id + '/' + sessionId
+      : history?.session
+        ? id + '/' + history.session
+        : id === 'default'
+          ? 'agent'
+          : id
     if (!draft || nextKey !== draftKey) {
       draftKey = nextKey
       draft = direct.draft(nextKey)
@@ -135,9 +152,11 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
       }
       try {
         if (parts?.length) {
-          await direct.send(id, text, replyTo.value?.id, parts)
+          if (sessionId === 'default') await direct.send(id, text, replyTo.value?.id, parts)
+          else await direct.send(id, text, replyTo.value?.id, parts, sessionId)
           void claimImages(imageParts(parts).map((part) => part.id))
-        } else await direct.send(id, text, replyTo.value?.id)
+        } else if (sessionId === 'default') await direct.send(id, text, replyTo.value?.id)
+        else await direct.send(id, text, replyTo.value?.id, undefined, sessionId)
         replyTo.value = undefined
         toEnd()
         return true
@@ -156,7 +175,7 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
     }
     const reply = replyTo.value
     const more = peer
-      ? peer.messages.length > limit.value
+      ? allPeerMessages.filter((m) => (m.session ?? 'default') === sessionId).length > limit.value
       : history?.before !== undefined && !history.read
 
     const row = (key: string, render: Item['render'], more?: Partial<Item>): Item => ({
@@ -364,7 +383,9 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
                 flexShrink={1}
               >
                 {peer
-                  ? `ID: ${shortNpub(id)} · 端到端加密`
+                  ? sessionId === 'default'
+                    ? `ID: ${shortNpub(id)} · 端到端加密`
+                    : `${peerSession?.title ?? '会话'} · 端到端加密`
                   : stop
                     ? '正在处理…'
                     : link
@@ -401,12 +422,12 @@ export const ChatView = component<{ chat: Chat; id: string }>(({ signal, ref }) 
                 onClick={() => chat.show('历史对话')}
               />
             )}
-            {!peer && link && (
+            {(peer || (!peer && link)) && (
               <IconButton
                 key="new"
                 icon={SquarePen}
                 label="新对话"
-                onClick={() => conversations.reset(id)}
+                onClick={() => (peer ? chat.newDirectSession(id) : chat.newPersonalSession(id))}
               />
             )}
             {(profile || peer?.boards) && (

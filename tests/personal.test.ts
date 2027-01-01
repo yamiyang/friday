@@ -34,7 +34,7 @@ const friend = { id: randomUUID(), name: 'Ivy', gender: 'she/her', persona: 'Ans
 const second = { id: randomUUID(), name: 'Alex', gender: '', persona: '' }
 const friday = { id: 'default', name: 'Friday', gender: '', persona: '' }
 const withModel = <T extends { name: string }>(agent: T) => ({ ...agent, model: model.model })
-const empty = { agents: [withModel(friday)] }
+const empty = { sessions: true, agents: [withModel(friday)] }
 const home = '/local/v1/'
 const session = randomUUID()
 function heads(preview = 'test', id = 'default') {
@@ -259,6 +259,7 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   const f = await fixture()
   expect(await (await f.info()).json()).toMatchObject({ name: 'Friday', model: model.model })
   expect(await (await f.create(friend)).json()).toEqual({
+    sessions: true,
     agents: [withModel(friday), withModel(friend)],
   })
   expect(f.transport).not.toHaveBeenCalled()
@@ -278,6 +279,7 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
   await f.stop()
   const restarted = await fixture(f.files)
   expect(await (await restarted.post(home + 'state')).json()).toEqual({
+    sessions: true,
     agents: [withModel(friday), withModel(friend)],
   })
   expect(await (await restarted.info(friend.id)).json()).toEqual({
@@ -428,6 +430,7 @@ test('Agent mutations validate one profile at a time and reject stale or ambiguo
     expect((await f.post(home + 'agents', invalid)).status).toBe(400)
   expect((await f.post(home + 'friends', { friends: [] })).status).toBe(404)
   expect(await (await f.post(home + 'state')).json()).toEqual({
+    sessions: true,
     agents: [withModel(friday), withModel(friend)],
   })
   expect((await f.remove(friend.id)).status).toBe(400)
@@ -2026,6 +2029,7 @@ test('the paired owner can select a subscription plan per Being through the mode
   })
   expect((await f.create(friend)).status).toBe(200)
   expect(await (await f.post(home + 'state')).json()).toEqual({
+    sessions: true,
     agents: [
       { ...friday, model: 'model-a' },
       { ...friend, model: model.model },
@@ -2193,4 +2197,218 @@ test('personal startup cleans unsent image orphans older than a day', async () =
   expect(check.prepare('SELECT count(*) AS n FROM images').get()).toEqual({ n: 0 })
   check.close()
   await f.stop()
+})
+
+test('unified sessions merge local Being transcripts with the Being runtime adapter', async () => {
+  const runtimeList = vi.fn(async (name: string) => ({
+    items: [
+      {
+        session,
+        title: 'Duplicate local',
+      },
+      {
+        session: 'a2a-1',
+        title: 'Project room',
+        goal: 'Ship Phase 1',
+        kind: 'group',
+        participants: [
+          { kind: 'agent', id: 'Friday', name: 'Friday', principalId: 'owner' },
+          { kind: 'agent', id: 'Ivy', name: 'Ivy', principalId: 'other' },
+        ],
+        members: [
+          { actorId: 'Friday', role: 'participant' },
+          { actorId: 'Ivy', role: 'participant' },
+          { actorId: 'owner', role: 'observer' },
+        ],
+        lastMessage: { senderId: 'Ivy', senderName: 'Ivy', text: 'hello', at: 1700000000 },
+        unread: 2,
+        status: 'running',
+        nextCheckAt: 1700000100,
+        interest: 0.4,
+        relevance: 0.8,
+      },
+      { session: 'a2a-2', title: 'Quiet room', status: 'idle', lastMessage: 'older', updatedAt: 1600000000 },
+    ],
+  }))
+  const runtimeRead = vi.fn(async (_name: string, id: string) =>
+    id === 'missing'
+      ? null
+      : {
+          messages: [
+            { id: 'm1', senderId: 'self', senderKind: 'human', role: 'user', text: 'hello', at: 1700000000000 },
+            { id: 'm2', senderId: 'Ivy', senderName: 'Ivy', text: 'reply', role: 'assistant', at: 1700000001000 },
+          ],
+        },
+  )
+  const runtimeStop = vi.fn(async () => true)
+  const runtimeInterject = vi.fn(async () => true)
+  const sessionRuntime = {
+    list: runtimeList,
+    read: runtimeRead,
+    stop: runtimeStop,
+    interject: runtimeInterject,
+  }
+  const f = await fixture(undefined, 64, { sessionRuntime })
+  await f.send('default', 'hello local')
+  const path = home + 'sessions'
+  const post = (body: unknown) => f.post(path, body)
+  const list = await (await post({ op: 'list' })).json()
+  expect(list.items).toHaveLength(3)
+  expect(list.items.find((item: { id: string }) => item.id === 'a2a:Friday:a2a-1')).toMatchObject({
+    kind: 'group',
+    title: 'Project room',
+    goal: 'Ship Phase 1',
+    unread: 2,
+    status: 'running',
+    nextCheckAt: 1700000100000,
+    interest: 0.4,
+    relevance: 0.8,
+    lastMessage: 'hello',
+  })
+  expect(list.items.find((item: { id: string }) => item.id === `local:default:${session}`)).toMatchObject({
+    id: `local:default:${session}`,
+    kind: 'human',
+    title: 'hello local',
+    status: 'idle',
+    participants: [
+      { kind: 'human', id: 'self', name: '我' },
+      { kind: 'agent', id: 'default', name: 'Friday' },
+    ],
+    lastMessage: 'hello',
+  })
+  expect(list.items.find((item: { id: string }) => item.id === 'a2a:Friday:a2a-2')).toMatchObject({ title: 'Quiet room' })
+  expect(runtimeList).toHaveBeenCalledWith('Friday')
+
+  const localId = `local:default:${session}`
+  expect(await (await post({ op: 'read', session: localId })).json()).toMatchObject({
+    messages: [
+      { senderId: 'self', senderName: '我', senderKind: 'human', role: 'user', text: 'hello local' },
+      { senderId: 'default', senderName: 'Friday', senderKind: 'agent', role: 'assistant' },
+    ],
+  })
+  expect(await (await post({ op: 'read', session: 'a2a:Friday:a2a-1' })).json()).toEqual({
+    messages: [
+      { id: 'm1', senderId: 'self', senderName: '我', senderKind: 'human', role: 'user', text: 'hello', at: 1700000000000 },
+      { id: 'm2', senderId: 'Ivy', senderName: 'Ivy', senderKind: 'agent', role: 'assistant', text: 'reply', at: 1700000001000 },
+    ],
+  })
+  expect((await post({ op: 'read', session: 'a2a:Friday:missing' })).status).toBe(404)
+  expect((await post({ op: 'read', session: `local:default:${randomUUID()}` })).status).toBe(404)
+  expect((await post({ op: 'read', session: `local:${randomUUID()}:${session}` })).status).toBe(404)
+  expect((await post({ op: 'read', session: 'a2a:Other:a2a-1' })).status).toBe(404)
+  expect((await post({ op: 'read', session: 'bad' })).status).toBe(400)
+  expect((await post({ op: 'read', session: 1 })).status).toBe(400)
+
+  expect(await (await post({ op: 'stop', session: localId })).json()).toEqual({ ok: true })
+  expect(await (await post({ op: 'stop', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: true })
+  expect(runtimeStop).toHaveBeenCalledWith('Friday', 'a2a-1')
+  runtimeStop.mockResolvedValueOnce(false)
+  expect(await (await post({ op: 'stop', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: false })
+
+  expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: '  owner note  ' })).json()).toEqual({ ok: true })
+  expect(runtimeInterject).toHaveBeenCalledWith('Friday', 'a2a-1', 'owner note')
+  runtimeInterject.mockResolvedValueOnce(false)
+  expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: 'again' })).json()).toEqual({ ok: false })
+
+  // Local interjection starts a normal transcript turn without an HTTP stream.
+  const before = f.transport.mock.calls.length
+  expect(await (await post({ op: 'interject', session: localId, text: ' follow up ' })).json()).toEqual({ ok: true })
+  await vi.waitFor(() => expect(f.transport.mock.calls.length).toBeGreaterThan(before))
+  await vi.waitFor(async () => {
+    const page = await (await post({ op: 'read', session: localId })).json()
+    expect(page.messages.at(-1)).toMatchObject({ senderId: 'default', role: 'assistant' })
+  })
+
+  // A busy local session refuses interjection until it is stopped.
+  let abort: AbortSignal | undefined
+  f.transport.mockImplementationOnce(
+    (_input, init) =>
+      new Promise((_resolve, reject) => {
+        abort = init!.signal!
+        abort.addEventListener('abort', () => reject(Error('abort')))
+      }),
+  )
+  const held = await f.run('default', 'hold on')
+  expect(held.status).toBe(200)
+  const busyList = await (await post({ op: 'list' })).json()
+  expect(busyList.items.find((item: { id: string }) => item.id === localId)).toMatchObject({
+    status: 'running',
+  })
+  expect((await post({ op: 'interject', session: localId, text: 'now' })).status).toBe(409)
+  expect((await post({ op: 'interject', session: `local:default:${randomUUID()}`, text: 'now' })).status).toBe(404)
+  expect(await (await post({ op: 'stop', session: localId })).json()).toEqual({ ok: true })
+  await held.text()
+
+  for (const invalid of [
+    {},
+    { op: 'list', extra: true },
+    { op: 'unknown' },
+    { op: 'read' },
+    { op: 'read', session: '' },
+    { op: 'stop' },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: '   ' },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x'.repeat(4097) },
+    { op: 'interject', session: 1, text: 'x' },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: 1 },
+  ])
+    expect((await post(invalid)).status).toBe(400)
+})
+
+test('unified sessions tolerate a missing or failing Being adapter', async () => {
+  const local = await fixture()
+  await local.send('default', 'local only')
+  const list = await (await local.post(home + 'sessions', { op: 'list' })).json()
+  expect(list.items).toHaveLength(1)
+  expect((await local.post(home + 'sessions', { op: 'read', session: 'a2a:Friday:a2a-1' })).status).toBe(404)
+  expect((await local.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(404)
+  expect((await local.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi' })).status).toBe(404)
+
+  const failing = {
+    list: vi.fn(async () => {
+      throw Error('unavailable')
+    }),
+    read: vi.fn(async () => {
+      throw Error('unavailable')
+    }),
+    stop: vi.fn(async () => {
+      throw Error('unavailable')
+    }),
+    interject: vi.fn(async () => {
+      throw Error('unavailable')
+    }),
+  }
+  const f = await fixture(undefined, 64, { sessionRuntime: failing })
+  expect(await (await f.post(home + 'sessions', { op: 'list' })).json()).toEqual({ items: [] })
+  expect((await f.post(home + 'sessions', { op: 'read', session: 'a2a:Friday:a2a-1' })).status).toBe(503)
+  expect((await f.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(503)
+  expect((await f.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi' })).status).toBe(503)
+  expect((await f.post(home + 'sessions', { op: 'list' }, other)).status).toBe(403)
+})
+
+
+test('unified local interjection reports the bridge capacity limit', async () => {
+  const f = await fixture(undefined, 1)
+  const second = { id: randomUUID(), name: 'Ivy', gender: '', persona: '' }
+  expect((await f.create(second)).ok).toBe(true)
+  await f.send('default', 'seed')
+  await f.send(second.id, 'friend seed')
+  let reject!: (error: Error) => void
+  f.transport.mockImplementationOnce(
+    (_input, init) =>
+      new Promise((_resolve, fail) => {
+        reject = fail
+        init!.signal!.addEventListener('abort', () => fail(Error('abort')))
+      }),
+  )
+  const held = await f.run('default', 'hold')
+  expect(held.status).toBe(200)
+  const res = await f.post(home + 'sessions', {
+    op: 'interject',
+    session: `local:${second.id}:${session}`,
+    text: 'inject',
+  })
+  expect(res.status).toBe(429)
+  await f.post('/local/default/v1/stop', { session })
+  await held.text()
+  reject(Error('done'))
 })

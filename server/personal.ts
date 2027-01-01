@@ -1,5 +1,6 @@
 import { HEX64 } from '../packages/core/src/index'
 import { ImagePartSchema, type ImagePart } from '../packages/schema/src/message'
+import { SessionSummarySchema, type SessionMessage, type SessionSummary } from '../packages/schema/src/index'
 import { randomUUID } from 'node:crypto'
 import {
   openLibrary,
@@ -39,6 +40,15 @@ import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
 import { personalPlugins } from './plugins'
+import {
+  localSessionId,
+  normalizeRuntimeMessages,
+  normalizeRuntimeSessions,
+  parseSessionId,
+  runtimeSessionId,
+  runtimeSessionSource,
+  type SessionRuntime,
+} from './sessions'
 
 type Binding = {
   readonly owner: string
@@ -49,6 +59,7 @@ export type PersonalOptions = {
   managedChannels?: boolean
   localRelay?: boolean
   runtime?: ReturnType<typeof runtimeClient>
+  sessionRuntime?: SessionRuntime
   transport?: typeof fetch
   maxBridges?: number
   binding?: Binding
@@ -134,6 +145,7 @@ export function createPersonal(
   launch: Launch,
   {
     runtime,
+    sessionRuntime,
     managedChannels,
     localRelay,
     transport = fetch,
@@ -173,6 +185,7 @@ export function createPersonal(
     },
     cards,
   )
+  const sessionSource = sessionRuntime ?? (runtime ? runtimeSessionSource(runtime) : undefined)
   const traces = executionTrace(join(beingHome, '.friday', 'being', 'execution.sqlite'))
   const cache = new Map<string, Entry>()
   const retiring = new Set<Promise<void>>()
@@ -241,6 +254,150 @@ export function createPersonal(
       }),
     })
   }
+  function sessionSummary(
+    store: BrowserStore,
+    agent: AgentProfile,
+    session: string,
+    item: { title: string; preview: string; updatedAt: number },
+  ): SessionSummary {
+    const busy = cache.get(store.owner + ':' + agent.id)?.bridge.busySession(session)
+    return SessionSummarySchema.parse({
+      id: localSessionId(agent.id, session),
+      kind: 'human',
+      title: item.title,
+      participants: [
+        { kind: 'human', id: 'self', principalId: 'self', name: '我' },
+        { kind: 'agent', id: agent.id, principalId: 'self', name: agent.name },
+      ],
+      members: [
+        { actorId: 'self', role: 'participant' },
+        { actorId: agent.id, role: 'participant' },
+      ],
+      lastMessage: item.preview,
+      unread: 0,
+      status: busy ? 'running' : 'idle',
+    })
+  }
+
+  async function sessions(
+    res: ServerResponse,
+    store: BrowserStore,
+    profile: Profile,
+    body: Record<string, unknown>,
+    token: string,
+  ) {
+    const op = body.op
+    let parsed: { op: 'list' | 'read' | 'stop' | 'interject'; session?: string; text?: string }
+    try {
+      if (op === 'list') {
+        fields(body, ['op'])
+        parsed = { op }
+      } else if (op === 'read' || op === 'stop') {
+        fields(body, ['op', 'session'])
+        parsed = { op, session: typeof body.session === 'string' ? body.session : '' }
+        if (!parsed.session) throw Error()
+      } else if (op === 'interject') {
+        fields(body, ['op', 'session', 'text'])
+        parsed = {
+          op,
+          session: typeof body.session === 'string' ? body.session : '',
+          text: typeof body.text === 'string' ? body.text : '',
+        }
+        if (!parsed.session || !parsed.text!.trim() || parsed.text!.length > 4096) throw Error()
+      } else throw Error()
+    } catch {
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+    if (parsed.op === 'list') {
+      const items: SessionSummary[] = []
+      const local = new Set<string>()
+      for (const agent of profile.agents) {
+        for (const item of archive(store, agent.id).list().items) {
+          local.add(agent.name + '\0' + item.session)
+          items.push(sessionSummary(store, agent, item.session, item))
+        }
+      }
+      if (sessionSource) {
+        for (const agent of profile.agents) {
+          let listed: unknown
+          try {
+            listed = await sessionSource.list(agent.name)
+          } catch {
+            continue
+          }
+          for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
+            if (local.has(agent.name + '\0' + session)) continue
+            items.push({ ...summary, id: runtimeSessionId(agent.name, session) })
+          }
+        }
+      }
+      return reply(res, 200, { items })
+    }
+    const target = parseSessionId(parsed.session!)
+    if (!target) return reply(res, 400, { error: 'BAD_REQUEST' })
+    if (target.source === 'local') {
+      const selected = lookup(profile, target.agentId)
+      if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+      const log = archive(store, selected.id)
+      if (parsed.op === 'read') {
+        const page = log.read(target.session)
+        if (!page) return reply(res, 404, { error: 'NOT_FOUND' })
+        const messages: SessionMessage[] = page.messages.map((message) => ({
+          id: message.id,
+          senderId: message.senderId,
+          senderName: message.senderId === 'self' ? '我' : selected.name,
+          senderKind: message.senderId === 'self' ? 'human' : 'agent',
+          role: message.senderId === 'self' ? 'user' : 'assistant',
+          text: message.content,
+          parts: message.parts,
+          at: message.createdAt * 1000,
+        }))
+        return reply(res, 200, { messages })
+      }
+      if (parsed.op === 'stop') {
+        cache.get(store.owner + ':' + selected.id)?.bridge.stop(target.session)
+        return reply(res, 200, { ok: true })
+      }
+      if (cache.get(store.owner + ':' + selected.id)?.bridge.busySession(target.session))
+        return reply(res, 409, { error: 'SESSION_BUSY' })
+      if (!log.read(target.session)) return reply(res, 404, { error: 'NOT_FOUND' })
+      const entry = obtain(store, selected, token)
+      if (!entry) return reply(res, 429, { error: 'AGENT_LIMIT' })
+      const ids = {
+        turnId: randomUUID(),
+        userId: randomUUID(),
+        messageId: randomUUID(),
+        createdAt: Math.floor(Date.now() / 1000),
+      }
+      /* v8 ignore next -- background turn failures are recorded by the bridge itself */
+      void entry.bridge.run(target.session, parsed.text!.trim(), ids).catch(() => undefined)
+      return reply(res, 200, { ok: true })
+    }
+    const selected = profile.agents.find((agent) => agent.name === target.beingName)
+    if (!selected || !sessionSource) return reply(res, 404, { error: 'NOT_FOUND' })
+    try {
+      if (parsed.op === 'read') {
+        const value = await sessionSource.read(target.beingName, target.session)
+        if (value === undefined || value === null) return reply(res, 404, { error: 'NOT_FOUND' })
+        return reply(res, 200, {
+          messages: normalizeRuntimeMessages(value, target.beingName),
+        })
+      }
+      if (parsed.op === 'stop') {
+        const result = await sessionSource.stop(target.beingName, target.session)
+        return reply(res, 200, { ok: result !== false })
+      }
+      const result = await sessionSource.interject(
+        target.beingName,
+        target.session,
+        parsed.text!.trim(),
+      )
+      return reply(res, 200, { ok: result !== false })
+    } catch {
+      return reply(res, 503, { error: 'SESSION_UNAVAILABLE' })
+    }
+  }
+
   async function history(
     res: ServerResponse,
     store: BrowserStore,
@@ -815,7 +972,7 @@ export function createPersonal(
     const approval = proxy?.[2] === 'approve'
     const plugin = /^\/local\/v1\/plugins\/([a-z][a-z0-9-]*)$/.exec(req.url!)
     const action =
-      /^\/local\/v1\/(state|agents|history|trace|body|boards|contacts|composer|organization)$/.exec(
+      /^\/local\/v1\/(state|agents|history|sessions|trace|body|boards|contacts|composer|organization)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !plugin && !run && !approval && !attach && !stop) || req.method !== 'POST')
@@ -912,6 +1069,7 @@ export function createPersonal(
       return page ? reply(res, 200, page) : reply(res, 404, { error: 'NOT_FOUND' })
     }
     if (action === 'history') return history(res, store, previous, body, token)
+    if (action === 'sessions') return sessions(res, store, previous, body, token)
     if (action === 'composer') return composerStatus(res, previous, body)
     if (action === 'body') return workspace(res, previous, body)
     if (action === 'organization') {
@@ -988,6 +1146,7 @@ export function createPersonal(
       return { ...ref, ...(status.model && { model: status.model }) }
     }
     reply(res, 200, {
+      sessions: true,
       ...(Object.keys(heads).length > 0 && { history: heads }),
       agents: [
         ...roster.map(described),

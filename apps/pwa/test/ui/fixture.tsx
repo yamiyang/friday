@@ -34,6 +34,7 @@ export function fakeDirect() {
     read: vi.fn(async (_id: string) => {}),
     send: vi.fn(async (_id: string, _text: string, _reply?: string, _parts?: import('@friday/schema').Part[]) => {}),
     decide: vi.fn(async (_id: string, _message: string, _allow: boolean) => {}),
+    newSession: vi.fn((_id: string, _title?: string) => crypto.randomUUID()),
   }
 }
 export type FakeDirect = ReturnType<typeof fakeDirect>

@@ -98,6 +98,8 @@ export function createConversations(connect: (id: string) => Connection | undefi
   }
   async function restore(id: string, session: string, prior?: Thread) {
     const control = new AbortController()
+    const previous = running.get(id)
+    if (previous && previous !== control) previous.abort()
     running.set(id, control)
     const base = { session, messages: prior?.messages ?? [], busy: false, before: prior?.before }
     put(id, { ...base, read: 'loading' })
@@ -132,6 +134,11 @@ export function createConversations(connect: (id: string) => Connection | undefi
   function open(id: string, latest?: string) {
     if (latest && !threads.value[id]) void restore(id, latest)
   }
+  function openSession(id: string, session: string) {
+    const current = threads.value[id]
+    if (current?.session === session && (current.messages.length || current.read)) return
+    void restore(id, session)
+  }
   async function send(id: string, link: Connection, message: string, parts?: Part[]) {
     if (running.has(id)) return false
     const control = new AbortController()
@@ -144,20 +151,21 @@ export function createConversations(connect: (id: string) => Connection | undefi
   function vote(id: string, link: Connection, action: string, allow: boolean) {
     return approve(link.config, threads.value[id]!.session, action, allow)
   }
-  function historyFor(id: string, latest?: string): HistoryControls {
+  function historyFor(id: string, latest?: string, selected?: string): HistoryControls {
     const current = threads.value[id]
-    const blank = current && !current.messages.length && !current.read
+    const thread = selected && current?.session !== selected ? undefined : current
+    const blank = thread && !thread.messages.length && !thread.read
     return {
-      session: blank ? undefined : (current?.session ?? latest),
-      read: current?.read,
-      before: current?.before,
+      session: selected ?? (blank ? undefined : (thread?.session ?? latest)),
+      read: thread?.read,
+      before: thread?.before,
       load: (session) => void restore(id, session),
       older: () => {
-        const thread = threads.value[id]!
-        void restore(id, thread.session, thread)
+        const current = threads.value[id]!
+        void restore(id, current.session, current)
       },
       forget: (session) => forget(id, session),
     }
   }
-  return { threads, open, send, reset, historyFor, stop, vote, dispose }
+  return { threads, open, openSession, send, reset, historyFor, stop, vote, dispose }
 }

@@ -1,0 +1,54 @@
+import { signal } from '@kinyo/ui'
+import { SessionMessageSchema, SessionSummarySchema, type SessionMessage, type SessionSummary } from '@friday/schema'
+import { z } from 'zod'
+import { postPersonal } from './personal'
+
+const listSchema = z.object({ items: z.array(SessionSummarySchema) })
+const readSchema = z.object({ messages: z.array(SessionMessageSchema) })
+const okSchema = z.object({ ok: z.boolean() })
+
+async function request<T>(body: object, schema: z.ZodType<T>, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(12000)
+  const active = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const response = await postPersonal('sessions', body, active)
+  if (!response.ok) throw new Error('Sessions unavailable')
+  const value = schema.parse(await response.json())
+  active.throwIfAborted()
+  return value
+}
+
+export function parseLocalSession(id: string) {
+  if (!id.startsWith('local:')) return
+  const rest = id.slice(6)
+  const at = rest.lastIndexOf(':')
+  if (at <= 0 || at === rest.length - 1) return
+  return { agentId: rest.slice(0, at), session: rest.slice(at + 1) }
+}
+
+/** Generic server-side session list, transcript and owner controls. */
+export function createUnifiedSessions() {
+  const items = signal<SessionSummary[]>([])
+  const loading = signal(false)
+  const failed = signal(false)
+  async function refresh() {
+    loading.value = true
+    failed.value = false
+    try {
+      items.value = (await request({ op: 'list' }, listSchema)).items
+    } catch {
+      failed.value = true
+    } finally {
+      loading.value = false
+    }
+  }
+  async function read(session: string, signal?: AbortSignal): Promise<SessionMessage[]> {
+    return (await request({ op: 'read', session }, readSchema, signal)).messages
+  }
+  async function stop(session: string): Promise<boolean> {
+    return (await request({ op: 'stop', session }, okSchema)).ok
+  }
+  async function interject(session: string, text: string): Promise<boolean> {
+    return (await request({ op: 'interject', session, text }, okSchema)).ok
+  }
+  return { items, loading, failed, refresh, read, stop, interject }
+}
