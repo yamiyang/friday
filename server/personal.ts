@@ -40,6 +40,7 @@ import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
 import { personalPlugins } from './plugins'
+import { createGroups, GroupError } from './groups'
 import {
   localSessionId,
   normalizeRuntimeMessages,
@@ -1008,7 +1009,7 @@ export function createPersonal(
     const approval = proxy?.[2] === 'approve'
     const plugin = /^\/local\/v1\/plugins\/([a-z][a-z0-9-]*)$/.exec(req.url!)
     const action =
-      /^\/local\/v1\/(state|agents|history|sessions|trace|body|boards|contacts|composer|organization)$/.exec(
+      /^\/local\/v1\/(state|agents|history|sessions|trace|body|boards|contacts|groups|composer|organization)$/.exec(
         req.url!,
       )?.[1]
     if ((!action && !plugin && !run && !approval && !attach && !stop) || req.method !== 'POST')
@@ -1134,6 +1135,22 @@ export function createPersonal(
       }
     }
     if (action === 'contacts') return contacts(res, store, previous, body, token)
+    if (action === 'groups') {
+      try {
+        const handle = createGroups({
+          db: database.db,
+          store,
+          relay,
+          origin: launch.origin,
+          isLocalBeing: (id, name) =>
+            previous.agents.some((agent) => agent.id === id || agent.name === name),
+        })
+        return reply(res, 200, await handle(body))
+      } catch (error) {
+        if (error instanceof GroupError) return reply(res, error.status, { error: error.code })
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      }
+    }
     if (action === 'boards') return board(res, store, previous, body)
     const roster = previous.agents.map((ref) => ({ ...ref }))
     for (const identity of library().list()) {

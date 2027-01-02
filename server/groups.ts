@@ -1,0 +1,473 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { z } from 'zod'
+import { KIND_GIFT_WRAP } from '../packages/schema/src/index'
+import {
+  createGroup,
+  createIdentity,
+  finalizeEvent,
+  groupFromSecretKey,
+  groupInviteLink,
+  HEX64,
+  importIdentity,
+  openWrapAs,
+  parseGroupInvite,
+  RelayClient,
+  sealGroupMessage,
+  type ChatMessage,
+  type NostrEvent,
+} from '../packages/core/src/index'
+
+export const groupSchema = `
+CREATE TABLE IF NOT EXISTS groups (
+ owner TEXT NOT NULL,
+ id TEXT NOT NULL,
+ payload BLOB NOT NULL,
+ PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS group_messages (
+ owner TEXT NOT NULL,
+ group_id TEXT NOT NULL,
+ id TEXT NOT NULL,
+ at INTEGER NOT NULL,
+ payload BLOB NOT NULL,
+ PRIMARY KEY(owner,group_id,id)
+);
+CREATE TABLE IF NOT EXISTS group_reads (
+ owner TEXT NOT NULL,
+ group_id TEXT NOT NULL,
+ actor TEXT NOT NULL,
+ read_at INTEGER NOT NULL,
+ PRIMARY KEY(owner,group_id,actor)
+);
+`
+
+export type GroupMember = {
+  id: string
+  name: string
+  kind: 'human' | 'being' | 'agent'
+  role: 'owner' | 'participant' | 'observer'
+  address?: string
+}
+export type GroupMessage = {
+  id: string
+  groupId: string
+  senderId: string
+  senderName: string
+  senderKind: 'human' | 'being' | 'agent'
+  role: 'user' | 'assistant'
+  text: string
+  urgent?: true
+  at: number
+}
+export type GroupSummary = {
+  id: string
+  title: string
+  members: GroupMember[]
+  unread: number
+  lastMessage: string
+  lastAt: number
+  createdAt: number
+  updatedAt: number
+}
+
+type StoredGroup = {
+  id: string
+  title: string
+  nsec: string
+  createdAt: number
+  updatedAt: number
+  lastAt: number
+  members: GroupMember[]
+  identities: Record<string, string>
+}
+
+export class GroupError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code)
+  }
+}
+function fail(status: number, code: string): never {
+  throw new GroupError(status, code)
+}
+
+const hex = z.string().regex(HEX64)
+const memberInput = z
+  .object({
+    id: z.string().min(1).max(128),
+    name: z.string().trim().min(1).max(64),
+    kind: z.enum(['human', 'being', 'agent']),
+    role: z.enum(['participant', 'observer']).default('participant'),
+    address: z.string().min(1).max(2048).optional(),
+  })
+  .strict()
+const requestSchema = z.union([
+  z.object({ op: z.literal('list') }).strict(),
+  z
+    .object({
+      op: z.literal('create'),
+      title: z.string().trim().min(1).max(64),
+      members: z.array(memberInput).max(64).default([]),
+    })
+    .strict(),
+  z.object({ op: z.literal('join'), link: z.string().min(1).max(4096) }).strict(),
+  z.object({ op: z.literal('read'), group: hex }).strict(),
+  z.object({ op: z.literal('markRead'), group: hex }).strict(),
+  z.object({ op: z.literal('invite'), group: hex }).strict(),
+  z.object({ op: z.literal('rename'), group: hex, title: z.string().trim().min(1).max(64) }).strict(),
+  z
+    .object({
+      op: z.literal('send'),
+      group: hex,
+      text: z.string().min(1).max(4096),
+      sender: z.string().min(1).max(128).optional(),
+    })
+    .strict(),
+  z
+    .object({ op: z.literal('members'), action: z.literal('add'), group: hex, member: memberInput })
+    .strict(),
+  z
+    .object({
+      op: z.literal('members'),
+      action: z.literal('remove'),
+      group: hex,
+      id: z.string().min(1).max(128),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('members'),
+      action: z.literal('role'),
+      group: hex,
+      id: z.string().min(1).max(128),
+      role: z.enum(['participant', 'observer']),
+    })
+    .strict(),
+])
+
+type GroupStore = {
+  owner: string
+  codec: {
+    seal(label: string, value: unknown): Uint8Array
+    open<T>(label: string, data: Uint8Array): T
+  }
+}
+type GroupsOptions = {
+  db: DatabaseSync
+  store: GroupStore
+  relay: string
+  origin: string
+  isLocalBeing(id: string, name: string): boolean
+  now?: () => number
+  syncTimeoutMs?: number
+}
+
+export function createGroups({
+  db,
+  store,
+  relay,
+  origin,
+  isLocalBeing,
+  now = Date.now,
+  syncTimeoutMs = 400,
+}: GroupsOptions) {
+  const groupLabel = (id: string) => `group:${id}`
+  const messageLabel = (id: string) => `group-message:${id}`
+
+  function load(id: string): StoredGroup | undefined {
+    const row = db
+      .prepare('SELECT payload FROM groups WHERE owner=? AND id=?')
+      .get(store.owner, id) as { payload: Uint8Array } | undefined
+    return row && store.codec.open<StoredGroup>(groupLabel(id), row.payload)
+  }
+  function mustLoad(id: string): StoredGroup {
+    const group = load(id)
+    if (!group) fail(404, 'NOT_FOUND')
+    return group
+  }
+  function save(group: StoredGroup) {
+    db.prepare(
+      'INSERT INTO groups(owner,id,payload) VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET payload=excluded.payload',
+    ).run(store.owner, group.id, store.codec.seal(groupLabel(group.id), group))
+  }
+  function messages(id: string): GroupMessage[] {
+    const rows = db
+      .prepare(
+        'SELECT payload FROM group_messages WHERE owner=? AND group_id=? ORDER BY at,id',
+      )
+      .all(store.owner, id) as { payload: Uint8Array }[]
+    return rows.map((row) => store.codec.open<GroupMessage>(messageLabel(id), row.payload))
+  }
+  function insert(message: GroupMessage) {
+    db.prepare(
+      'INSERT OR IGNORE INTO group_messages(owner,group_id,id,at,payload) VALUES(?,?,?,?,?)',
+    ).run(
+      store.owner,
+      message.groupId,
+      message.id,
+      message.at,
+      store.codec.seal(messageLabel(message.groupId), message),
+    )
+  }
+  function unread(group: StoredGroup, list: readonly GroupMessage[]) {
+    const row = db
+      .prepare('SELECT read_at FROM group_reads WHERE owner=? AND group_id=? AND actor=?')
+      .get(store.owner, group.id, 'owner') as { read_at: number } | undefined
+    const readAt = row?.read_at ?? 0
+    return list.filter((message) => message.senderId !== 'owner' && message.at > readAt).length
+  }
+  function summary(group: StoredGroup, list: readonly GroupMessage[] = messages(group.id)): GroupSummary {
+    const last = list.at(-1)
+    return {
+      id: group.id,
+      title: group.title,
+      members: group.members.map((member) => ({ ...member })),
+      unread: unread(group, list),
+      lastMessage: last?.text ?? '',
+      lastAt: last?.at ?? 0,
+      createdAt: group.createdAt,
+      updatedAt: group.updatedAt,
+    }
+  }
+  function resolveSender(group: StoredGroup, message: ChatMessage) {
+    for (const [id, nsec] of Object.entries(group.identities)) {
+      if (importIdentity(nsec).pubkey === message.author) {
+        const member = group.members.find((item) => item.id === id)!
+        return { id: member.id, name: member.name, kind: member.kind }
+      }
+    }
+    return {
+      id: message.author,
+      name: message.senderName ?? message.author,
+      kind: 'human' as const,
+    }
+  }
+  function mentionsBeing(group: StoredGroup, text: string) {
+    return group.members.some(
+      (member) =>
+        member.kind === 'being' &&
+        member.role !== 'observer' &&
+        text.includes('@' + member.name),
+    )
+  }
+  function toMessage(
+    group: StoredGroup,
+    message: ChatMessage,
+    sender = resolveSender(group, message),
+  ): GroupMessage {
+    const urgent = mentionsBeing(group, message.text)
+    return {
+      id: message.id,
+      groupId: group.id,
+      senderId: sender.id,
+      senderName: sender.name,
+      senderKind: sender.kind,
+      role: sender.kind === 'human' ? 'user' : 'assistant',
+      text: message.text,
+      ...(urgent && { urgent: true as const }),
+      at: message.createdAt * 1000,
+    }
+  }
+  function ingest(group: StoredGroup, message: ChatMessage) {
+    const stored = toMessage(group, message)
+    insert(stored)
+    if (stored.at > group.lastAt) {
+      group.lastAt = stored.at
+      group.updatedAt = now()
+      save(group)
+    }
+  }
+  function groupKey(group: StoredGroup) {
+    return groupFromSecretKey(importIdentity(group.nsec).secretKey)
+  }
+  async function publish(event: NostrEvent) {
+    const client = new RelayClient(relay, { publishTimeoutMs: 1000 })
+    client.connect()
+    await client.publish(event)
+    client.close()
+  }
+  async function sync(group: StoredGroup) {
+    const secretKey = groupKey(group).secretKey
+    await new Promise<void>((resolve) => {
+      const client = new RelayClient(relay, {
+        signAuth: (template) => finalizeEvent(template, secretKey),
+        minBackoffMs: 50,
+        maxBackoffMs: 100,
+        publishTimeoutMs: 1000,
+      })
+      let subscription: ReturnType<RelayClient['subscribe']>
+      let timer: ReturnType<typeof setTimeout>
+      const finish = () => {
+        clearTimeout(timer)
+        subscription.close()
+        client.close()
+        resolve()
+      }
+      subscription = client.subscribe([{ kinds: [KIND_GIFT_WRAP], '#p': [group.id] }], {
+        onEvent(event) {
+          const message = openWrapAs([{ secretKey, group: group.id }], event)
+          if (message) ingest(group, message)
+        },
+        onEose: finish,
+      })
+      timer = setTimeout(finish, syncTimeoutMs)
+      client.connect()
+    })
+  }
+  function invite(group: StoredGroup) {
+    return groupInviteLink(origin, groupKey(group), group.title, [relay])
+  }
+  function memberInputValue(input: z.infer<typeof memberInput>, role?: 'participant' | 'observer'): GroupMember {
+    return {
+      id: input.id,
+      name: input.name,
+      kind: input.kind,
+      role: role ?? input.role,
+      ...(input.address && { address: input.address }),
+    }
+  }
+  function addIdentity(group: StoredGroup, member: GroupMember) {
+    if (member.role === 'observer' || member.kind !== 'being' || !isLocalBeing(member.id, member.name))
+      return
+    group.identities[member.id] = createIdentity().identity.nsec
+  }
+
+  return async function handle(body: unknown): Promise<object> {
+    const request = requestSchema.parse(body)
+    switch (request.op) {
+      case 'list': {
+        const rows = db
+          .prepare('SELECT id,payload FROM groups WHERE owner=? ORDER BY id')
+          .all(store.owner) as { id: string; payload: Uint8Array }[]
+        const groups: GroupSummary[] = []
+        for (const row of rows) {
+          const group = store.codec.open<StoredGroup>(groupLabel(row.id), row.payload)
+          await sync(group)
+          groups.push(summary(group))
+        }
+        return { groups }
+      }
+      case 'create': {
+        if (request.members.some((member) => member.id === 'owner')) fail(400, 'RESERVED_MEMBER')
+        const seen = new Set(['owner'])
+        for (const member of request.members) {
+          if (seen.has(member.id)) fail(400, 'DUPLICATE_MEMBER')
+          seen.add(member.id)
+        }
+        const key = createGroup()
+        const group: StoredGroup = {
+          id: key.pubkey,
+          title: request.title,
+          nsec: key.nsec,
+          createdAt: now(),
+          updatedAt: now(),
+          lastAt: 0,
+          members: [
+            { id: 'owner', name: 'Owner', kind: 'human', role: 'owner' },
+            ...request.members.map((member) => memberInputValue(member)),
+          ],
+          identities: { owner: createIdentity().identity.nsec },
+        }
+        for (const member of group.members.slice(1)) addIdentity(group, member)
+        save(group)
+        return { group: summary(group, []), invite: invite(group) }
+      }
+      case 'join': {
+        const parsed = parseGroupInvite(request.link)
+        if (!parsed) fail(400, 'BAD_INVITE')
+        const existing = load(parsed.group.pubkey)
+        if (existing) return { group: summary(existing) }
+        const group: StoredGroup = {
+          id: parsed.group.pubkey,
+          title: parsed.name.trim() || '群聊',
+          nsec: parsed.group.nsec,
+          createdAt: now(),
+          updatedAt: now(),
+          lastAt: 0,
+          members: [{ id: 'owner', name: 'Owner', kind: 'human', role: 'owner' }],
+          identities: { owner: createIdentity().identity.nsec },
+        }
+        save(group)
+        await sync(group)
+        return { group: summary(group) }
+      }
+      case 'read': {
+        const group = mustLoad(request.group)
+        await sync(group)
+        return { messages: messages(group.id) }
+      }
+      case 'markRead': {
+        const group = mustLoad(request.group)
+        const list = messages(group.id)
+        const readAt = list.length ? list.at(-1)!.at : now()
+        db.prepare(
+          'INSERT INTO group_reads(owner,group_id,actor,read_at) VALUES(?,?,?,?) ON CONFLICT(owner,group_id,actor) DO UPDATE SET read_at=excluded.read_at',
+        ).run(store.owner, group.id, 'owner', readAt)
+        return { ok: true }
+      }
+      case 'invite': {
+        const group = mustLoad(request.group)
+        return { invite: invite(group) }
+      }
+      case 'rename': {
+        const group = mustLoad(request.group)
+        group.title = request.title
+        group.updatedAt = now()
+        save(group)
+        return { group: summary(group) }
+      }
+      case 'send': {
+        const group = mustLoad(request.group)
+        const senderId = request.sender ?? 'owner'
+        const member = group.members.find((item) => item.id === senderId)
+        if (!member) fail(400, 'UNKNOWN_MEMBER')
+        if (member.role === 'observer') fail(403, 'OBSERVER_READONLY')
+        const nsec = group.identities[senderId]
+        if (!nsec) fail(400, 'NOT_LOCAL')
+        let createdAt = Math.floor(now() / 1000)
+        if (createdAt * 1000 <= group.lastAt) createdAt = Math.floor(group.lastAt / 1000) + 1
+        const sealed = sealGroupMessage(
+          importIdentity(nsec),
+          group.id,
+          member.name,
+          { text: request.text },
+          { createdAt },
+        )
+        await publish(sealed.wraps[0]!.event)
+        const message = toMessage(group, sealed.message, member)
+        insert(message)
+        group.lastAt = message.at
+        group.updatedAt = now()
+        save(group)
+        return { ok: true, message }
+      }
+      case 'members': {
+        const group = mustLoad(request.group)
+        if (request.action === 'add') {
+          if (request.member.id === 'owner' || group.members.some((item) => item.id === request.member.id))
+            fail(400, 'MEMBER_EXISTS')
+          const member = memberInputValue(request.member)
+          group.members.push(member)
+          addIdentity(group, member)
+        } else {
+          if (request.id === 'owner') fail(400, 'OWNER_FIXED')
+          const member = group.members.find((item) => item.id === request.id)
+          if (!member) fail(404, 'NOT_FOUND')
+          if (request.action === 'remove') {
+            group.members = group.members.filter((item) => item.id !== request.id)
+            delete group.identities[request.id]
+          } else {
+            member.role = request.role
+            if (request.role === 'observer') delete group.identities[request.id]
+            else addIdentity(group, member)
+          }
+        }
+        group.updatedAt = now()
+        save(group)
+        return { group: summary(group) }
+      }
+    }
+  }
+}
