@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide'
 import { Alert, Avatar, Button, Card, Field, Icon, Line, TabBar, Tap, Txt } from './components/ui'
 import { BodyPanel } from './BodySettings'
 import type { SettingsTab } from './model'
-import { agentSeed, saveAgent, type AgentProfile, type PersonalState } from './personal'
+import { agentSeed, DeleteBeingError, deleteBeing, loadPersonal, saveAgent, type AgentProfile, type PersonalState } from './personal'
 import { settingsPlugins } from './settings/plugins'
 import { palette, themeOf } from './theme'
 
@@ -77,6 +77,7 @@ function AgentEditor({
   edit,
   submit,
   onChange,
+  remove,
 }: {
   key?: string
   draft: AgentProfile
@@ -86,6 +87,15 @@ function AgentEditor({
   edit: (draft: AgentProfile) => void
   submit: () => void
   onChange: (state: PersonalState) => void
+  remove?: {
+    confirming: boolean
+    busy: boolean
+    error: string
+    disabled: boolean
+    start: () => void
+    cancel: () => void
+    confirm: () => void
+  }
 }) {
   return (
     <Column className="gap-3">
@@ -151,6 +161,32 @@ function AgentEditor({
             </Column>
           ) : null,
         )}
+      {saved && remove && (
+        <Column key="delete" className="gap-2">
+          {!remove.confirming ? (
+            <Button tone="danger" disabled={remove.busy || remove.disabled} onClick={remove.start}>
+              删除 Being
+            </Button>
+          ) : (
+            <>
+              <Alert
+                key="delete-warning"
+                text={`确定永久删除「${draft.name}」？此操作不可恢复。将清理它的 Chat 对话、历史、看板、联系人记录、群成员身份、组织成员关系，以及 Being 的身份、会话、备忘、记忆和运行数据；群聊和其他 Being 不受影响。`}
+              />
+              {remove.error && <Alert key="delete-error" text={remove.error} />}
+              <Row key="delete-actions" className="gap-2 justify-end">
+                <Button disabled={remove.busy} onClick={remove.cancel}>
+                  取消
+                </Button>
+                <Button tone="danger" disabled={remove.busy} onClick={remove.confirm}>
+                  {remove.busy ? '删除中…' : '确认删除'}
+                </Button>
+              </Row>
+            </>
+          )}
+          {remove.disabled && <Note>至少保留一个 Being，不能删除最后一个。</Note>}
+        </Column>
+      )}
     </Column>
   )
 }
@@ -160,6 +196,9 @@ export const PersonalSettings = component<Props>(({ signal }) => {
   const chosen = signal<Screen | undefined>(undefined)
   const error = signal('')
   const busy = signal(false)
+  const confirmingDelete = signal(false)
+  const deleteError = signal('')
+  const deleting = signal(false)
   const blank = createAgent()
 
   return ({ state, initial, agentId, onChange, onRemote }) => {
@@ -177,6 +216,8 @@ export const PersonalSettings = component<Props>(({ signal }) => {
     }
     function open(next: Screen) {
       fail('')
+      confirmingDelete.value = false
+      deleteError.value = ''
       chosen.value = next
     }
     const save: Save = (action, select) => {
@@ -203,6 +244,37 @@ export const PersonalSettings = component<Props>(({ signal }) => {
       if (agents.some((a) => a.name === agent.name))
         return fail('同名 Being 已存在，请从列表打开。')
       save(() => saveAgent('create', agent), agent.id)
+    }
+    function removeAgent(agent: AgentProfile) {
+      deleteError.value = ''
+      deleting.value = true
+      void deleteBeing(agent.id)
+        .then(() => loadPersonal())
+        .then((updated) => {
+          confirmingDelete.value = false
+          chosen.value = undefined
+          onChange(updated, agent.id)
+        })
+        .catch((reason) => {
+          const code = reason instanceof DeleteBeingError ? reason.code : 'DELETE_FAILED'
+          deleteError.value =
+            code === 'LAST_BEING'
+              ? '至少保留一个 Being，无法删除最后一个。'
+              : code === 'FORBIDDEN'
+                ? '只有已配对的 owner 可以删除 Being。'
+                : code === 'NOT_FOUND'
+                  ? 'Being 不存在或已被删除。'
+                  : code === 'CLEANUP_FAILED'
+                    ? 'Being 已删除，但 Chat 清理失败，请重试。'
+                    : code === 'BEING_DELETE_FAILED'
+                      ? 'Being 数据删除失败，未做 Chat 清理，请稍后重试。'
+                      : code === 'BEING_DELETE_UNAVAILABLE'
+                        ? '当前 Being 不支持删除，请更新后重试。'
+                        : '删除失败，请稍后重试。'
+        })
+        .finally(() => {
+          deleting.value = false
+        })
     }
     const pluginId = typeof screen === 'object' && 'plugin' in screen ? screen.plugin : undefined
     const active = pluginId ? 'plugin:' + pluginId : 'agents'
@@ -240,6 +312,21 @@ export const PersonalSettings = component<Props>(({ signal }) => {
             }}
             submit={() => submitAgent(screen)}
             onChange={(next) => onChange(next)}
+            remove={{
+              confirming: confirmingDelete.value,
+              busy: deleting.value,
+              error: deleteError.value,
+              disabled: agents.length <= 1,
+              start: () => {
+                deleteError.value = ''
+                confirmingDelete.value = true
+              },
+              cancel: () => {
+                confirmingDelete.value = false
+                deleteError.value = ''
+              },
+              confirm: () => removeAgent(screen),
+            }}
           />
         )}
         {error.value && <Alert key="alert" text={error.value} />}

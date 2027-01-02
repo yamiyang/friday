@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { request, saveAgent, type AgentProfile, type PersonalState } from '../../src/personal'
+import { DeleteBeingError, deleteBeing, loadPersonal, request, saveAgent, type AgentProfile, type PersonalState } from '../../src/personal'
 import { PersonalSettings } from '../../src/PersonalSettings'
 import {
   absent,
@@ -20,6 +20,8 @@ import {
 vi.mock('../../src/personal', async (original) => ({
   ...(await original<typeof import('../../src/personal')>()),
   saveAgent: vi.fn(),
+  deleteBeing: vi.fn(),
+  loadPersonal: vi.fn(),
   request: vi.fn(),
 }))
 vi.mock('../../src/settings/plugins', async () => {
@@ -58,6 +60,8 @@ beforeEach(() => {
     agents: [...configured.agents, profile],
   }))
   vi.mocked(request).mockResolvedValue({ providers: [], accounts: [], profile: null })
+  vi.mocked(deleteBeing).mockResolvedValue({ ok: true })
+  vi.mocked(loadPersonal).mockResolvedValue(configured)
 })
 afterEach(() => {
   close()
@@ -211,4 +215,54 @@ it('keeps an error from a failed Being save visible without exposing internals',
   await see(/保存失败/)
   expect(exposed()).not.toContain('credential material')
   expect(editor).toBeDefined()
+})
+
+
+it('confirms deleting a Being, then refreshes and switches to the remaining one', async () => {
+  const updated: PersonalState = { agents: [second] }
+  vi.mocked(loadPersonal).mockResolvedValueOnce(updated)
+  open('agents', configured, agent.id)
+  await click('删除 Being')
+  await see(/确定永久删除「Mia」/)
+  await see(/不可恢复/)
+  await see(/群聊和其他 Being 不受影响/)
+  await click('取消')
+  expect(deleteBeing).not.toHaveBeenCalled()
+  await click('删除 Being')
+  await click('确认删除')
+  await changed()
+  expect(deleteBeing).toHaveBeenCalledExactlyOnceWith(agent.id)
+  expect(loadPersonal).toHaveBeenCalledOnce()
+  expect(onChange).toHaveBeenCalledWith(updated, agent.id)
+})
+
+it('disables deleting the last Being and shows explicit delete errors', async () => {
+  open('agents', { agents: [agent] }, agent.id)
+  const last = (await shown('button', '删除 Being')).element() as HTMLButtonElement
+  expect(last.disabled).toBe(true)
+  await see('至少保留一个 Being，不能删除最后一个。')
+  close()
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('LAST_BEING'))
+  open('agents', configured, agent.id)
+  await click('删除 Being')
+  await click('确认删除')
+  await see('至少保留一个 Being，无法删除最后一个。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('CLEANUP_FAILED'))
+  await click('确认删除')
+  await see('Being 已删除，但 Chat 清理失败，请重试。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('FORBIDDEN'))
+  await click('确认删除')
+  await see('只有已配对的 owner 可以删除 Being。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('NOT_FOUND'))
+  await click('确认删除')
+  await see('Being 不存在或已被删除。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('BEING_DELETE_FAILED'))
+  await click('确认删除')
+  await see('Being 数据删除失败，未做 Chat 清理，请稍后重试。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(new DeleteBeingError('BEING_DELETE_UNAVAILABLE'))
+  await click('确认删除')
+  await see('当前 Being 不支持删除，请更新后重试。')
+  vi.mocked(deleteBeing).mockRejectedValueOnce(Error('unexpected'))
+  await click('确认删除')
+  await see('删除失败，请稍后重试。')
 })

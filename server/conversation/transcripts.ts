@@ -194,10 +194,15 @@ export function transcripts(
     if (removed) hooks.remove?.(session)
     return removed
   }
+  function removeAgent() {
+    return Number(
+      db.prepare('DELETE FROM chat_sessions WHERE owner=? AND agent=?').run(owner, agent).changes,
+    )
+  }
   function submitted(id: string) {
     return !!db
       .prepare('SELECT 1 FROM chat_messages WHERE owner=? AND agent=? AND turn=? LIMIT 1')
       .get(owner, agent, id)
   }
-  return { begin, latest, list, read, remove, submitted }
+  return { begin, latest, list, read, remove, removeAgent, submitted }
 }

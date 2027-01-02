@@ -252,6 +252,16 @@ export function createImages(db: DatabaseSync, root: string, options: ImageOptio
     return rows.length
   }
 
+  function removeAgent(owner: string, agent: string) {
+    const rows = db
+      .prepare('SELECT id FROM images WHERE owner=? AND agent=?')
+      .all(owner, agent) as { id: string }[]
+    if (!rows.length) return 0
+    db.prepare('DELETE FROM images WHERE owner=? AND agent=?').run(owner, agent)
+    removeFiles(rows.map((row) => row.id))
+    return rows.length
+  }
+
   function attachment(owner: string, part: ImagePart): ImageAttachment | undefined {
     const stored = get(owner, part.id)
     if (!stored || stored.mime !== part.mime || stored.width !== part.width || stored.height !== part.height)
@@ -293,7 +303,7 @@ export function createImages(db: DatabaseSync, root: string, options: ImageOptio
     return rows.length
   }
 
-  return { save, get, attachment, attachments, claim, removeSession, cleanup }
+  return { save, get, attachment, attachments, claim, removeSession, removeAgent, cleanup }
 }
 
 export type ImageStore = ReturnType<typeof createImages>

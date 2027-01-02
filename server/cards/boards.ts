@@ -166,6 +166,16 @@ export function createBoards(db: DatabaseSync, inspect: Inspect, supplied: Card[
       const key = keyOf(store.owner, agent)
       if (details.get(key)?.session === session) details.delete(key)
     },
+    removeAgent(store: Store, agent: string) {
+      const removed = db
+        .prepare('DELETE FROM boards WHERE owner=? AND agent=?')
+        .run(store.owner, agent).changes
+      const prefix = store.owner + ':' + agent + ':'
+      for (const key of [...live.keys()]) if (key.startsWith(prefix)) live.delete(key)
+      for (const key of [...snapshots.keys()]) if (key.startsWith(prefix)) snapshots.delete(key)
+      details.delete(store.owner + ':' + agent)
+      return Number(removed)
+    },
     project(store: Store, agent: string, session: string, value: LiveExecution) {
       snapshots.set(keyOf(store.owner, agent, session), value)
       try {

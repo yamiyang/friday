@@ -123,6 +123,12 @@ export function executionTrace(path: string) {
         .prepare('DELETE FROM execution_log WHERE owner=? AND agent=? AND session=?')
         .run(owner, agent, session)
     },
+    removeAgent(owner: string, agent: string) {
+      return Number(
+        database().prepare('DELETE FROM execution_log WHERE owner=? AND agent=?').run(owner, agent)
+          .changes,
+      )
+    },
     close() {
       db?.close()
     },

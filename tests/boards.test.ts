@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cards } from '../server/cards/catalog'
 import { activity, idle, publicState, sessionState } from '../server/cards/being'
-import { createBoards } from '../server/cards/boards'
+import { boardSchema, createBoards } from '../server/cards/boards'
 import { openLibrary, saveModelProfile } from '@kinyo/being/client'
 import { openAgentStore } from '../server/agent-store'
 import { parseBoard, renderCard } from '../packages/schema/src/index'
@@ -449,4 +449,30 @@ test('a Being that cannot be read never costs the answer of a turn', async () =>
       throw new Error('failed')
     }),
   ).rejects.toThrow('failed')
+})
+
+
+test('removeAgent clears board rows and in-memory live/snapshot state for that Being only', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('CREATE TABLE agents(owner TEXT, id TEXT, PRIMARY KEY(owner,id))')
+  db.exec(boardSchema)
+  const store = {
+    owner: 'owner',
+    codec: {
+      seal: () => new Uint8Array(),
+      open: <T,>() => ({}) as T,
+    },
+  }
+  const b = createBoards(
+    db,
+    (_store, agent) => ({ identity: { name: agent, persona: '' } }),
+    [],
+  )
+  const live = { steps: 1, used: 2, status: '', tool: '' }
+  b.project(store as never, 'a', 's', live as never)
+  b.project(store as never, 'b', 's', live as never)
+  expect(b.removeAgent(store as never, 'a')).toBe(0)
+  // The other Being's snapshot survives: refreshing its board still reports it.
+  expect(JSON.stringify(b.refresh(store as never, 'b', 's'))).toContain('"steps":1')
+  expect(JSON.stringify(b.refresh(store as never, 'a', 's'))).not.toContain('"steps":1')
 })

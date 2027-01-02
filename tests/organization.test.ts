@@ -175,3 +175,25 @@ test('Chat exposes the dialer through the transport and blocks the Being’s own
   expect(options.outbound?.('being:' + options.self)).toBeUndefined()
   expect(options.outbound?.(alice.address)?.id).toBe('a'.repeat(64))
 })
+
+
+test('removing an organization member promotes reports and refuses the root', () => {
+  using db = new DatabaseSync(':memory:')
+  db.exec(organizationSchema)
+  const tree = organization(db, 'profile')
+  tree.adopt(
+    { id: 'owner', name: 'Owner', kind: 'human', address: 'human:' + '0'.repeat(64) },
+    [alice, bob, eve],
+  )
+  tree.move('bob', 'alice')
+  expect(() => tree.remove('owner')).toThrow('FIXED_ROOT')
+  expect(tree.remove('missing')).toEqual({ removed: false, movedReports: 0 })
+  expect(tree.remove('alice')).toEqual({ removed: true, movedReports: 1 })
+  expect(tree.lookup('alice')).toBeUndefined()
+  expect(tree.lookup('bob')?.parent).toBe('owner')
+  // A member without a parent and without an owner row still removes cleanly.
+  const orphan = organization(db, 'orphan')
+  orphan.add(eve)
+  expect(orphan.remove('eve')).toEqual({ removed: true, movedReports: 0 })
+  expect(orphan.list()).toEqual([])
+})

@@ -27,6 +27,22 @@ export function restoreA2A(db: DatabaseSync, owner: string, session: string) {
   db.prepare('DELETE FROM archived_a2a WHERE owner=? AND session_id=?').run(owner, session)
 }
 
+export function removeArchivedA2A(db: DatabaseSync, owner: string, beingName: string) {
+  const rows = db
+    .prepare('SELECT session_id FROM archived_a2a WHERE owner=?')
+    .all(owner) as { session_id: string }[]
+  let removed = 0
+  for (const row of rows) {
+    const parsed = parseSessionId(row.session_id)
+    if (parsed?.source !== 'a2a' || parsed.beingName !== beingName) continue
+    removed += Number(
+      db.prepare('DELETE FROM archived_a2a WHERE owner=? AND session_id=?').run(owner, row.session_id)
+        .changes,
+    )
+  }
+  return removed
+}
+
 export function archivedA2A(db: DatabaseSync, owner: string): { session: string; archivedAt: number }[] {
   return db
     .prepare(

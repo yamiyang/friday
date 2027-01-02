@@ -731,5 +731,28 @@ export function createGroups({
       }
     }
   }
-  return { handle, bridge: bridgeApi }
+  function removeBeing(beingId: string, beingName?: string) {
+    let memberships = 0
+    let groups = 0
+    const rows = db.prepare('SELECT id,payload FROM groups WHERE owner=?').all(store.owner) as {
+      id: string
+      payload: Uint8Array
+    }[]
+    for (const row of rows) {
+      const group = load(row.id)!
+      const removed = group.members.filter(
+        (member) => member.id === beingId || (beingName && member.kind === 'being' && member.name === beingName),
+      )
+      if (!removed.length) continue
+      const ids = new Set(removed.map((member) => member.id))
+      group.members = group.members.filter((member) => !ids.has(member.id))
+      for (const id of ids) delete group.identities[id]
+      group.updatedAt = now()
+      save(group)
+      memberships += removed.length
+      groups++
+    }
+    return { memberships, groups }
+  }
+  return { handle, bridge: bridgeApi, removeBeing }
 }

@@ -145,6 +145,29 @@ export function loadPersonal(owner?: { key: string; name: string }) {
 export function saveAgent(op: 'create', agent: AgentProfile) {
   return local('agents', { op, agent })
 }
+export class DeleteBeingError extends Error {
+  readonly code: string
+  constructor(code: string) {
+    super(code)
+    this.code = code
+  }
+}
+export async function deleteBeing(agent: string) {
+  const response = await fetch('/local/v1/being/' + encodeURIComponent(agent), {
+    method: 'DELETE',
+    mode: 'same-origin',
+    referrerPolicy: 'same-origin',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + personalToken() },
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new DeleteBeingError(typeof body.error === 'string' ? body.error : 'DELETE_FAILED')
+  }
+  return response.json()
+}
 
 /** Local Being connections always exist. The Being reports whether a model is configured. */
 export function localConnection(profile: AgentProfile): Connection {

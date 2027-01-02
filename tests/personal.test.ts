@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { openBeing } from '@kinyo/being'
-import { saveModelProfile } from '@kinyo/being/client'
+import { openLibrary, saveModelProfile } from '@kinyo/being/client'
 import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import {
@@ -2656,4 +2656,400 @@ test('unified local interjection reports the bridge capacity limit', async () =>
   await f.post('/local/default/v1/stop', { session })
   await held.text()
   reject(Error('done'))
+})
+
+test('the owner deletes a Being, cleans all Chat data and leaves other Beings intact', async () => {
+  const removed: string[] = []
+  const f = await fixture(undefined, 64, {
+    env: { FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday' },
+    groupsSyncTtlMs: 0,
+    groupBridge: { notify() {} },
+    deleteNative: async (name) => {
+      removed.push(name)
+      return { name, deleted: true, removed: { memos: 2 } }
+    },
+  })
+  const third = { id: randomUUID(), name: 'Third', gender: '', persona: '' }
+  expect((await f.create(friend)).status).toBe(200)
+  expect((await f.create(second)).status).toBe(200)
+  expect((await f.create(third)).status).toBe(200)
+  expect(
+    (
+      await f.post(home + 'state', {
+        owner: { key: 'b'.repeat(64), name: 'Owner' },
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: friend.id,
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).status,
+  ).toBe(200)
+  const friendBook = await (await f.post(home + 'contacts', { agent: friend.id, op: 'read' })).json()
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'save',
+        contact: { id: friendBook.self, name: friend.name, kind: 'agent', channel: 'chat' },
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'save',
+        contact: { id: 'c'.repeat(64), name: 'Other', kind: 'agent', channel: 'chat' },
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'signer',
+        body: 'body1',
+        id: friendBook.self,
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: 'default',
+        op: 'signer',
+        body: 'body2',
+        id: 'c'.repeat(64),
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: second.id,
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: second.id,
+        op: 'save',
+        contact: { id: friendBook.self, name: friend.name, kind: 'agent', channel: 'chat' },
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.post(home + 'contacts', {
+        agent: third.id,
+        op: 'enable',
+        owner: 'b'.repeat(64),
+        name: 'Owner',
+      })
+    ).status,
+  ).toBe(200)
+  const board = (agent: string, memo: string) =>
+    f.post(home + 'boards', {
+      agent,
+      session,
+      board: { data: { memo: [memo] }, cards: [] },
+    })
+  expect((await board(friend.id, 'friend')).status).toBe(200)
+  expect((await board(second.id, 'second')).status).toBe(200)
+  await f.send(friend.id, 'friend turn')
+  await f.send(second.id, 'second turn')
+  const group = await (
+    await f.post(home + 'groups', {
+      op: 'create',
+      title: 'Team',
+      members: [
+        { id: friend.id, name: friend.name, kind: 'being', role: 'participant' },
+        { id: second.id, name: second.name, kind: 'being', role: 'participant' },
+      ],
+    })
+  ).json()
+  const groupId = group.group.id as string
+  const otherGroup = await (
+    await f.post(home + 'groups', {
+      op: 'create',
+      title: 'Other',
+      members: [{ id: second.id, name: second.name, kind: 'being', role: 'participant' }],
+    })
+  ).json()
+  expect(otherGroup.group.members.map((member: { id: string }) => member.id)).toContain(second.id)
+  const moved = await f.post(home + 'organization', {
+    op: 'move',
+    id: second.id,
+    parent: friend.id,
+  })
+  expect(moved.status).toBe(200)
+  const ownerHash = digest(owner)
+  const db = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  for (const [agent, peer] of [
+    [friend.id, 'peer-friend'],
+    [second.id, 'peer-second'],
+  ] as const) {
+    db.prepare('INSERT INTO deliveries VALUES(?,?,?,?)').run(ownerHash, agent, peer, 1)
+    db.prepare('INSERT INTO answered VALUES(?,?,?)').run(ownerHash, agent, peer)
+  }
+  db.prepare('INSERT INTO archived_a2a VALUES(?,?,?)').run(
+    ownerHash,
+    `a2a:${encodeURIComponent(friend.name)}:${randomUUID()}`,
+    1,
+  )
+  db.prepare('INSERT INTO archived_a2a VALUES(?,?,?)').run(
+    ownerHash,
+    `a2a:${encodeURIComponent(second.name)}:${randomUUID()}`,
+    2,
+  )
+  const helper = openAgentStore(join(f.files.root, 'data'))
+  const codec = helper.browser(owner).codec
+  helper.close()
+  db.prepare('INSERT INTO group_messages VALUES(?,?,?,?,?)').run(
+    ownerHash,
+    groupId,
+    'message-1',
+    1,
+    codec.seal(`group-message:${groupId}`, {
+      id: 'message-1',
+      groupId,
+      senderId: 'owner',
+      senderName: 'Owner',
+      senderKind: 'human',
+      role: 'user',
+      text: 'history',
+      at: 1,
+    }),
+  )
+  const imageId = randomUUID()
+  await mkdir(join(f.files.root, 'data', 'images'), { recursive: true })
+  await writeFile(join(f.files.root, 'data', 'images', imageId), 'image')
+  db.prepare('INSERT INTO images VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+    ownerHash,
+    imageId,
+    'image/png',
+    1,
+    1,
+    5,
+    1,
+    friend.id,
+    session,
+    'message-1',
+  )
+  db.close()
+
+  const response = await f.request('/local/v1/being/' + friend.id, {
+    method: 'DELETE',
+    headers: { origin: f.base, ...f.auth() },
+  })
+  expect(response.status).toBe(200)
+  const result = await response.json()
+  expect(removed).toEqual([friend.name])
+  expect(result).toMatchObject({
+    ok: true,
+    deleted: { id: friend.id, name: friend.name },
+    being: { name: friend.name, deleted: true, removed: { memos: 2 } },
+    cleaned: {
+      contacts: 1,
+      contactReferences: 2,
+      deliveries: 1,
+      answered: 1,
+      organization: { removed: true, movedReports: 1 },
+      groups: { memberships: 1, groups: 1 },
+      archivedA2A: 1,
+      boards: 1,
+      sessions: 1,
+      images: 1,
+      agents: 1,
+      traces: expect.any(Number),
+    },
+  })
+  expect(result.cleaned.traces).toBeGreaterThan(0)
+
+  const check = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  expect(
+    check.prepare('SELECT id FROM agents WHERE owner=? ORDER BY id').all(ownerHash),
+  ).toEqual(expect.arrayContaining([{ id: 'default' }, { id: second.id }]))
+  expect(check.prepare('SELECT id FROM agents WHERE owner=? AND id=?').get(ownerHash, friend.id)).toBeUndefined()
+  expect(check.prepare('SELECT count(*) AS n FROM contact_books WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM deliveries WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM answered WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM deliveries WHERE owner=? AND agent=?').get(ownerHash, second.id)).toEqual({ n: 1 })
+  expect(check.prepare('SELECT count(*) AS n FROM boards WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM boards WHERE owner=? AND agent=?').get(ownerHash, second.id)).toEqual({ n: 1 })
+  expect(check.prepare('SELECT count(*) AS n FROM chat_sessions WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM chat_messages WHERE owner=? AND agent=?').get(ownerHash, friend.id)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM images WHERE owner=? AND id=?').get(ownerHash, imageId)).toEqual({ n: 0 })
+  expect(check.prepare('SELECT count(*) AS n FROM archived_a2a WHERE owner=?').get(ownerHash)).toEqual({ n: 1 })
+  expect(check.prepare('SELECT count(*) AS n FROM group_messages WHERE owner=? AND group_id=?').get(ownerHash, groupId)).toEqual({ n: 1 })
+  expect(
+    check.prepare('SELECT parent FROM organization_members WHERE owner=? AND id=?').get(ownerHash, second.id),
+  ).toEqual({ parent: 'owner' })
+  expect(
+    check.prepare('SELECT count(*) AS n FROM organization_members WHERE owner=? AND id=?').get(ownerHash, friend.id),
+  ).toEqual({ n: 0 })
+  check.close()
+  const groupList = await (await f.post(home + 'groups', { op: 'list' })).json()
+  expect(groupList.groups).toHaveLength(2)
+  const team = groupList.groups.find((item: { id: string }) => item.id === groupId)
+  expect(team.members.map((member: { id: string }) => member.id)).not.toContain(friend.id)
+  expect(team.members.map((member: { id: string }) => member.id)).toContain(second.id)
+  const history = await (await f.post(home + 'groups', { op: 'read', group: groupId })).json()
+  expect(history.messages).toMatchObject([{ id: 'message-1', text: 'history' }])
+  const defaultBook = await (await f.post(home + 'contacts', { agent: 'default', op: 'read' })).json()
+  expect(defaultBook.contacts.some((contact: { id: string }) => contact.id === friendBook.self)).toBe(false)
+  expect(defaultBook.bodyOwners).toEqual({ body2: 'c'.repeat(64) })
+  const secondBook = await (await f.post(home + 'contacts', { agent: second.id, op: 'read' })).json()
+  expect(secondBook.contacts.some((contact: { id: string }) => contact.id === friendBook.self)).toBe(false)
+  expect(await f.request('/local/v1/being/' + friend.id, { method: 'DELETE', headers: { origin: f.base, ...f.auth() } })).toMatchObject({ status: 404 })
+})
+
+test('deleting a Being enforces owner, existence, last Being and explicit native/cleanup errors', async () => {
+  let mode: 'ok' | 'notfound' | 'last' | 'fail' | 'string' = 'ok'
+  const f = await fixture(undefined, 64, {
+    deleteNative: async (name) => {
+      if (mode === 'notfound') throw Error('NOT_FOUND')
+      if (mode === 'last') throw Error('LAST_BEING')
+      if (mode === 'fail') throw Error('boom')
+      if (mode === 'string') throw 'LAST_BEING'
+      return { name, deleted: true }
+    },
+  })
+  const del = (id: string, token = owner) =>
+    f.request('/local/v1/being/' + encodeURIComponent(id), {
+      method: 'DELETE',
+      headers: { origin: f.base, ...f.auth(token) },
+    })
+  expect(await (await del('default')).json()).toEqual({ error: 'LAST_BEING' })
+  expect((await del('default')).status).toBe(409)
+  expect((await f.create(friend)).status).toBe(200)
+  expect(await (await del(friend.id, other)).json()).toEqual({ error: 'FORBIDDEN' })
+  expect(await (await del('missing')).json()).toEqual({ error: 'NOT_FOUND' })
+  expect(
+    (
+      await f.request('/local/v1/being/%E0%A4%A', {
+        method: 'DELETE',
+        headers: { origin: f.base, ...f.auth() },
+      })
+    ).status,
+  ).toBe(400)
+  mode = 'last'
+  const last = await del(friend.id)
+  expect(last.status).toBe(409)
+  expect(await last.json()).toEqual({ error: 'LAST_BEING' })
+  mode = 'string'
+  const stringError = await del(friend.id)
+  expect(stringError.status).toBe(409)
+  expect(await stringError.json()).toEqual({ error: 'LAST_BEING' })
+  mode = 'fail'
+  const failed = await del(friend.id)
+  expect(failed.status).toBe(502)
+  expect(await failed.json()).toEqual({ error: 'BEING_DELETE_FAILED' })
+  expect((await f.create(second)).status).toBe(200)
+  mode = 'ok'
+  expect((await del(friend.id)).status).toBe(200)
+
+  const blocker = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  blocker.exec(
+    "CREATE TRIGGER block_agent_delete BEFORE DELETE ON agents BEGIN SELECT RAISE(ABORT,'locked'); END",
+  )
+  const cleanup = await del(second.id)
+  expect(cleanup.status).toBe(503)
+  expect(await cleanup.json()).toEqual({ error: 'CLEANUP_FAILED' })
+  blocker.exec('DROP TRIGGER block_agent_delete')
+  blocker.close()
+  const ownerHash = digest(owner)
+  const readAgents = () => {
+    const db = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+    try {
+      return (db.prepare('SELECT id FROM agents WHERE owner=? ORDER BY position').all(ownerHash) as { id: string }[]).map((row) => row.id)
+    } finally {
+      db.close()
+    }
+  }
+  expect(readAgents()).toContain(second.id)
+  mode = 'notfound'
+  const retry = await del(second.id)
+  expect(retry.status).toBe(200)
+  expect((await retry.json()).being).toMatchObject({ name: second.name, alreadyDeleted: true })
+  expect(readAgents()).toEqual(['default'])
+})
+
+
+test('deleting a Being calls the real Being runtime through IPC and refreshes managed channels', async () => {
+  const files = await prepare()
+  const service = await listenRuntime(files.root, {}, vi.fn<typeof fetch>())
+  const runtime = runtimeClient(files.root)
+  try {
+    const f = await fixture(files, 64, { runtime })
+    expect((await f.create(friend)).status).toBe(200)
+    expect((await f.create(second)).status).toBe(200)
+    const lib = openLibrary(files.root, {}, files.root)
+    lib.memo.add(friend.name, { title: 'delete me' })
+    expect(lib.list().map((identity) => identity.name)).toContain(friend.name)
+    lib.close()
+    const response = await f.request('/local/v1/being/' + friend.id, {
+      method: 'DELETE',
+      headers: { origin: f.base, ...f.auth() },
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).toMatchObject({
+      ok: true,
+      deleted: { id: friend.id, name: friend.name },
+      being: { name: friend.name, deleted: true, removed: { memos: 1 } },
+      cleaned: { agents: 1 },
+    })
+    const after = openLibrary(files.root, {}, files.root)
+    expect(after.list().map((identity) => identity.name)).not.toContain(friend.name)
+    expect(after.memo.list(friend.name)).toEqual([])
+    after.close()
+    const state = await (await f.post(home + 'state', {})).json()
+    expect(state.agents.map((agent: { id: string }) => agent.id)).toEqual(['default', second.id])
+    expect((await f.request('/local/v1/being/' + friend.id, { method: 'DELETE', headers: { origin: f.base, ...f.auth() } })).status).toBe(404)
+  } finally {
+    await service.close()
+  }
+})
+
+
+test('managed channels refresh after deleting a Being', async () => {
+  const calls: unknown[] = []
+  const f = await fixture(undefined, 64, {
+    managedChannels: true,
+    runtime: { call: async (request: unknown) => { calls.push(request); return [] } } as never,
+    deleteNative: async (name) => ({ name, deleted: true }),
+  })
+  expect((await f.create(friend)).status).toBe(200)
+  expect(calls.some((request) => (request as { op?: string }).op === 'channels')).toBe(true)
+  const before = calls.length
+  const response = await f.request('/local/v1/being/' + friend.id, {
+    method: 'DELETE',
+    headers: { origin: f.base, ...f.auth() },
+  })
+  expect(response.status).toBe(200)
+  expect(calls.length).toBeGreaterThan(before)
+  const last = calls.at(-1) as { op: string; entries: { identity: { name: string } }[] }
+  expect(last.op).toBe('channels')
+  expect(last.entries.map((entry) => entry.identity.name)).not.toContain(friend.name)
 })

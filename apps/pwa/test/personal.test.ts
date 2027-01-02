@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { loadPersonal, saveAgent, localConnection, type AgentProfile } from '../src/personal'
+import { DeleteBeingError, deleteBeing, loadPersonal, saveAgent, localConnection, type AgentProfile } from '../src/personal'
 import { probe } from '../src/conversation/agent'
 
 const friend: AgentProfile = {
@@ -119,4 +119,27 @@ it.each([
   await loadPersonal()
   expect(location.hash).toBe(hash)
   expect(new Headers(request.mock.calls[0]![1]!.headers).has('X-Friday-Link')).toBe(false)
+})
+
+
+it('deletes a Being with DELETE and reports explicit error codes', async () => {
+  vi.stubGlobal('fetch', request)
+  request.mockResolvedValueOnce(Response.json({ ok: true }))
+  expect(await deleteBeing(friend.id)).toEqual({ ok: true })
+  const [url, options] = request.mock.calls[0]!
+  expect(url).toBe('/local/v1/being/' + encodeURIComponent(friend.id))
+  expect(options).toMatchObject({
+    method: 'DELETE',
+    credentials: 'omit',
+    mode: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+  })
+  expect(new Headers(options!.headers).get('authorization')).toMatch(/^Bearer /)
+  request.mockResolvedValueOnce(Response.json({ error: 'LAST_BEING' }, { status: 409 }))
+  await expect(deleteBeing(friend.id)).rejects.toBeInstanceOf(DeleteBeingError)
+  request.mockResolvedValueOnce(Response.json({ error: 'LAST_BEING' }, { status: 409 }))
+  await expect(deleteBeing(friend.id)).rejects.toMatchObject({ code: 'LAST_BEING' })
+  request.mockResolvedValueOnce(new Response('bad', { status: 500 }))
+  await expect(deleteBeing(friend.id)).rejects.toMatchObject({ code: 'DELETE_FAILED' })
 })

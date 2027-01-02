@@ -51,7 +51,7 @@ import {
   runtimeSessionSource,
   type SessionRuntime,
 } from './sessions'
-import { a2aTarget, archiveA2A, archivedA2A, restoreA2A } from './subsessions'
+import { a2aTarget, archiveA2A, archivedA2A, removeArchivedA2A, restoreA2A } from './subsessions'
 
 type Binding = {
   readonly owner: string
@@ -64,6 +64,7 @@ export type PersonalOptions = {
   runtime?: ReturnType<typeof runtimeClient>
   sessionRuntime?: SessionRuntime
   transport?: typeof fetch
+  deleteNative?: (name: string) => Promise<unknown>
   maxBridges?: number
   binding?: Binding
   beingHome?: string
@@ -157,6 +158,7 @@ export function createPersonal(
     managedChannels,
     localRelay,
     transport = fetch,
+    deleteNative,
     maxBridges = 64,
     binding,
     beingHome = homedir(),
@@ -1041,6 +1043,126 @@ export function createPersonal(
     return entry.bridge.run(turn.session, turn.message, res, turn.requestId, turn.parts)
   }
 
+  async function deleteBeing(
+    res: ServerResponse,
+    token: string,
+    ref: string,
+  ) {
+    const store = database.browser(token)
+    if (!paired(store.owner)) return reply(res, 403, { error: 'FORBIDDEN' })
+    const profile = store.load()
+    const selected = profile.agents.find((agent) => agent.id === ref || agent.name === ref)
+    if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })
+    if (profile.agents.length <= 1) return reply(res, 409, { error: 'LAST_BEING' })
+    const key = store.owner + ':' + selected.id
+    const cached = cache.get(key)
+    if (cached) evict(key, cached)
+    await Promise.all(retiring)
+    let native: unknown
+    try {
+      native = deleteNative
+        ? await deleteNative(selected.name)
+        : await library().delete(selected.name)
+    } catch (error) {
+      const code = error instanceof Error ? error.message : String(error)
+      if (code === 'LAST_BEING') return reply(res, 409, { error: 'LAST_BEING' })
+      if (code === 'NOT_FOUND') native = { name: selected.name, deleted: true, alreadyDeleted: true }
+      else return reply(res, 502, { error: 'BEING_DELETE_FAILED' })
+    }
+    let cleaned: Record<string, unknown>
+    try {
+      cleaned = atomic(database.db, () => {
+        const db = database.db
+        const deletedBook = books(store, selected.id).load()
+        const deletedKey = deletedBook ? publicBook(deletedBook).self : undefined
+        let contactReferences = 0
+        if (deletedKey) {
+          const others = db
+            .prepare('SELECT agent FROM contact_books WHERE owner=? AND agent<>?')
+            .all(store.owner, selected.id) as { agent: string }[]
+          for (const row of others) {
+            const bookStore = books(store, row.agent)
+            const book = bookStore.load()!
+            const contacts = book.contacts.filter((contact) => contact.id !== deletedKey)
+            if (contacts.length === book.contacts.length) continue
+            contactReferences += book.contacts.length - contacts.length
+            const bodyOwners = { ...book.bodyOwners }
+            for (const [body, contact] of Object.entries(bodyOwners))
+              if (contact === deletedKey) delete bodyOwners[body]
+            bookStore.save({ ...book, contacts, ...(book.bodyOwners && { bodyOwners }) })
+          }
+        }
+        const contacts = Number(
+          db
+            .prepare('DELETE FROM contact_books WHERE owner=? AND agent=?')
+            .run(store.owner, selected.id).changes,
+        )
+        const deliveries = Number(
+          db
+            .prepare('DELETE FROM deliveries WHERE owner=? AND agent=?')
+            .run(store.owner, selected.id).changes,
+        )
+        const answered = Number(
+          db
+            .prepare('DELETE FROM answered WHERE owner=? AND agent=?')
+            .run(store.owner, selected.id).changes,
+        )
+        const organizationResult = organization(db, store.owner).remove(selected.id)
+        const groupsResult = createGroups({
+          db,
+          store,
+          relay,
+          origin: launch.origin,
+          isLocalBeing: isLocalBeing.bind(null, profile),
+          ownerName: organization(db, store.owner).lookup('owner')?.name ?? 'Owner',
+          bridgeBeing:
+            env.FRIDAY_BEING_GROUP_BRIDGE_BEING ||
+            profile.agents.find((agent) => agent.id !== selected.id)!.name,
+          ...(groupsSyncTtlMs !== undefined && { syncTtlMs: groupsSyncTtlMs }),
+          ...(groupBridge && { bridge: groupBridge }),
+        }).removeBeing(selected.id, selected.name)
+        const archivedA2A = removeArchivedA2A(db, store.owner, selected.name)
+        const boardsRemoved = boards.removeAgent(store, selected.id)
+        const sessionsRemoved = archive(store, selected.id).removeAgent()
+        const imagesRemoved = images.removeAgent(store.owner, selected.id)
+        const agentRows = Number(
+          db.prepare('DELETE FROM agents WHERE owner=? AND id=?').run(store.owner, selected.id)
+            .changes,
+        )
+        return {
+          contacts,
+          contactReferences,
+          deliveries,
+          answered,
+          organization: organizationResult,
+          groups: groupsResult,
+          archivedA2A,
+          boards: boardsRemoved,
+          sessions: sessionsRemoved,
+          images: imagesRemoved,
+          agents: agentRows,
+        }
+      })
+      cleaned.traces = traces.removeAgent(store.owner, selected.id)
+    } catch {
+      return reply(res, 503, { error: 'CLEANUP_FAILED' })
+    }
+    if (managedChannels) {
+      try {
+        await sync(store)
+      } catch {
+        /* The Being is gone; a channel refresh failure must not make deletion look failed. */
+      }
+    }
+    void connect(store, token)
+    return reply(res, 200, {
+      ok: true,
+      deleted: { id: selected.id, name: selected.name },
+      being: native,
+      cleaned,
+    })
+  }
+
   function decodeBridgeHeader(value: string) {
     if (!/[^\x00-\x7f]/.test(value)) return value
     const decoded = Buffer.from(value, 'latin1').toString('utf8')
@@ -1158,6 +1280,16 @@ export function createPersonal(
       return claimImages(req, res, token)
     const image = /^\/local\/v1\/images\/([^/]+)$/.exec(req.url!)
     if (image && req.method === 'GET') return downloadImage(res, token, image[1]!)
+    const removeBeing = /^\/local\/v1\/(?:agents|being)\/([^/]+)$/.exec(req.url!)
+    if (removeBeing && req.method === 'DELETE') {
+      let ref: string
+      try {
+        ref = decodeURIComponent(removeBeing[1]!)
+      } catch {
+        return reply(res, 400, { error: 'BAD_REQUEST' })
+      }
+      return deleteBeing(res, token, ref)
+    }
     const proxy = /^\/local\/([^/]+)\/v1\/(info|run|attach|stop|approve)$/.exec(req.url!)
     if (req.url === '/local/v1/boards' && req.method === 'GET') {
       const store = database.browser(token)

@@ -90,6 +90,17 @@ export function organization(db: DatabaseSync, owner: string) {
         )
       })
     },
+    remove(id: string) {
+      if (id === 'owner') throw Error('FIXED_ROOT')
+      const self = lookup(id)
+      if (!self) return { removed: false, movedReports: 0 }
+      const parent = self.parent ?? lookup('owner')?.id ?? null
+      const moved = db
+        .prepare('UPDATE organization_members SET parent=? WHERE owner=? AND parent=?')
+        .run(parent, owner, id)
+      db.prepare('DELETE FROM organization_members WHERE owner=? AND id=?').run(owner, id)
+      return { removed: true, movedReports: Number(moved.changes) }
+    },
     relations(id: string) {
       const members = list()
       const self = members.find((entry) => entry.id === id) ?? null
