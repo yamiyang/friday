@@ -325,14 +325,14 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
           .toLowerCase()
           .includes(q),
     )
-    const renderRow = (item: Row, depth = 0): Node[] => {
+    const renderRow = (item: Row, depth = 0, parentId?: string): Node[] => {
       const children = item.children ?? []
       const open = expanded.value[item.id] === true
       const visible = open ? children : children.slice(0, 5)
       return [
         <Tap
-            key={item.id}
-            testId={item.type + ':' + item.id}
+            key={parentId ? `${parentId}:${item.id}` : item.id}
+            testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
             label={
               item.label ??
               [item.title, item.badge, item.second].filter(Boolean).join('，')
@@ -372,7 +372,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               </Column>
             </Row>
           </Tap>,
-          ...visible.flatMap((child) => renderRow(child, depth + 1)),
+          ...visible.flatMap((child) => renderRow(child, depth + 1, item.id)),
           ...(children.length > 5 ? [
             <Tap
               key={item.id + ':more'}

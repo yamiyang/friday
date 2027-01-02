@@ -26,3 +26,35 @@ it('opens rows from real canvas pointer clicks', async () => {
   await page.elementLocator(canvas).click({ force: true, position: { x: ab.left + ab.width / 2 - cb.left, y: ab.top + ab.height / 2 - cb.top } })
   await expect.poll(() => chat.value!.selected.value).toBe('agent')
 })
+
+it('renders one A2A session under each participant without duplicate ids and opens both', async () => {
+  const { chat } = app(direct)
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [
+      { id: 'default', name: 'Friday', gender: '', persona: '' },
+      { id: 'ivy', name: 'Ivy', gender: '', persona: '' },
+    ],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:s1', kind: 'a2a', title: '共同话题',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' },
+        { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'self' },
+      ],
+      members: [], lastMessage: 'hi', unread: 0, status: 'idle',
+    },
+  ]
+  await expect.poll(() => document.querySelectorAll('button').length).toBeGreaterThan(0)
+  const subs = (await import('./canvas')).all('button', /^共同话题，/)
+  expect(subs).toHaveLength(2)
+  const canvas = (await import('./canvas')).canvasOf('stage')
+  const cb = canvas.getBoundingClientRect()
+  for (const el of subs) {
+    const box = el.getBoundingClientRect()
+    await page.elementLocator(canvas).click({ force: true, position: { x: box.left + box.width / 2 - cb.left, y: box.top + box.height / 2 - cb.top } })
+    await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:s1')
+  }
+})
