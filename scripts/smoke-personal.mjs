@@ -2,7 +2,7 @@
 // Run the packaged CLI as a user would. All browser and provider traffic stays on loopback.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -18,6 +18,19 @@ const scratch = await mkdtemp(join(tmpdir(), 'friday-personal-'))
 const home = join(scratch, 'profile')
 const prefix = join(scratch, 'install')
 const env = { HOME: scratch, PATH: process.env.PATH, FRIDAY_CHAT_HOME: home }
+const a2aNote = 'A2A body loan note'
+await writeFile(join(scratch, 'a2a-note.txt'), a2aNote)
+await mkdir(join(scratch, '.friday', 'local-body'), { recursive: true })
+await writeFile(
+  join(
+    scratch,
+    '.friday',
+    'local-body',
+    createHash('sha256').update(JSON.stringify('甲')).digest('hex') + '.json',
+  ),
+  JSON.stringify({ version: 1, being: '甲', relationship: 'private' }),
+  { mode: 0o600 },
+)
 const providerKey = randomUUID()
 const linkedKey = randomUUID()
 const linkedModel = 'existing-agent'
@@ -101,6 +114,9 @@ const provider = createServer(async (req, res) => {
         }
       })()
     : []
+  const guestHello = last.role === 'user' && /^hello /.test(String(last.content ?? ''))
+  const guestRead = last.role === 'tool' && last.tool_call_id === 'guest-read'
+  const guestExec = last.role === 'tool' && last.tool_call_id === 'guest-exec'
   const memoId = JSON.stringify(messages).match(/memo:([0-9a-f-]{36})/)?.[1]
   const command = commands.get(last.content)
   const message = memoTask
@@ -184,7 +200,29 @@ const provider = createServer(async (req, res) => {
                     },
                   ],
                 }
-              : a2aFanout
+              : guestHello && last.content === 'hello 甲'
+                ? {
+                    tool_calls: [
+                      {
+                        id: 'guest-read',
+                        type: 'function',
+                        function: { name: 'fs_read', arguments: JSON.stringify({ path: 'a2a-note.txt' }) },
+                      },
+                    ],
+                  }
+                : guestRead
+                  ? {
+                      tool_calls: [
+                        {
+                          id: 'guest-exec',
+                          type: 'function',
+                          function: { name: 'sandbox_exec', arguments: JSON.stringify({ command: 'printf a2a-ok' }) },
+                        },
+                      ],
+                    }
+                  : guestExec
+                    ? { content: 'report received' }
+                    : a2aFanout
                 ? {
                     tool_calls: [
                       {
@@ -203,7 +241,7 @@ const provider = createServer(async (req, res) => {
                           name: 'contact_send',
                           arguments: JSON.stringify({
                             to: contact.id,
-                            text: 'hello subordinate',
+                            text: 'hello ' + contact.name,
                             title: 'Greet subordinate',
                           }),
                         },
@@ -258,7 +296,9 @@ const provider = createServer(async (req, res) => {
             memoClearNotes ||
             memoInvalidTitle ||
             a2aFanout ||
-            fanoutContacts.length === 3
+            fanoutContacts.length === 3 ||
+            (guestHello && last.content === 'hello 甲') ||
+            guestRead
               ? 'tool_calls'
               : 'stop',
           message,
@@ -445,6 +485,11 @@ try {
       [
         'fs_write',
         'fs_read',
+        'fs_edit',
+        'fs_apply_patch',
+        'fs_grep',
+        'fs_glob',
+        'fs_list',
         'sandbox_exec',
         'contact_list',
         'contact_send',
@@ -881,9 +926,46 @@ try {
       )
       await checkA2ASidebar(page)
       // Open/read, rename, stop and archive/restore a canonical A2A session.
+      const guestCall = (name) =>
+        calls
+          .slice(before)
+          .find(
+            (call) =>
+              call.body.messages.at(-1)?.role === 'user' &&
+              call.body.messages.at(-1)?.content === 'hello ' + name,
+          )
+      const toolNames = (call) => call.body.tools.map((tool) => tool.function.name)
+      const jia = guestCall('甲')
+      assert(jia, '甲 received the A2A turn')
+      for (const tool of [
+        'fs_read',
+        'fs_write',
+        'fs_edit',
+        'fs_apply_patch',
+        'fs_grep',
+        'fs_glob',
+        'fs_list',
+        'sandbox_exec',
+      ])
+        assert(toolNames(jia).includes(tool), '甲 local peer tool ' + tool)
+      for (const name of ['乙', '丙']) {
+        const peer = guestCall(name)
+        assert(peer, name + ' received the A2A turn')
+        assert(!toolNames(peer).some((tool) => tool.startsWith('fs_') || tool === 'sandbox_exec'))
+      }
+      const readResult = calls
+        .slice(before)
+        .flatMap((call) => call.body.messages)
+        .find((item) => item.role === 'tool' && item.tool_call_id === 'guest-read')
+      assert(readResult && readResult.content.includes(a2aNote))
+      const execResult = calls
+        .slice(before)
+        .flatMap((call) => call.body.messages)
+        .find((item) => item.role === 'tool' && item.tool_call_id === 'guest-exec')
+      assert(execResult && execResult.content.includes('a2a-ok'))
       await page.getByRole('button', { name: /^Greet subordinate/ }).first().click()
       await page.getByRole('heading', { name: 'Greet subordinate', exact: true }).waitFor()
-      await message(page, 'hello subordinate').waitFor()
+      await message(page, 'hello ').waitFor()
       await button(page, '重命名').click()
       await fill(page, '会话名称', '下属会话一')
       await button(page, '保存').click()

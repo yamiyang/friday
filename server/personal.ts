@@ -341,6 +341,31 @@ export function createPersonal(
     body: Record<string, unknown>,
     token: string,
   ) {
+    const localActors = new Map<string, { id: string; name: string }>()
+    for (const agent of profile.agents)
+      localActors.set(agent.id, { id: agent.id, name: agent.name })
+    const members = database.db
+      .prepare(
+        "SELECT id,name,address FROM organization_members WHERE owner=? AND kind='being' AND address LIKE 'being:%'",
+      )
+      .all(store.owner) as { id: string; name: string; address: string }[]
+    for (const member of members) {
+      const entry = { id: member.id, name: member.name }
+      localActors.set(member.id, entry)
+      localActors.set(member.name, entry)
+      localActors.set(member.address, entry)
+      localActors.set(member.address.slice('being:'.length), entry)
+    }
+    const canonicalActor = (actor: SessionSummary['participants'][number]) => {
+      if (actor.kind !== 'agent') return actor
+      const raw = actor.name.startsWith('being:') ? actor.name.slice('being:'.length) : actor.name
+      const hit = localActors.get(actor.name) ?? localActors.get(actor.id) ?? localActors.get(raw)
+      return hit ? { ...actor, id: hit.id, name: hit.name, principalId: hit.id } : actor
+    }
+    const canonicalSummary = (summary: SessionSummary): SessionSummary =>
+      summary.kind === 'a2a'
+        ? { ...summary, participants: summary.participants.map(canonicalActor) }
+        : summary
     const op = body.op
     let parsed: {
       op: 'list' | 'read' | 'stop' | 'interject' | 'rename' | 'archive' | 'unarchive' | 'archived'
@@ -410,7 +435,8 @@ export function createPersonal(
           } catch {
             continue
           }
-          for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
+          for (const { session, summary: rawSummary } of normalizeRuntimeSessions(listed, agent.name)) {
+            const summary = canonicalSummary(rawSummary)
             if (summary.kind === 'group' || session.startsWith('group:')) continue
             const id = runtimeSessionId(agent.name, session)
             const conversation =
@@ -469,7 +495,8 @@ export function createPersonal(
           } catch {
             continue
           }
-          for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
+          for (const { session, summary: rawSummary } of normalizeRuntimeSessions(listed, agent.name)) {
+            const summary = canonicalSummary(rawSummary)
             if (summary.kind === 'group' || session.startsWith('group:')) continue
             if (local.has(agent.name + '\0' + session)) continue
             const id = runtimeSessionId(agent.name, session)
@@ -548,7 +575,8 @@ export function createPersonal(
           let canonical: { title: string; key: string } | undefined
           try {
             const listed = await sessionSource.list(target.beingName)
-            for (const { session, summary } of normalizeRuntimeSessions(listed, target.beingName)) {
+            for (const { session, summary: rawSummary } of normalizeRuntimeSessions(listed, target.beingName)) {
+            const summary = canonicalSummary(rawSummary)
               if (session !== target.session) continue
               canonical = { title: summary.title, key: a2aConversationKey(summary) }
               break
@@ -561,7 +589,8 @@ export function createPersonal(
               if (other.name === target.beingName) continue
               try {
                 const listed = await sessionSource.list(other.name)
-                for (const { session, summary } of normalizeRuntimeSessions(listed, other.name)) {
+                for (const { session, summary: rawSummary } of normalizeRuntimeSessions(listed, other.name)) {
+            const summary = canonicalSummary(rawSummary)
                   if (summary.kind !== 'a2a') continue
                   if (a2aConversationKey(summary) !== canonical.key) continue
                   await sessionSource.rename(other.name, session, parsed.title!)

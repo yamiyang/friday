@@ -287,8 +287,13 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
     name: friend.name,
     model: model.model,
     tools: [
-      'fs.write',
       'fs.read',
+      'fs.write',
+      'fs.edit',
+      'fs.apply_patch',
+      'fs.grep',
+      'fs.glob',
+      'fs.list',
       'sandbox.exec',
       'memory.read',
       'memory.remember',
@@ -540,8 +545,13 @@ test('a Being without a model reports none and fails a turn without a provider r
   expect(await (await f.info()).json()).toEqual({
     name: 'Friday',
     tools: [
-      'fs.write',
       'fs.read',
+      'fs.write',
+      'fs.edit',
+      'fs.apply_patch',
+      'fs.grep',
+      'fs.glob',
+      'fs.list',
       'sandbox.exec',
       'memory.read',
       'memory.remember',
@@ -1420,8 +1430,13 @@ test('new and default Beings expose the original owner memory tools and retain e
   const a = await fixture()
   await a.create(friend)
   const tools = [
-    'fs.write',
     'fs.read',
+    'fs.write',
+    'fs.edit',
+    'fs.apply_patch',
+    'fs.grep',
+    'fs.glob',
+    'fs.list',
     'sandbox.exec',
     'memory.read',
     'memory.remember',
@@ -1443,9 +1458,9 @@ test('new and default Beings expose the original owner memory tools and retain e
   for (const id of [friend.id, 'default']) {
     expect((await (await a.info(id)).json()).tools).toEqual(tools)
     const request = await a.send(id, 'who are you')
-    expect(request.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(
-      tools.map((x) => x.replace('.', '_')),
-    )
+    expect(
+      request.tools.map((t: { function: { name: string } }) => t.function.name).sort(),
+    ).toEqual(tools.map((x) => x.replace('.', '_')).sort())
     expect(request.messages[0].content).not.toMatch(/Terminal commands|LocalBody|project rules/i)
   }
   a.transport.mockResolvedValueOnce(
@@ -2754,6 +2769,7 @@ test('unified sessions dedupe an A2A session listed by both participants and kee
   const sid3 = randomUUID()
   const sid4 = randomUUID()
   let mirrorTitle = '镜像会话'
+  let friendAddress = ''
   const runtimeList = vi.fn(async (name: string) => ({
     items:
       name === 'Friday'
@@ -2793,7 +2809,7 @@ test('unified sessions dedupe an A2A session listed by both participants and kee
               kind: 'a2a',
               participants: [
                 { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
-                { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+                { kind: 'agent', id: friendAddress.slice(6), name: friendAddress, principalId: friendAddress.slice(6) },
               ],
               members: [
                 { actorId: 'default', role: 'participant' },
@@ -2877,6 +2893,8 @@ test('unified sessions dedupe an A2A session listed by both participants and kee
   const owner = (rawDb.prepare('SELECT owner FROM agents LIMIT 1').get() as { owner: string }).owner
   rawDb.prepare('INSERT INTO archived_a2a(owner,session_id,archived_at) VALUES(?,?,?)').run(owner, 'a2a:Friday:human-archived', 1)
   rawDb.prepare('INSERT INTO archived_a2a(owner,session_id,archived_at) VALUES(?,?,?)').run(owner, 'local:bad', 1)
+  friendAddress = 'being:' + 'f'.repeat(64)
+  rawDb.prepare('INSERT INTO organization_members(owner,id,name,kind,address) VALUES(?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET address=excluded.address,name=excluded.name').run(owner, friend.id, friend.name, 'being', friendAddress)
   rawDb.close()
   const list = await (await post({ op: 'list' })).json()
   const a2a = list.items.filter((item: { kind: string }) => item.kind === 'a2a')
@@ -2956,7 +2974,7 @@ test('unified rename tolerates canonical list failure and mirror rename errors',
     if (name === 'Ivy') throw Error('MIRROR_DOWN')
     return true
   })
-  const list = vi.fn(async () => ({ items: [] }))
+  const list = vi.fn<(...args: unknown[]) => Promise<{ items: unknown[] }>>(async () => ({ items: [] }))
   const f = await fixture(undefined, 64, {
     sessionRuntime: {
       list,

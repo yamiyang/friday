@@ -855,6 +855,46 @@ test('local Beings in the same paired profile exchange A2A without contact setup
   expect(String(transport.mock.calls[2]![1]!.body)).toContain('report received')
 })
 
+test('local peer Body loan requires explicit policy and exposes workspace tools', async () => {
+  const root = await folder()
+  const relay = await start()
+  const boss = human(relay)
+  const transport = vi.fn<typeof fetch>()
+  const service = await listenRuntime(root, {}, transport, createAdapter())
+  clean.push(service.close)
+  const host = await start({ runtime: runtimeClient(root), managedChannels: true }, root, {
+    FRIDAY_RELAY: relay.relay,
+  })
+  await host.setup(river, ivy)
+  await host.ask('plugins/model', { op: 'overview' })
+  await host.ask('state', { owner: { key: boss.identity.pubkey, name: 'Boss' } })
+  const a = await host.contacts({ op: 'read' }, river.id)
+  await mkdir(join(root, '.friday', 'local-body'), { recursive: true })
+  await writeFile(
+    join(root, '.friday', 'local-body', digest(JSON.stringify('Ivy')) + '.json'),
+    JSON.stringify({ version: 1, being: 'Ivy', relationship: 'private' }),
+    { mode: 0o600 },
+  )
+  transport
+    .mockResolvedValueOnce(use('contact_send', { to: 'Ivy', text: 'hello ivy', title: 'Loan' }))
+    .mockResolvedValueOnce(use('fs_read', { path: 'package.json' }))
+    .mockResolvedValueOnce(say('read done'))
+    .mockResolvedValueOnce(say('complete'))
+  await boss.box.send(a.self, { text: 'Send hello' }).sent
+  await soon(() => expect(boss.texts()).toEqual(['complete']))
+  const bodies = transport.mock.calls.map(([, init]) => JSON.parse(String(init!.body)))
+  const guest = bodies.find(
+    (body) =>
+      body.tools?.some((tool: { function: { name: string } }) => tool.function.name === 'fs_read') &&
+      JSON.stringify(body.messages).includes('hello ivy'),
+  )
+  expect(guest, 'Ivy A2A guest request exposes Body tools').toBeTruthy()
+  const names = guest.tools.map((tool: { function: { name: string } }) => tool.function.name)
+  for (const tool of ['fs_read', 'fs_write', 'fs_edit', 'fs_apply_patch', 'fs_grep', 'fs_glob', 'fs_list', 'sandbox_exec'])
+    expect(names).toContain(tool)
+  expect(bodies.some((body) => JSON.stringify(body.messages).includes('@kinyo/chat'))).toBe(true)
+})
+
 test.each([true, false])(
   'the desktop owner can message a direct report immediately with managed runtime %s',
   async (managed) => {
