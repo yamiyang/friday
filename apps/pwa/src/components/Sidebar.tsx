@@ -322,10 +322,33 @@ export function GroupAvatar({
   )
 }
 
-export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
+export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
   const query = signal('')
   const expanded = signal<Record<string, boolean>>({})
   const hovered = signal<string | undefined>(undefined)
+  const progress = signal<Record<string, number>>({})
+  const frames = new Map<string, number>()
+  onCleanup(() => {
+    for (const frame of frames.values()) cancelAnimationFrame(frame)
+    frames.clear()
+  })
+  function animate(id: string, target: number) {
+    const existing = frames.get(id)
+    if (existing) cancelAnimationFrame(existing)
+    const start = progress.value[id] ?? 0
+    const started = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - started) / 180))
+      const value = start + (target - start) * t
+      progress.value = { ...progress.value, [id]: value }
+      if (t < 1) frames.set(id, requestAnimationFrame(step))
+      else {
+        frames.delete(id)
+        if (target === 0) expanded.value = { ...expanded.value, [id]: false }
+      }
+    }
+    frames.set(id, requestAnimationFrame(step))
+  }
   return ({ chat }) => {
     const c = palette.value
     const { direct } = chat
@@ -341,10 +364,11 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
           .toLowerCase()
           .includes(q),
     )
-    const renderRow = (item: Row, depth = 0, parentId?: string): Node[] => {
+    const renderRow = (item: Row, depth = 0, parentId?: string, reveal = 1): Node[] => {
       const children = item.children ?? []
       const open = expanded.value[item.id] === true
       const visible = open ? children : []
+      const p = open ? (progress.value[item.id] ?? 0) : 0
       if (item.sub)
         return [
           <Tap
@@ -352,11 +376,14 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
             label={[item.title, item.unread ? `${item.unread} 未读` : '', item.time].filter(Boolean).join('，')}
             onClick={item.open}
-            height={28}
+            height={Math.round(28 * reveal)}
             borderRadius={6}
             backgroundColor={item.active ? c.hover : undefined}
           >
-            <Row className="h-7 pl-[9px] pr-[9px] gap-2 items-center">
+            <Row
+              className="pl-[9px] pr-[9px] gap-2 items-center overflow-hidden"
+              height={Math.round(28 * reveal)}
+            >
               <Line key="name" weight={600} size="xs" minWidth={0} flexShrink={1}>
                 {item.title}
               </Line>
@@ -413,14 +440,19 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               </Column>
             </Row>
           </Tap>,
-          ...visible.flatMap((child) => renderRow(child, depth + 1, item.id)),
+          ...visible.flatMap((child) => renderRow(child, depth + 1, item.id, p)),
           ...(children.length > 0 ? [
             <Tap
               key={item.id + ':more'}
               testId={'more:' + item.id}
               label={open ? '收起子会话' : '展开子会话'}
+              variant="text"
               onClick={() => {
-                expanded.value = { ...expanded.value, [item.id]: !open }
+                if (open) animate(item.id, 0)
+                else {
+                  expanded.value = { ...expanded.value, [item.id]: true }
+                  animate(item.id, 1)
+                }
               }}
               height={open ? 20 : 22}
               borderRadius={8}
@@ -439,20 +471,17 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                     收起
                   </Txt>
                 ) : (
-                  <View
-                    borderRadius={8}
-                    backgroundColor={hovered.value === item.id ? c.hover : undefined}
-                    paddingLeft={6}
-                    paddingRight={6}
-                  >
-                    <Text
-                      fontSize="xs"
-                      fontFamily={SANS}
-                      color={hovered.value === item.id ? c.fg : c.subtle}
-                    >
-                      ⋯
-                    </Text>
-                  </View>
+                  <Row gap={3} items-center>
+                    {[0, 1, 2].map((dot) => (
+                      <View
+                        key={dot}
+                        width={hovered.value === item.id ? 4 : 3}
+                        height={hovered.value === item.id ? 4 : 3}
+                        borderRadius={2}
+                        backgroundColor={hovered.value === item.id ? c.fg : c.subtle}
+                      />
+                    ))}
+                  </Row>
                 )}
               </Row>
             </Tap>,

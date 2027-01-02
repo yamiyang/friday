@@ -52,6 +52,7 @@ it('renders one A2A session under each participant without duplicate ids and ope
   expect(all('button', '共同话题')).toHaveLength(0)
   await click('展开子会话', 0)
   await click('展开子会话', 0)
+  await expect.poll(() => all('button', '共同话题')[0]?.getBoundingClientRect().height ?? 0).toBeGreaterThan(20)
   const subs = all('button', '共同话题')
   expect(subs).toHaveLength(2)
   const canvas = (await import('./canvas')).canvasOf('stage')
@@ -65,6 +66,7 @@ it('renders one A2A session under each participant without duplicate ids and ope
     )
   }
   await click('收起子会话', 0)
+  await expect.poll(() => all('button', '展开子会话')).toHaveLength(1)
   await click('收起子会话', 0)
   await expect.poll(() => all('button', '共同话题')).toHaveLength(0)
 })

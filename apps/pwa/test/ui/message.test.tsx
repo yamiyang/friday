@@ -1,4 +1,4 @@
-import { Column } from '@kinyo/ui'
+import { Column, standardColor } from '@kinyo/ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Markdown } from '../../src/components/Markdown'
@@ -49,6 +49,24 @@ afterEach(() => {
 })
 
 describe('messages', () => {
+  it.each([false, true])('paints a visible bubble background (mine=%s)', async (mine) => {
+    live<MessageItemProps>(
+      { message: { id: '1', createdAt: 1800000000, text: '正文' }, mine },
+      (p) => <MessageItem {...p} />,
+    )
+    await see('正文')
+    const canvas = canvasOf('stage')
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    const hex = standardColor(mine ? 'selected' : 'hover')
+    const rgb = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
+    let found = false
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] === rgb[0] && data[i + 1] === rgb[1] && data[i + 2] === rgb[2]) {
+        found = true
+        break
+      }
+    expect(found).toBe(true)
+  })
   const message = { id: '1', createdAt: 1800000000, text: '正文' }
 
   it.each([false, true])(

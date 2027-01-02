@@ -44,7 +44,7 @@ export function MessageItem({
   last = true,
 }: MessageItemProps) {
   const c = palette.value
-  const fill = senderColor ?? (mine ? c.mine : c.bg)
+  const fill = senderColor ?? (mine ? c.mine : c.hover)
   const images = imageParts(message.parts)
   const text = message.text === '[图片]' && images.length ? '' : message.text
   const whole = first && last
