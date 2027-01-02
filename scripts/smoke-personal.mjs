@@ -583,6 +583,13 @@ try {
       const rows = () => memoDb.prepare("SELECT id,being,status,title FROM memos WHERE title='Plan weekend trip'").all()
       assert.equal(rows().length, 1)
       assert.equal(rows()[0].status, 'todo')
+      await button(page, '主页').click()
+      await button(page, '记忆').click()
+      await page.getByText('手头备忘（RAM）· 1', { exact: true }).waitFor()
+      await page.getByText('Plan weekend trip', { exact: true }).waitFor()
+      await page.getByText('todo · P4', { exact: true }).waitFor()
+      await button(page, '关闭').click()
+      await row(page, 'Friday').click()
 
       const resumeStart = calls.length
       await submit(page, '消息', 'memo resume')

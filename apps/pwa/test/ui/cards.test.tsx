@@ -629,6 +629,50 @@ it('draws the state, memories and dreams from the data and cards of the Being pl
   await click('记忆')
   await see('长期记忆 · 1')
   await see('夜跑')
+  await see('手头备忘（RAM）· 0')
+  await see('暂无手头备忘')
+  const activeMemos = [
+    {
+      id: 'm1',
+      title: '准备周会',
+      notes: '整理议题',
+      status: 'todo',
+      priority: 1,
+      due: '2027-01-03',
+      tags: [],
+      session_id: 's',
+      updated_at: 1700000000000,
+    },
+    {
+      id: 'm2',
+      title: '已完成的备忘',
+      notes: '',
+      status: 'done',
+      priority: 3,
+      due: null,
+      tags: [],
+      session_id: 's',
+      updated_at: 1700000000000,
+    },
+    {
+      id: 'm3',
+      title: '已归档的备忘',
+      notes: '',
+      status: 'archived',
+      priority: 3,
+      due: null,
+      tags: [],
+      session_id: 's',
+      updated_at: 1700000000000,
+    },
+  ]
+  for (const item of update('default', session, native({ memos: activeMemos }))) stream.push(JSON.stringify(item) + '\n')
+  await see('手头备忘（RAM）· 1')
+  await see('准备周会')
+  await see('todo · P1')
+  await see('截止 2027-01-03')
+  await gone('已完成的备忘')
+  await gone('已归档的备忘')
   await click('梦境')
   await see(/· 后台做梦$/)
   await see(/· 休息$/)

@@ -56,8 +56,37 @@ export function publicState(identity: { name: string; persona: string }, insight
   }
 }
 
-/** Shown in one conversation only. Memories, dreams and budgets belong here, never in public. */
-export function sessionState({ state, life, balance, critic, ...insight }: Insight) {
+export type BeingMemo = {
+  id: string
+  title: string
+  notes: string
+  status: string
+  priority: number
+  due: string | null
+  tags: string[]
+  session_id: string | null
+  updated_at: number
+}
+
+/** Shown in one conversation only. Memories, memos, dreams and budgets belong here, never in public. */
+export function sessionState(input: Insight) {
+  const { state, life, balance, critic, memos: rawMemos, ...insight } = input as Insight & {
+    memos?: BeingMemo[]
+  }
+  const memos = (rawMemos ?? [])
+    .filter((memo) => memo.status === 'todo' || memo.status === 'doing')
+    .slice(0, 12)
+    .map(({ id, title, notes, status, priority, due, tags, session_id, updated_at }) => ({
+      id,
+      title,
+      notes,
+      status,
+      priority,
+      due,
+      tags,
+      session_id,
+      updated_at,
+    }))
   return {
     at: insight.at,
     feeling: label(feelings, state.emotion),
@@ -105,6 +134,7 @@ export function sessionState({ state, life, balance, critic, ...insight }: Insig
       criticLimit: critic.dailyTokens,
     },
     memory: insight.learned.map(({ label: title, text }) => ({ title, text })),
+    memos,
     dreams: insight.dreams.map(({ at, kind }) => ({
       at,
       kind: kind === 'dream' ? '后台做梦' : '休息',

@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { cards } from '../server/cards/catalog'
 import { activity, idle, publicState, sessionState } from '../server/cards/being'
 import { createBoards } from '../server/cards/boards'
-import { saveModelProfile } from '@kinyo/being/client'
+import { openLibrary, saveModelProfile } from '@kinyo/being/client'
 import { openAgentStore } from '../server/agent-store'
 import { parseBoard, renderCard } from '../packages/schema/src/index'
 import { startChat } from '../server/host'
@@ -247,6 +247,67 @@ test('maps native events and states to short labels', () => {
     phase: 'new',
     energy: 0,
   })
+  const full = {
+    at: 1,
+    state: {
+      emotion: 'calm',
+      pleasure: 50,
+      strategy: 'direct',
+      reasoningEffort: 'medium',
+      lastTurn: 'delivered',
+      affect: { valence: 0, arousal: 0, control: 0, relief: 0, disappointment: 0 },
+      mood: 0,
+      reliability: 0.5,
+      pressure: 0,
+      fatigue: 0,
+      drives: { curiosity: 0 },
+      signals: { cost: 1 },
+      alternatives: [{ strategy: 'direct', score: 0 }],
+      preferences: { direct: 0 },
+      tendencies: { direct: 0 },
+    },
+    recent: [],
+    life: { phase: 'awake', contacts: 0, rests: 0, sleepHour: 3, timeZone: 'UTC' },
+    balance: { interactive: 0, maintenance: 0, pending: null },
+    critic: { dailyTokens: 0, remaining: 0 },
+    learned: [],
+    dreams: [],
+    links: [],
+  }
+  expect(sessionState(full as unknown as Parameters<typeof sessionState>[0])).toMatchObject({
+    memos: [],
+  })
+  const memos = [
+    ...Array.from({ length: 12 }, (_, index) => ({
+      id: 'm' + index,
+      title: '任务 ' + index,
+      notes: '说明 ' + index,
+      status: index % 2 ? 'doing' : 'todo',
+      priority: 2,
+      due: index === 0 ? '2027-01-03' : null,
+      tags: ['work'],
+      session_id: 'session-1',
+      updated_at: 1700000000000 + index,
+    })),
+    { id: 'done', title: '已完成', notes: '', status: 'done', priority: 1, due: null, tags: [], session_id: null, updated_at: 1 },
+    { id: 'archived', title: '已归档', notes: '', status: 'archived', priority: 1, due: null, tags: [], session_id: null, updated_at: 1 },
+  ]
+  const withMemos = sessionState({ ...full, memos } as unknown as Parameters<typeof sessionState>[0])
+  expect(withMemos.memos).toHaveLength(12)
+  expect(withMemos.memos[0]).toEqual({
+    id: 'm0',
+    title: '任务 0',
+    notes: '说明 0',
+    status: 'todo',
+    priority: 2,
+    due: '2027-01-03',
+    tags: ['work'],
+    session_id: 'session-1',
+    updated_at: 1700000000000,
+  })
+  expect(withMemos.memos.map((memo) => memo.id)).not.toContain('done')
+  expect(withMemos.memos.map((memo) => memo.id)).not.toContain('archived')
+  expect(publicState({ name: 'A', persona: '' }, { ...full, memos } as unknown as Parameters<typeof sessionState>[0])).not.toHaveProperty('memos')
   const moods = {
     excitement: '🤩',
     calm: '😌',
@@ -264,6 +325,63 @@ test('maps native events and states to short labels', () => {
   }
 })
 
+test('the memory card shows active RAM memos from memo.sqlite and hides done, archived and other Beings', async () => {
+  const f = await start()
+  const memoryCard = cards.find((card) => card.id === 'being.memory')!
+  const fetchBoards = async () => {
+    const response = await f.post('/local/v1/boards', { agent: 'default', session })
+    const [open, own] = (await response.json()).boards as Line[]
+    return { open: open!.board, own: own!.board }
+  }
+  const empty = await fetchBoards()
+  expect(empty.open.data.being).not.toHaveProperty('memos')
+  expect(empty.own.data.being.memos).toEqual([])
+  expect(JSON.stringify(renderCard(memoryCard, { public: empty.open.data, session: empty.own.data }))).toContain('暂无手头备忘')
+
+  const lib = openLibrary(f.root, {}, f.root)
+  try {
+    lib.memo.add('Friday', { title: '手头任务', notes: '整理议题', priority: 1, due: '2027-01-03', sessionId: session })
+    const done = lib.memo.add('Friday', { title: '已完成任务', notes: '', status: 'done' })
+    const archived = lib.memo.add('Friday', { title: '已归档任务', notes: '' })
+    lib.memo.archive('Friday', archived.id)
+    lib.memo.add('Other', { title: '别的 Being 的任务', notes: '' })
+    expect(done.status).toBe('done')
+  } finally {
+    lib.close()
+  }
+  const memoDb = new DatabaseSync(join(f.root, '.friday', 'being', 'memo.sqlite'))
+  expect(memoDb.prepare('SELECT being,title,status FROM memos ORDER BY rowid').all()).toEqual([
+    { being: 'Friday', title: '手头任务', status: 'todo' },
+    { being: 'Friday', title: '已完成任务', status: 'done' },
+    { being: 'Friday', title: '已归档任务', status: 'archived' },
+    { being: 'Other', title: '别的 Being 的任务', status: 'todo' },
+  ])
+  memoDb.close()
+  const filled = await fetchBoards()
+  expect(filled.open.data.being).not.toHaveProperty('memos')
+  expect(filled.own.data.being.memos).toEqual([
+    {
+      id: expect.any(String),
+      title: '手头任务',
+      notes: '整理议题',
+      status: 'todo',
+      priority: 1,
+      due: '2027-01-03',
+      tags: [],
+      session_id: session,
+      updated_at: expect.any(Number),
+    },
+  ])
+  const view = JSON.stringify(renderCard(memoryCard, { public: filled.open.data, session: filled.own.data }))
+  expect(view).toContain('手头备忘（RAM）· 1')
+  expect(view).toContain('手头任务')
+  expect(view).toContain('todo · P1')
+  expect(view).toContain('截止 2027-01-03')
+  expect(view).not.toContain('已完成任务')
+  expect(view).not.toContain('已归档任务')
+  expect(view).not.toContain('别的 Being 的任务')
+})
+
 test('every supplied card is valid and shows a real Being without a gap', async () => {
   expect(new Set(cards.map(({ id }) => id)).size).toBe(cards.length)
   expect(parseBoard({ data: {}, cards })).toBeDefined()
@@ -271,6 +389,7 @@ test('every supplied card is valid and shows a real Being without a gap', async 
   const answer = await f.post('/local/v1/boards', { agent: 'default', session })
   const [open, own] = (await answer.json()).boards as Line[]
   expect(open!.board.data.being).not.toHaveProperty('memory')
+  expect(open!.board.data.being).not.toHaveProperty('memos')
   const boards = { public: open!.board.data, session: own!.board.data }
   const pages = cards.filter((card) => card.slot === 'panel')
   for (const card of pages) {
