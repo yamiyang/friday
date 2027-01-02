@@ -239,7 +239,13 @@ test('one answer and a refused request both finish the call', async () => {
   await being({ [a.pubkey]: 'agent' }, { receive }, { identity: b })
   const call = () => collect(river.channel.call(b.pubkey, rpc('GetTask', ''), never))
   expect(await call()).toEqual([task('COMPLETED', 'ok')])
-  expect(await call()).toEqual([])
+  const refused = await call()
+  expect(refused).toHaveLength(1)
+  expect(JSON.parse(refused[0]!)).toEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    error: { code: -32000, message: 'CHANNEL_ERROR: UNKNOWN_CONTACT' },
+  })
 })
 
 test('a call ends when its caller leaves or the channel closes', async () => {

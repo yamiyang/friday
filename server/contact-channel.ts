@@ -64,6 +64,59 @@ type Task = {
   artifacts?: { parts: Part[] }[]
 }
 const joined = (parts: Part[]) => parts.map(({ text = '' }) => text).join('\n')
+const terminalStates = new Set<string | undefined>([
+  'TASK_STATE_COMPLETED',
+  'TASK_STATE_FAILED',
+  'TASK_STATE_CANCELED',
+  'TASK_STATE_REJECTED',
+])
+const terminal = (state: string | undefined) => terminalStates.has(state)
+const targetFailed = 'TARGET_FAILED: 对方 Being 处理失败（未返回原因）'
+type JsonObject = Record<string, unknown>
+function failureMessage(reason: string, taskId?: string, contextId?: string) {
+  return {
+    messageId: randomUUID(),
+    role: 'ROLE_AGENT',
+    taskId,
+    contextId,
+    parts: [{ text: reason }],
+  }
+}
+/** Replace an empty A2A failure with a visible reason so callers never get failed + empty text. */
+function annotateReply(text: string, reason: string) {
+  const reply = JSON.parse(text) as JsonObject
+  const result = reply.result as JsonObject | undefined
+  const patch = (status: JsonObject, taskId?: string, contextId?: string) => {
+    if (status.state !== 'TASK_STATE_FAILED') return
+    if (joined(((status.message as { parts?: Part[] } | undefined)?.parts ?? []) as Part[]).trim()) return
+    status.message = failureMessage(reason, taskId, contextId)
+  }
+  const task = result?.task as (JsonObject & { status: JsonObject }) | undefined
+  const update = result?.statusUpdate as
+    | (JsonObject & { status: JsonObject; taskId: string; contextId: string })
+    | undefined
+  if (task) patch(task.status, task.id as string, task.contextId as string)
+  if (update) patch(update.status, update.taskId, update.contextId)
+  return JSON.stringify(reply)
+}
+function streamFailure(body: JsonObject, taskId: string | undefined, contextId: string | undefined, reason: string) {
+  const id = taskId ?? randomUUID()
+  const context = contextId ?? 'direct'
+  return JSON.stringify({
+    jsonrpc: '2.0',
+    id: body.id,
+    result: {
+      statusUpdate: {
+        taskId: id,
+        contextId: context,
+        status: { state: 'TASK_STATE_FAILED', message: failureMessage(reason, id, context) },
+      },
+    },
+  })
+}
+function errorReply(body: JsonObject, reason: string) {
+  return JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: reason } })
+}
 function answerText(task?: Task) {
   const text = joined([
     ...(task?.artifacts ?? []).flatMap(({ parts }) => parts),
@@ -158,13 +211,46 @@ export function contactChannel(options: ContactChannelOptions): Channel {
   const requests = new Map<string, Map<string, ReturnType<typeof assembler>>>()
   async function serve(contact: string, call: string, body: string) {
     const write = writer(contact, REPLY, call)
+    let request: JsonObject = {}
+    try {
+      request = JSON.parse(body) as JsonObject
+    } catch {
+      // Non-JSON request bodies still reach the port unchanged; failure replies use a minimal id.
+    }
+    const stream = request.method === 'SendStreamingMessage'
+    let taskId: string | undefined
+    let contextId: string | undefined
+    let ended = false
+    const send = async (text: string) => {
+      const annotated = annotateReply(text, targetFailed)
+      const result = (JSON.parse(annotated) as { result?: JsonObject }).result
+      const task = result?.task as (JsonObject & { status: { state?: string } }) | undefined
+      const update = result?.statusUpdate as (JsonObject & { status: { state?: string } }) | undefined
+      if (task) {
+        taskId = task.id as string
+        contextId = task.contextId as string
+        ended = terminal(task.status.state)
+      } else if (update) {
+        taskId = update.taskId as string
+        contextId = update.contextId as string
+        ended = terminal(update.status.state)
+      } else if (result?.message) ended = true
+      await write(annotated)
+    }
     try {
       const reply = await port.receive(contact, body, '1.0', closing.signal)
-      if (typeof reply === 'string') await write(reply)
-      else for await (const event of reply) await write(event)
-    } catch {
-      // The Being refused this contact. An empty reply ends the call.
+      if (typeof reply === 'string') await send(reply)
+      else for await (const event of reply) await send(event)
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      const reason = 'CHANNEL_ERROR: ' + detail.slice(0, 200)
+      if (stream) await write(streamFailure(request, taskId, contextId, reason))
+      else await write(errorReply(request, reason))
+      await write('', 'last')
+      return
     }
+    if (stream && !ended)
+      await write(streamFailure(request, taskId, contextId, 'TARGET_FAILED: 目标 Being 未返回最终状态'))
     await write('', 'last')
   }
   function request(contact: string, frame: Frame, createdAt: number) {
