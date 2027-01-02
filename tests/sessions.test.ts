@@ -55,7 +55,9 @@ test('session runtime prefers a namespace and otherwise calls runtime IPC operat
     stop: vi.fn(),
     interject: vi.fn(),
   }
-  expect(runtimeSessionSource({ call, sessions })).toBe(sessions)
+  const namespace = runtimeSessionSource({ call, sessions })
+  await namespace.interject('Friday', 's', 'hi', 'a1')
+  expect(sessions.interject).toHaveBeenCalledWith('Friday', 's', 'hi', 'a1')
 })
 
 test('normalizes runtime sessions with defaults, seconds and schedule fields', () => {

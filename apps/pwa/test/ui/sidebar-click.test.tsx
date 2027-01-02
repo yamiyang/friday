@@ -48,7 +48,11 @@ it('renders one A2A session under each participant without duplicate ids and ope
     },
   ]
   await expect.poll(() => document.querySelectorAll('button').length).toBeGreaterThan(0)
-  const subs = (await import('./canvas')).all('button', '共同话题')
+  const { all, click } = await import('./canvas')
+  expect(all('button', '共同话题')).toHaveLength(0)
+  await click('展开子会话', 0)
+  await click('展开子会话', 0)
+  const subs = all('button', '共同话题')
   expect(subs).toHaveLength(2)
   const canvas = (await import('./canvas')).canvasOf('stage')
   const cb = canvas.getBoundingClientRect()
@@ -57,4 +61,7 @@ it('renders one A2A session under each participant without duplicate ids and ope
     await page.elementLocator(canvas).click({ force: true, position: { x: box.left + box.width / 2 - cb.left, y: box.top + box.height / 2 - cb.top } })
     await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:s1')
   }
+  await click('收起子会话', 0)
+  await click('收起子会话', 0)
+  await expect.poll(() => all('button', '共同话题')).toHaveLength(0)
 })

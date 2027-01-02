@@ -28,6 +28,7 @@ type Row = {
   open: () => void
   active: boolean
   shape?: 'circle' | 'square'
+  actorId?: string
   sub?: boolean
   group?: boolean
   groupParticipants?: { id: string; name: string }[]
@@ -175,6 +176,7 @@ function rows(chat: Chat, now: Date): Row[] {
         text: lastPrompt ?? '',
         open: () => chat.open(id),
         active: chat.selected.value === id,
+        actorId: id,
         shape: 'square' as const,
       }
     }),
@@ -194,6 +196,7 @@ function rows(chat: Chat, now: Date): Row[] {
         text: message?.text ?? '',
         open: () => chat.open(peer.pubkey),
         active: chat.selected.value === peer.pubkey && !chat.selectedSession.value,
+        actorId: peer.pubkey,
       }
       const extra = (peer.sessions ?? [])
         .filter((session) => session.id !== 'default')
@@ -240,11 +243,19 @@ function rows(chat: Chat, now: Date): Row[] {
           text: '',
           open: () => chat.openUnified(item),
           active: false,
+          actorId: actor.id,
           shape: 'square',
         }
         top.push(parent)
       }
-      ;(parent.children ??= []).push(child)
+      ;(parent.children ??= []).push({
+        ...child,
+        open: () =>
+          chat.openUnified(item, {
+            id: parent.actorId ?? parent.id,
+            name: parent.title,
+          }),
+      })
     }
   }
   for (const item of chat.unified.items.value) {
@@ -310,6 +321,7 @@ export function GroupAvatar({
 export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
   const query = signal('')
   const expanded = signal<Record<string, boolean>>({})
+  const hovered = signal<string | undefined>(undefined)
   return ({ chat }) => {
     const c = palette.value
     const { direct } = chat
@@ -328,7 +340,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
     const renderRow = (item: Row, depth = 0, parentId?: string): Node[] => {
       const children = item.children ?? []
       const open = expanded.value[item.id] === true
-      const visible = open ? children : children.slice(0, 5)
+      const visible = open ? children : []
       if (item.sub)
         return [
           <Tap
@@ -398,21 +410,47 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             </Row>
           </Tap>,
           ...visible.flatMap((child) => renderRow(child, depth + 1, item.id)),
-          ...(children.length > 5 ? [
+          ...(children.length > 0 ? [
             <Tap
               key={item.id + ':more'}
               testId={'more:' + item.id}
-              label={open ? '收起' : `展开 ${children.length - 5} 个`}
+              label={open ? '收起子会话' : '展开子会话'}
               onClick={() => {
                 expanded.value = { ...expanded.value, [item.id]: !open }
               }}
-              height={24}
-              borderRadius={6}
+              height={open ? 20 : 22}
+              borderRadius={8}
+              onHoverChange={(value: boolean) => {
+                hovered.value = value ? item.id : undefined
+              }}
             >
-              <Row className="h-6 pl-[9px] pr-[9px] items-center">
-                <Txt fontSize={12} color={c.muted}>
-                  {open ? '收起' : `展开 ${children.length - 5} 个`}
-                </Txt>
+              <Row
+                className="items-center justify-center"
+                height={open ? 20 : 22}
+                paddingTop={1}
+                paddingBottom={open ? 2 : 5}
+              >
+                {open ? (
+                  <Txt fontSize={12} color={hovered.value === item.id ? c.fg : c.muted}>
+                    收起
+                  </Txt>
+                ) : (
+                  <View
+                    borderRadius={8}
+                    backgroundColor={hovered.value === item.id ? c.hover : undefined}
+                    paddingLeft={6}
+                    paddingRight={6}
+                  >
+                    <Text
+                      fontSize={12}
+                      lineHeight={16}
+                      fontFamily={SANS}
+                      color={hovered.value === item.id ? c.fg : c.subtle}
+                    >
+                      ⋯
+                    </Text>
+                  </View>
+                )}
               </Row>
             </Tap>,
           ] : []),

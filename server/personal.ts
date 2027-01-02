@@ -292,6 +292,7 @@ export function createPersonal(
       session?: string
       text?: string
       title?: string
+      to?: string
     }
     try {
       if (op === 'list') {
@@ -302,13 +303,20 @@ export function createPersonal(
         parsed = { op, session: typeof body.session === 'string' ? body.session : '' }
         if (!parsed.session) throw Error()
       } else if (op === 'interject') {
-        fields(body, ['op', 'session', 'text'])
+        fields(body, ['op', 'session', 'text', 'to'])
         parsed = {
           op,
           session: typeof body.session === 'string' ? body.session : '',
           text: typeof body.text === 'string' ? body.text : '',
+          ...(typeof body.to === 'string' && body.to && { to: body.to }),
         }
-        if (!parsed.session || !parsed.text!.trim() || parsed.text!.length > 4096) throw Error()
+        if (
+          !parsed.session ||
+          !parsed.text!.trim() ||
+          parsed.text!.length > 4096 ||
+          (body.to !== undefined && (typeof body.to !== 'string' || !body.to || body.to.length > 128))
+        )
+          throw Error()
       } else if (op === 'rename') {
         fields(body, ['op', 'session', 'title'])
         const title = typeof body.title === 'string' ? body.title.trim() : ''
@@ -418,6 +426,7 @@ export function createPersonal(
         target.beingName,
         target.session,
         parsed.text!.trim(),
+        parsed.to,
       )
       return reply(res, 200, { ok: result !== false })
     } catch {

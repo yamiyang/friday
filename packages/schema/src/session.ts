@@ -47,6 +47,7 @@ export const SessionMessageSchema = z.object({
   role: z.enum(['user', 'assistant', 'tool']),
   text: z.string(),
   parts: z.array(z.unknown()).optional(),
+  to: z.string().min(1).optional(),
   at: z.number().int().nonnegative(),
 })
 export type SessionMessage = z.infer<typeof SessionMessageSchema>

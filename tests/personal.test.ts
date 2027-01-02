@@ -2312,7 +2312,7 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
   expect(await (await post({ op: 'stop', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: false })
 
   expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: '  owner note  ' })).json()).toEqual({ ok: true })
-  expect(runtimeInterject).toHaveBeenCalledWith('Friday', 'a2a-1', 'owner note')
+  expect(runtimeInterject).toHaveBeenCalledWith('Friday', 'a2a-1', 'owner note', undefined)
   runtimeInterject.mockResolvedValueOnce(false)
   expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: 'again' })).json()).toEqual({ ok: false })
 

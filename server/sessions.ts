@@ -12,7 +12,7 @@ export type SessionRuntime = {
   list(name: string): Promise<unknown>
   read(name: string, session: string): Promise<unknown>
   stop(name: string, session: string): Promise<unknown>
-  interject(name: string, session: string, text: string): Promise<unknown>
+  interject(name: string, session: string, text: string, to?: string): Promise<unknown>
   rename?(name: string, session: string, title: string): Promise<unknown> | unknown
 }
 
@@ -38,14 +38,16 @@ export function runtimeSessionSource(runtime: RuntimeLike): SessionRuntime {
       list: (name) => Promise.resolve(sessions.list(name)),
       read: (name, session) => Promise.resolve(sessions.read(name, session)),
       stop: (name, session) => Promise.resolve(sessions.stop(name, session)),
-      interject: (name, session, text) => Promise.resolve(sessions.interject(name, session, text)),
+      interject: (name, session, text, to) =>
+        Promise.resolve((sessions.interject as (n: string, s: string, t: string, target?: string) => unknown)(name, session, text, to)),
       ...(rename && { rename }),
     }
   return {
     list: (name) => call!({ op: 'sessions.list', name }),
     read: (name, session) => call!({ op: 'sessions.read', name, session }),
     stop: (name, session) => call!({ op: 'sessions.stop', name, session }),
-    interject: (name, session, text) => call!({ op: 'sessions.interject', name, session, text }),
+    interject: (name, session, text, to) =>
+      call!({ op: 'sessions.interject', name, session, text, ...(to && { to }) }),
     ...(rename && { rename }),
   }
 }
@@ -208,6 +210,7 @@ export function normalizeRuntimeMessages(value: unknown, beingName: string): Ses
       role,
       text: text(entry.text, text(entry.content)),
       ...(Array.isArray(entry.parts) && { parts: entry.parts }),
+      ...(text(entry.to) && { to: text(entry.to) }),
       at: time(entry.at ?? entry.createdAt),
     })
     if (parsed.success) messages.push(parsed.data)

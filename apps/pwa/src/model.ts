@@ -33,7 +33,9 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
   const snapshot = signal<DirectState>({ connected: false, peers: [] })
   const selected = signal<string | undefined>(undefined)
   const selectedSession = signal<string | undefined>(undefined)
-  const selectedUnified = signal<SessionSummary | undefined>(undefined)
+  const selectedUnified = signal<
+    (SessionSummary & { target?: { id: string; name: string } }) | undefined
+  >(undefined)
   const unified = createUnifiedSessions()
   const panel = signal<Panel | undefined>(
     initial && !initial.agents.some((agent) => agent.model) && !location.hash.startsWith('#/add?')
@@ -151,8 +153,8 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     if (profileOf()) conversations.openSession(id, session)
     markRead()
   }
-  function openUnified(session: SessionSummary) {
-    selectedUnified.value = session
+  function openUnified(session: SessionSummary, target?: { id: string; name: string }) {
+    selectedUnified.value = target ? { ...session, target } : session
     selected.value = 'unified:' + session.id
     selectedSession.value = undefined
     show()

@@ -19,7 +19,10 @@ const statusLabel: Record<string, string> = {
 }
 
 /** Generic transcript for server-owned sessions. It knows nothing about their transport. */
-export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
+export const SessionView = component<{
+  chat: Chat
+  session: SessionSummary & { target?: { id: string; name: string } }
+}>(
   ({ signal: local, onMount }) => {
     const messages = local<SessionMessage[]>([])
     const loading = local(true)
@@ -29,7 +32,7 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
     const title = local('')
     const draft = local('')
     let chat!: Chat
-    let session!: SessionSummary
+    let session!: SessionSummary & { target?: { id: string; name: string } }
     let control: AbortController | undefined
 
     async function load() {
@@ -79,7 +82,7 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
     }
     async function interject(value: string): Promise<boolean> {
       try {
-        const ok = await chat.unified.interject(session.id, value)
+        const ok = await chat.unified.interject(session.id, value, session.target?.id)
         if (ok) await load()
         return ok
       } catch {
@@ -212,8 +215,21 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
                   multi
                     ? [
                         <Txt key="sender" muted fontSize={11}>
-                          {message.senderName}
-                          {message.senderId === 'owner' ? '（owner）' : ''}
+                          {message.to
+                            ? (() => {
+                                const target =
+                                  message.to === 'self' || message.to === 'owner'
+                                    ? '你'
+                                    : (session.participants.find((actor) => actor.id === message.to)
+                                        ?.name ?? message.to)
+                                return message.senderId === 'self' || message.senderId === 'owner'
+                                  ? `你 → ${target}`
+                                  : target === '你'
+                                    ? `${message.senderName} → 你`
+                                    : message.senderName
+                              })()
+                            : message.senderName +
+                              (message.senderId === 'owner' ? '（owner）' : '')}
                         </Txt>,
                       ]
                     : undefined
@@ -224,7 +240,7 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
           <Composer
             key={'session:' + session.id}
             draft={chat.direct.draft('session:' + session.id)}
-            placeholder="以 owner 身份插话"
+            placeholder={session.target ? `发给 ${session.target.name}` : '以 owner 身份插话'}
             maxLength={4096}
             sendDisabled={loading.value}
             onCancelReply={() => {}}
