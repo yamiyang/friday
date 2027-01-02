@@ -48,7 +48,7 @@ it('renders one A2A session under each participant without duplicate ids and ope
     },
   ]
   await expect.poll(() => document.querySelectorAll('button').length).toBeGreaterThan(0)
-  const subs = (await import('./canvas')).all('button', /^共同话题，/)
+  const subs = (await import('./canvas')).all('button', '共同话题')
   expect(subs).toHaveLength(2)
   const canvas = (await import('./canvas')).canvasOf('stage')
   const cb = canvas.getBoundingClientRect()

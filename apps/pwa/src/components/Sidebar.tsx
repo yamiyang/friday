@@ -98,7 +98,7 @@ function subRow(item: SessionSummary, chat: Chat, now: Date): Row {
   return {
     type: 'subsession',
     id: item.id,
-    title: item.title || names || '会话',
+    title: item.title.trim() || '未命名会话',
     seed: item.id,
     time: '',
     badge: item.unread ? `${item.unread} 未读` : '',
@@ -329,6 +329,30 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
       const children = item.children ?? []
       const open = expanded.value[item.id] === true
       const visible = open ? children : children.slice(0, 5)
+      if (item.sub)
+        return [
+          <Tap
+            key={parentId ? `${parentId}:${item.id}` : item.id}
+            testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
+            label={[item.title, item.badge, item.time].filter(Boolean).join('，')}
+            onClick={item.open}
+            borderRadius={8}
+            backgroundColor={item.active ? c.hover : undefined}
+          >
+            <Row className="p-[7px] gap-2 items-center">
+              <Line key="name" weight={400} size={12} minWidth={0} flexShrink={1}>
+                {item.title}
+              </Line>
+              <View key="space" className="flex-1" />
+              {item.time && (
+                <Txt key="time" muted fontSize={11} flexShrink={0}>
+                  {item.time}
+                </Txt>
+              )}
+              {item.badge && <Badge label={item.badge} />}
+            </Row>
+          </Tap>,
+        ]
       return [
         <Tap
             key={parentId ? `${parentId}:${item.id}` : item.id}
@@ -341,7 +365,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             borderRadius={8}
             backgroundColor={item.active ? c.hover : undefined}
           >
-            <Row className="p-[9px] gap-2.5 items-center" paddingLeft={depth ? 42 : 9}>
+            <Row className="p-[9px] gap-2.5 items-center">
               {!item.sub &&
                 (item.group ? (
                   <GroupAvatar participants={item.groupParticipants ?? []} size={36} />

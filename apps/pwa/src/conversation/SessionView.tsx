@@ -4,8 +4,9 @@ import type { Part, SessionMessage, SessionSummary } from '@friday/schema'
 import type { Chat } from '../model'
 import { palette, themeOf } from '../theme'
 import { Avatar, Button, IconButton, Line, Rule, Txt } from '../components/ui'
-import { Input } from '@kinyo/ui'
 import { MessageItem } from './MessageItem'
+import { Composer } from './Composer'
+import { Input } from '@kinyo/ui'
 import { sessionColors, showSenderFor } from '../lib/message-style'
 import { dark } from '../theme'
 
@@ -23,7 +24,6 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
     const messages = local<SessionMessage[]>([])
     const loading = local(true)
     const failed = local(false)
-    const text = local('')
     const working = local(false)
     const editing = local(false)
     const title = local('')
@@ -77,17 +77,14 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
         working.value = false
       }
     }
-    async function interject() {
-      const value = text.value.trim()
-      working.value = true
+    async function interject(value: string): Promise<boolean> {
       try {
-        await chat.unified.interject(session.id, value)
-        text.value = ''
-        await load()
+        const ok = await chat.unified.interject(session.id, value)
+        if (ok) await load()
+        return ok
       } catch {
         chat.notify('插话失败')
-      } finally {
-        working.value = false
+        return false
       }
     }
     return ({ chat: currentChat, session: currentSession }) => {
@@ -224,28 +221,15 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
               />
             ))}
           </ScrollView>
-          <Rule />
-          <Row className="p-3 gap-2 items-center shrink-0">
-            <Input
-              label="插话"
-              placeholder="以 owner 身份插话"
-              theme={themeOf('field')}
-              className="flex-1 h-9"
-              value={text.value}
-              onChange={(value) => {
-                text.value = value
-              }}
-            />
-            <Button
-              small
-              tone="primary"
-              testId="session-interject"
-              disabled={working.value || !text.value.trim()}
-              onClick={() => void interject()}
-            >
-              插话
-            </Button>
-          </Row>
+          <Composer
+            key={'session:' + session.id}
+            draft={chat.direct.draft('session:' + session.id)}
+            placeholder="以 owner 身份插话"
+            maxLength={4096}
+            sendDisabled={loading.value}
+            onCancelReply={() => {}}
+            onSend={(value) => interject(value)}
+          />
         </Column>
       )
     }

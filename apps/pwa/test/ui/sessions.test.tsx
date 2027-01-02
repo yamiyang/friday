@@ -145,10 +145,10 @@ it('shows generic server sessions and lets the owner read, stop and interject', 
   )
   await see('来自 Ivy 的消息')
 
-  await fill('插话', ' 请继续 ')
+  await fill('消息', ' 请继续 ')
   http.mockResolvedValueOnce(Response.json({ ok: true }))
   http.mockResolvedValueOnce(Response.json({ messages }))
-  await click('插话')
+  await press('{Enter}')
   await vi.waitFor(() =>
     expect(payloads()).toContainEqual({
       op: 'interject',
@@ -182,9 +182,9 @@ it('shows loading, failure, retry, empty and action failures in the generic tran
   await click('停止')
   await see('停止失败')
 
-  await fill('插话', 'note')
+  await fill('消息', 'note')
   http.mockResolvedValueOnce(Response.json({ error: 'x' }, { status: 503 }))
-  await click('插话')
+  await press('{Enter}')
   await see('插话失败')
 })
 

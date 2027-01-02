@@ -15,6 +15,7 @@ export interface ComposerProps {
   onCancelReply(): void
   sendDisabled?: boolean
   maxLength?: number
+  placeholder?: string
 }
 
 const MAX_PENDING_IMAGES = 4
@@ -224,7 +225,7 @@ export const Composer = component<ComposerProps>(({ signal, onMount }) => {
           key="entry"
           testId="composer"
           label="消息"
-          placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+          placeholder={props.placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'}
           theme={themeOf('composer')}
           maxLength={props.maxLength ?? 12000}
           className="w-full h-[92px]"
