@@ -1007,9 +1007,16 @@ export function createPersonal(
     return entry.bridge.run(turn.session, turn.message, res, turn.requestId, turn.parts)
   }
 
+  function decodeBridgeHeader(value: string) {
+    if (!/[^\x00-\x7f]/.test(value)) return value
+    const decoded = Buffer.from(value, 'latin1').toString('utf8')
+    return decoded.includes('\ufffd') ? value : decoded
+  }
+
   function bridgeBeingFor(req: IncomingMessage, url: URL, profile: Profile) {
     const header = req.headers['x-friday-being']
-    const requested = typeof header === 'string' ? header : url.searchParams.get('being')
+    const requested =
+      typeof header === 'string' ? decodeBridgeHeader(header) : url.searchParams.get('being')
     if (requested) {
       const agent = profile.agents.find(
         (item) => item.name === requested || item.id === requested,

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
@@ -838,4 +838,50 @@ test('routes group bridge requests per local Being with X-Friday-Being and being
     kind: 'agent',
     role: 'participant',
   })
+})
+
+
+test('accepts non-ASCII Being names through query and latin1 header bytes', async () => {
+  const host = await start({ FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday' })
+  const agent = { id: randomUUID(), name: 'Frija 高手', gender: '', persona: '' }
+  const added = await fetch(host.base + '/local/v1/agents', {
+    method: 'POST',
+    headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ op: 'create', agent }),
+  })
+  expect(added.status).toBe(200)
+  const created = await host.ask({
+    op: 'create',
+    title: '非 ASCII 群',
+    members: [{ id: agent.id, name: agent.name, kind: 'being' }],
+  })
+  await host.ask({ op: 'send', group: created.group.id, text: '大家好' })
+  const secret = readFileSync(join(host.root, 'data', 'group-bridge.secret'), 'utf8')
+  const get = (path: string, headers: Record<string, string>) =>
+    new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+      const req = httpRequest(
+        host.base + path,
+        { method: 'GET', headers: { authorization: 'Bearer ' + secret, ...headers } },
+        (res) => {
+          let data = ''
+          res.setEncoding('utf8')
+          res.on('data', (chunk) => (data += chunk))
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(data) }))
+        },
+      )
+      req.on('error', reject)
+      req.end()
+    })
+  const latin = Buffer.from(agent.name, 'utf8').toString('latin1')
+  const viaHeader = await get('/local/v1/group-bridge/pending', { 'X-Friday-Being': latin })
+  expect(viaHeader.status).toBe(200)
+  expect(viaHeader.body).toMatchObject([{ unread: 1 }])
+  const viaQuery = await get(
+    '/local/v1/group-bridge/pending?being=' + encodeURIComponent(agent.name),
+    {},
+  )
+  expect(viaQuery.status).toBe(200)
+  expect(viaQuery.body).toMatchObject([{ unread: 1 }])
+  const invalid = await get('/local/v1/group-bridge/pending', { 'X-Friday-Being': '\xff' })
+  expect(invalid.status).toBe(403)
 })
