@@ -15,7 +15,7 @@
     "@friday/core": "workspace:*",
     "@friday/schema": "workspace:*",
     "@friday/store-idb": "workspace:*",
-    "@kinyo/ui": "file:../../vendor/kinyo-ui-2.0.0-dev.18.tgz",
+    "@kinyo/ui": "file:../../vendor/kinyo-ui-2.0.0-dev.19.tgz",
     "dexie": "^4.4.7",
     "lucide": "^1.96.0",
     "qrcode": "^1.5.4",
