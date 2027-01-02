@@ -68,6 +68,7 @@ const themes = computed(() => {
     border: c.lineStrong,
     surface: c.surface,
     soft: c.hover,
+    success: c.ok,
     // Kinyo resolves pr against the canvas pixel ratio; px would stay device pixels.
     font: themeFont(500, SANS),
   }
