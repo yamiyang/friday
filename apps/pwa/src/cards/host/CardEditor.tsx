@@ -121,7 +121,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
     }
     return (
       <Column className="gap-3">
-        <Txt muted fontSize="xs">
+        <Txt key="intro" muted fontSize="xs">
           {target.being
             ? scope === 'public'
               ? '这个 Being 在所有会话里展示的内容。being 下的内容由它的插件自动更新。'

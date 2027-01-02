@@ -58,7 +58,7 @@ describe('messages', () => {
     await see('正文')
     const canvas = canvasOf('stage')
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
-    const hex = mine ? appColors.light.mine : appColors.light.hover
+    const hex = mine ? appColors.light.mine : appColors.light.bubbleOther
     const rgb = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
     let found = false
     for (let i = 0; i < data.length; i += 4)

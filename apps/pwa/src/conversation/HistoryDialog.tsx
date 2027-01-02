@@ -75,12 +75,12 @@ export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ s
       >
         {target ? (
           <Column key="confirm" className="gap-3">
-            <Txt>
+            <Txt key="question">
               确定删除「{target.title}」的全部消息和模型上下文？Being
               的长期记忆将保留。此操作无法撤销。
             </Txt>
             {failure.value && <Alert key="failure" text={failure.value} />}
-            <Row className="gap-2 justify-end">
+            <Row key="actions" className="gap-2 justify-end">
               <Button
                 disabled={deleting}
                 onClick={() => {

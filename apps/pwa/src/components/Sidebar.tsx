@@ -487,15 +487,12 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
               marginTop={-5}
               marginBottom={-3}
               borderRadius={6}
-              backgroundColor={mix(c.bg, c.hover, hoverLevel.value[item.id] ?? 0)}
               onHoverChange={(value: boolean) => animateHover(item.id, value ? 1 : 0)}
             >
               <Row
-                className="items-center"
+                className="items-center justify-center"
                 width="100%"
                 height={16}
-                paddingLeft={23}
-                paddingRight={9}
               >
                 {open ? (
                   <Txt
@@ -519,19 +516,18 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                     paddingTop={2}
                     paddingBottom={2}
                   >
-                    {[0, 1, 2].map((dot) => (
-                      <View
-                        key={dot}
-                        width={3}
-                        height={3}
-                        borderRadius={1.5}
-                        backgroundColor={mix(
-                          c.muted,
-                          c.fg,
-                          hoverLevel.value[item.id] ?? 0,
-                        )}
-                      />
-                    ))}
+                    {[0, 1, 2].map((dot) => {
+                      const level = hoverLevel.value[item.id] ?? 0
+                      return (
+                        <View
+                          key={dot}
+                          width={3 + 0.5 * level}
+                          height={3 + 0.5 * level}
+                          borderRadius={1.5 + 0.25 * level}
+                          backgroundColor={mix(c.muted, c.fg, level)}
+                        />
+                      )
+                    })}
                   </Row>
                 )}
               </Row>
