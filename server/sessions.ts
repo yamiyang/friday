@@ -132,10 +132,10 @@ function status(value: unknown): SessionSummary['status'] {
 export function normalizeRuntimeSessions(
   value: unknown,
   beingName: string,
-): { session: string; summary: SessionSummary }[] {
+): { session: string; summary: SessionSummary; updatedAt?: number }[] {
   const raw = record(value)
   const items = Array.isArray(value) ? value : Array.isArray(raw?.items) ? raw.items : []
-  const results: { session: string; summary: SessionSummary }[] = []
+  const results: { session: string; summary: SessionSummary; updatedAt?: number }[] = []
   for (const item of items) {
     const entry = record(item)
     if (!entry) continue
@@ -182,7 +182,11 @@ export function normalizeRuntimeSessions(
       ...(typeof interest === 'number' && { interest }),
       ...(typeof relevance === 'number' && { relevance }),
     })
-    results.push({ session, summary })
+    results.push({
+      session,
+      summary,
+      ...(typeof entry.updatedAt === 'number' && { updatedAt: time(entry.updatedAt) }),
+    })
   }
   return results
 }

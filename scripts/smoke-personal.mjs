@@ -28,6 +28,14 @@ const calls = []
 const sessions = []
 const failures = []
 const approvals = []
+const waitFor = async (check, ms = 15000) => {
+  const start = Date.now()
+  while (Date.now() - start < ms) {
+    if (await check()) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw Error('Timed out waiting for condition')
+}
 const commands = new Map([
   ['Show the working directory', 'pwd'],
   ['Print a test message', 'printf approved'],
@@ -79,6 +87,20 @@ const provider = createServer(async (req, res) => {
   const memoUpdateNotes = last.content === 'memo update notes'
   const memoClearNotes = last.content === 'memo clear notes'
   const memoInvalidTitle = last.content === 'memo invalid title'
+  const a2aFanout = last.content === 'a2a fanout'
+  const contactListResult = last.role === 'tool' && previousTool === 'contact_list'
+  const fanoutContacts = contactListResult
+    ? (() => {
+        try {
+          const list = JSON.parse(last.content)
+          return Array.isArray(list)
+            ? list.filter((item) => ['甲', '乙', '丙'].includes(item.name))
+            : []
+        } catch {
+          return []
+        }
+      })()
+    : []
   const memoId = JSON.stringify(messages).match(/memo:([0-9a-f-]{36})/)?.[1]
   const command = commands.get(last.content)
   const message = memoTask
@@ -162,7 +184,32 @@ const provider = createServer(async (req, res) => {
                     },
                   ],
                 }
-              : command
+              : a2aFanout
+                ? {
+                    tool_calls: [
+                      {
+                        id: 'list1',
+                        type: 'function',
+                        function: { name: 'contact_list', arguments: '{}' },
+                      },
+                    ],
+                  }
+                : fanoutContacts.length === 3
+                  ? {
+                      tool_calls: fanoutContacts.map((contact, index) => ({
+                        id: 'fan' + (index + 1),
+                        type: 'function',
+                        function: {
+                          name: 'contact_send',
+                          arguments: JSON.stringify({
+                            to: contact.id,
+                            text: 'hello subordinate',
+                            title: 'Greet subordinate',
+                          }),
+                        },
+                      })),
+                    }
+                  : command
     ? {
         tool_calls: [
           {
@@ -209,7 +256,9 @@ const provider = createServer(async (req, res) => {
             memoFinish ||
             memoUpdateNotes ||
             memoClearNotes ||
-            memoInvalidTitle
+            memoInvalidTitle ||
+            a2aFanout ||
+            fanoutContacts.length === 3
               ? 'tool_calls'
               : 'stop',
           message,
@@ -781,9 +830,90 @@ try {
     assert.deepEqual(calls[36], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
+  const expandAll = async (page) => {
+    while ((await page.getByRole('button', { name: '展开子会话', exact: true }).count()) > 0)
+      await page.getByRole('button', { name: '展开子会话', exact: true }).first().click()
+  }
+  const checkA2ASidebar = async (page) => {
+    await waitFor(async () => (await page.getByRole('button', { name: '展开子会话', exact: true }).count()) === 4)
+    // First expandable Being is Friday: exactly 3 A2A children, one per subordinate.
+    const clickFirstExpand = async () => {
+      await waitFor(async () => (await page.getByRole('button', { name: '展开子会话', exact: true }).count()) > 0)
+      const target = page.getByRole('button', { name: '展开子会话', exact: true }).first()
+      await target.evaluate((el) => el.click())
+    }
+    const children = () => page.getByRole('button', { name: /^Greet subordinate/ }).count()
+    await clickFirstExpand()
+    await waitFor(async () => (await children()) === 3)
+    // Collapse Friday, then each of the 3 subordinate rows shows exactly its one A2A child.
+    await page.getByRole('button', { name: '收起子会话', exact: true }).first().evaluate((el) => el.click())
+    await waitFor(async () => (await children()) === 0)
+    for (const total of [1, 2, 3]) {
+      const expand = page.getByRole('button', { name: '展开子会话', exact: true }).last()
+      await expand.evaluate((el) => el.click())
+      await waitFor(async () => (await children()) === total)
+    }
+  }
+  await launch(
+    executable,
+    { ...env, FRIDAY_API_KEY: linkedKey },
+    async (origin, output, stopHTTP) => {
+      const { page } = await openProfile(browser, origin, ticket(output))
+      for (const name of ['甲', '乙', '丙']) {
+        await button(page, '新建聊天').first().click()
+        await button(page, '新建 Being').click()
+        await fill(page, '名字', name)
+        await stateAfter(page, 'agents', () => button(page, '保存并聊天').click())
+      }
+      await row(page, 'Friday').click()
+      const before = calls.length
+      await submit(page, '消息', 'a2a fanout')
+      for (let i = 0; i < 3; i++) {
+        await waitFor(async () => (await page.getByRole('button', { name: '允许一次', exact: true }).count()) === 1)
+        await button(page, '允许一次').click()
+      }
+      await waitFor(() =>
+        ['fan1', 'fan2', 'fan3'].every((id) =>
+          calls.slice(before).some((call) =>
+            call.body.messages.some((item) => item.role === 'tool' && item.tool_call_id === id),
+          ),
+        ),
+      )
+      await checkA2ASidebar(page)
+      // Open/read, rename, stop and archive/restore a canonical A2A session.
+      await page.getByRole('button', { name: /^Greet subordinate/ }).first().click()
+      await page.getByRole('heading', { name: 'Greet subordinate', exact: true }).waitFor()
+      await message(page, 'hello subordinate').waitFor()
+      await button(page, '重命名').click()
+      await fill(page, '会话名称', '下属会话一')
+      await button(page, '保存').click()
+      await page.getByRole('heading', { name: '下属会话一', exact: true }).waitFor()
+      await button(page, '停止').click()
+      await page.waitForTimeout(200)
+      assert.equal(await page.getByText('停止失败', { exact: true }).count(), 0)
+      await button(page, '清理').click()
+      await button(page, '查看已归档会话').click()
+      await button(page, '恢复 下属会话一').click()
+      await waitFor(async () => (await page.getByRole('button', { name: '恢复 下属会话一', exact: true }).count()) === 0)
+      await page.reload()
+      await row(page, 'Friday').waitFor()
+      await checkA2ASidebar(page)
+      console.log('PASS  Real A2A sessions dedupe under Friday (3) and each subordinate (1); actions work')
+    },
+  )
+  await launch(
+    executable,
+    { ...env, FRIDAY_API_KEY: linkedKey },
+    async (origin, output) => {
+      const { page } = await openProfile(browser, origin, ticket(output))
+      await row(page, 'Friday').waitFor()
+      await checkA2ASidebar(page)
+      console.log('PASS  A2A sidebar stays deduped after Chat restart')
+    },
+  )
   assert.deepEqual(
     approvals.map((a) => a.allow),
-    [true, false],
+    [true, false, true, true, true],
   )
   assert.deepEqual(failures, [])
   console.log(

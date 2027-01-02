@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@kinyo/being':
-        specifier: file:vendor/kinyo-being-0.10.0-alpha.28.tgz
-        version: file:vendor/kinyo-being-0.10.0-alpha.28.tgz
+        specifier: file:vendor/kinyo-being-0.10.0-alpha.29.tgz
+        version: file:vendor/kinyo-being-0.10.0-alpha.29.tgz
       ws:
         specifier: ^8.22.0
         version: 8.22.0
@@ -945,9 +945,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.28.tgz':
-    resolution: {integrity: sha512-Y731yGQ4r09/o8OFhq/+v3LU7ZUYJ90EtCYhGflNhBOMBhDnEiB9qSdplTwB7c2wYMYehh5qPft28JYbv0aGmA==, tarball: file:vendor/kinyo-being-0.10.0-alpha.28.tgz}
-    version: 0.10.0-alpha.28
+  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.29.tgz':
+    resolution: {integrity: sha512-1l95tbhUh/6y5+uMxpDHjSMZzM6Y9cbUCNYLK4rh6f2sMCeW5KmEpGa6A5nK2nAP8n+ljkIMVVXMN884jO4JXg==, tarball: file:vendor/kinyo-being-0.10.0-alpha.29.tgz}
+    version: 0.10.0-alpha.29
     engines: {node: '>=22.18'}
     hasBin: true
     bundledDependencies:
@@ -3937,7 +3937,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.28.tgz': {}
+  '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.29.tgz': {}
 
   '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.19.tgz(react@19.3.1)':
     dependencies:

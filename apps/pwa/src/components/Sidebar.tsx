@@ -2,7 +2,7 @@ import { Column, component, Row, ScrollView, Text, View, Input, UnreadBadge, typ
 import { Network, Plus, Users } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
-import { parseLocalSession } from '../sessions'
+import { parseA2ASession, parseLocalSession } from '../sessions'
 import type { SessionSummary } from '@friday/schema'
 import { agentSeed } from '../personal'
 import { palette, SANS, themeOf } from '../theme'
@@ -277,7 +277,13 @@ function rows(chat: Chat, now: Date): Row[] {
         ...extra.map(({ item, session }) => localRow(item, chat, now, id, session)),
       ]
   }
-  const a2a = chat.unified.items.value.filter((item) => item.kind === 'a2a')
+  const a2aBySession = new Map<string, SessionSummary>()
+  for (const item of chat.unified.items.value) {
+    if (item.kind !== 'a2a') continue
+    const key = parseA2ASession(item.id)?.session ?? item.id
+    if (!a2aBySession.has(key)) a2aBySession.set(key, item)
+  }
+  const a2a = [...a2aBySession.values()]
   const attached = new Set<string>()
   for (const item of a2a) {
     const observers = new Set(
@@ -293,7 +299,8 @@ function rows(chat: Chat, now: Date): Row[] {
     for (const actor of actors.values()) {
       const parent =
         top.find((row) => matches(actor, row)) ?? top.find((row) => row.type === 'agent')!
-      const key = `${parent.actorId}:${item.id}`
+      const underlying = parseA2ASession(item.id)?.session ?? item.id
+      const key = `${parent.actorId}:${underlying}`
       if (attached.has(key)) continue
       attached.add(key)
       ;(parent.children ??= []).push(

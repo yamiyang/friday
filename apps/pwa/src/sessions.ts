@@ -26,6 +26,21 @@ export function parseLocalSession(id: string) {
   return { agentId: rest.slice(0, at), session: rest.slice(at + 1) }
 }
 
+export function parseA2ASession(id: string) {
+  if (!id.startsWith('a2a:')) return
+  const rest = id.slice(4)
+  const at = rest.indexOf(':')
+  if (at <= 0 || at === rest.length - 1) return
+  try {
+    return {
+      beingName: decodeURIComponent(rest.slice(0, at)),
+      session: decodeURIComponent(rest.slice(at + 1)),
+    }
+  } catch {
+    return
+  }
+}
+
 /** Generic server-side session list, transcript and owner controls. */
 export function createUnifiedSessions() {
   const items = signal<SessionSummary[]>([])

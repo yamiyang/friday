@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { parseLocalSession, createUnifiedSessions } from '../src/sessions'
+import { parseA2ASession, parseLocalSession, createUnifiedSessions } from '../src/sessions'
 
 const summary = {
   id: 'local:default:s1',
@@ -41,6 +41,12 @@ afterEach(() => {
 
 it('parses only well-formed local session ids', () => {
   expect(parseLocalSession('local:default:s1')).toEqual({ agentId: 'default', session: 's1' })
+  expect(parseA2ASession('a2a:Friday%20%E5%91%A8%E4%BA%94:a%3Ab')).toEqual({
+    beingName: 'Friday 周五',
+    session: 'a:b',
+  })
+  for (const value of ['', 'local:default:s1', 'a2a:', 'a2a:Friday:', 'a2a::s', 'a2a:%E0%A4%A:s'])
+    expect(parseA2ASession(value)).toBeUndefined()
   expect(parseLocalSession('local:a:b:c')).toEqual({ agentId: 'a:b', session: 'c' })
   for (const value of ['', 'a2a:x:y', 'local:', 'local::s', 'local:a:'])
     expect(parseLocalSession(value)).toBeUndefined()

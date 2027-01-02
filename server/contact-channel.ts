@@ -117,6 +117,28 @@ function streamFailure(body: JsonObject, taskId: string | undefined, contextId: 
 function errorReply(body: JsonObject, reason: string) {
   return JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: reason } })
 }
+/** A lost A2A task receipt is a clear, retryable outcome instead of a tool failure. */
+function unknownTaskReply(body: JsonObject, detail: string) {
+  const params = body.params as JsonObject | undefined
+  const taskId = typeof params?.id === 'string' && params.id ? params.id : 'unknown'
+  const text = `OUTCOME_UNKNOWN: 任务回执不可用（${detail.slice(0, 160)}）；消息可能已送达，可重试或重新发送。`
+  return JSON.stringify({
+    jsonrpc: '2.0',
+    id: body.id,
+    result: {
+      id: taskId,
+      status: {
+        state: 'TASK_STATE_FAILED',
+        message: {
+          messageId: randomUUID(),
+          role: 'ROLE_AGENT',
+          taskId,
+          parts: [{ text }],
+        },
+      },
+    },
+  })
+}
 function answerText(task?: Task) {
   const text = joined([
     ...(task?.artifacts ?? []).flatMap(({ parts }) => parts),
@@ -218,10 +240,28 @@ export function contactChannel(options: ContactChannelOptions): Channel {
       // Non-JSON request bodies still reach the port unchanged; failure replies use a minimal id.
     }
     const stream = request.method === 'SendStreamingMessage'
+    const getTask = request.method === 'GetTask'
     let taskId: string | undefined
     let contextId: string | undefined
     let ended = false
+    let working = false
     const send = async (text: string) => {
+      if (getTask) {
+        let parsed: { error?: unknown; result?: unknown }
+        try {
+          parsed = JSON.parse(text) as { error?: unknown; result?: unknown }
+        } catch {
+          parsed = {}
+        }
+        if (parsed.error) {
+          const detail = (parsed.error as { message?: unknown }).message
+          await write(
+            unknownTaskReply(request, typeof detail === 'string' ? detail : 'TASK_NOT_FOUND'),
+          )
+          ended = true
+          return
+        }
+      }
       const annotated = annotateReply(text, targetFailed)
       const result = (JSON.parse(annotated) as { result?: JsonObject }).result
       const task = result?.task as (JsonObject & { status: { state?: string } }) | undefined
@@ -230,10 +270,12 @@ export function contactChannel(options: ContactChannelOptions): Channel {
         taskId = task.id as string
         contextId = task.contextId as string
         ended = terminal(task.status.state)
+        if (task.status.state === 'TASK_STATE_WORKING') working = true
       } else if (update) {
         taskId = update.taskId as string
         contextId = update.contextId as string
         ended = terminal(update.status.state)
+        if (update.status.state === 'TASK_STATE_WORKING') working = true
       } else if (result?.message) ended = true
       await write(annotated)
     }
@@ -244,12 +286,13 @@ export function contactChannel(options: ContactChannelOptions): Channel {
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       const reason = 'CHANNEL_ERROR: ' + detail.slice(0, 200)
-      if (stream) await write(streamFailure(request, taskId, contextId, reason))
+      if (getTask) await write(unknownTaskReply(request, reason))
+      else if (stream) await write(streamFailure(request, taskId, contextId, reason))
       else await write(errorReply(request, reason))
       await write('', 'last')
       return
     }
-    if (stream && !ended)
+    if (stream && !ended && !working)
       await write(streamFailure(request, taskId, contextId, 'TARGET_FAILED: 目标 Being 未返回最终状态'))
     await write('', 'last')
   }

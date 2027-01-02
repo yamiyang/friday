@@ -293,6 +293,47 @@ export function createPersonal(
     })
   }
 
+  function a2aConversationKey(summary: SessionSummary) {
+    return (
+      summary.participants
+        .map((actor) => `${actor.kind}:${actor.name}`)
+        .sort()
+        .join('\0') +
+      '\0' +
+      summary.title
+    )
+  }
+  function mergeA2A(current: SessionSummary, next: SessionSummary): SessionSummary {
+    const participants = [...current.participants]
+    for (const actor of next.participants)
+      if (
+        !participants.some(
+          (item) =>
+            item.kind === actor.kind && (item.name === actor.name || item.id === actor.id),
+        )
+      )
+        participants.push(actor)
+    const participantIds = new Set(participants.map((actor) => actor.id))
+    const members = [...current.members]
+    for (const member of next.members)
+      if (
+        participantIds.has(member.actorId) &&
+        !members.some((item) => item.actorId === member.actorId)
+      )
+        members.push(member)
+    const rank = { idle: 0, stopped: 1, running: 2 } as const
+    return {
+      ...current,
+      title: current.title,
+      ...(current.goal || next.goal ? { goal: current.goal || next.goal } : {}),
+      participants,
+      members,
+      lastMessage: next.lastMessage || current.lastMessage,
+      unread: Math.max(current.unread, next.unread),
+      status: rank[next.status] > rank[current.status] ? next.status : current.status,
+    }
+  }
+
   async function sessions(
     res: ServerResponse,
     store: BrowserStore,
@@ -353,6 +394,13 @@ export function createPersonal(
     if (parsed.op === 'archived') {
       const archived = archivedA2A(database.db, store.owner)
       const wanted = new Set(archived.map(({ session }) => session))
+      const archivedBySession = new Map<string, string>()
+      for (const id of wanted) {
+        const parsed = parseSessionId(id)
+        if (parsed?.source === 'a2a') archivedBySession.set(parsed.session, id)
+      }
+      const seen = new Map<string, number>()
+      const archivedKeys = new Map<string, string>()
       const items: SessionSummary[] = []
       if (sessionSource) {
         for (const agent of profile.agents) {
@@ -365,7 +413,32 @@ export function createPersonal(
           for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
             if (summary.kind === 'group' || session.startsWith('group:')) continue
             const id = runtimeSessionId(agent.name, session)
-            if (wanted.has(id)) items.push({ ...summary, id })
+            const conversation =
+              summary.kind === 'a2a' ? 'conv\0' + a2aConversationKey(summary) : 'item\0' + id
+            const sessionKey = 'session\0' + session
+            const match =
+              summary.kind === 'a2a'
+                ? (archivedBySession.get(session) ??
+                  archivedKeys.get(conversation) ??
+                  archivedKeys.get(sessionKey))
+                : wanted.has(id)
+                  ? id
+                  : undefined
+            if (!match) continue
+            if (summary.kind === 'a2a') {
+              archivedKeys.set(conversation, match)
+              archivedKeys.set(sessionKey, match)
+            }
+            const existing = seen.get(sessionKey) ?? seen.get(conversation)
+            if (existing !== undefined) {
+              items[existing] = { ...mergeA2A(items[existing]!, summary), id: match }
+              seen.set(conversation, existing)
+              seen.set(sessionKey, existing)
+              continue
+            }
+            seen.set(conversation, items.length)
+            seen.set(sessionKey, items.length)
+            items.push({ ...summary, id: match })
           }
         }
       }
@@ -375,6 +448,11 @@ export function createPersonal(
       const items: SessionSummary[] = []
       const local = new Set<string>()
       const archived = new Set(archivedA2A(database.db, store.owner).map(({ session }) => session))
+      const archivedSessions = new Set<string>()
+      for (const id of archived) {
+        const parsed = parseSessionId(id)
+        if (parsed?.source === 'a2a') archivedSessions.add(parsed.session)
+      }
       for (const agent of profile.agents) {
         for (const item of archive(store, agent.id).list().items) {
           local.add(agent.name + '\0' + item.session)
@@ -382,6 +460,8 @@ export function createPersonal(
         }
       }
       if (sessionSource) {
+        const seenA2A = new Map<string, number>()
+        const archivedKeys = new Set<string>()
         for (const agent of profile.agents) {
           let listed: unknown
           try {
@@ -393,7 +473,25 @@ export function createPersonal(
             if (summary.kind === 'group' || session.startsWith('group:')) continue
             if (local.has(agent.name + '\0' + session)) continue
             const id = runtimeSessionId(agent.name, session)
-            if (archived.has(id)) continue
+            if (summary.kind === 'a2a') {
+              const conversation = 'conv\0' + a2aConversationKey(summary)
+              const sessionKey = 'session\0' + session
+              if (archived.has(id) || archivedSessions.has(session)) {
+                archivedKeys.add(conversation)
+                archivedKeys.add(sessionKey)
+                continue
+              }
+              if (archivedKeys.has(conversation) || archivedKeys.has(sessionKey)) continue
+              const existing = seenA2A.get(sessionKey) ?? seenA2A.get(conversation)
+              if (existing !== undefined) {
+                items[existing] = mergeA2A(items[existing]!, summary)
+                seenA2A.set(conversation, existing)
+                seenA2A.set(sessionKey, existing)
+                continue
+              }
+              seenA2A.set(conversation, items.length)
+              seenA2A.set(sessionKey, items.length)
+            } else if (archived.has(id)) continue
             items.push({ ...summary, id })
           }
         }
@@ -444,6 +542,36 @@ export function createPersonal(
       if (!sessionSource.rename) return reply(res, 503, { error: 'RENAME_UNAVAILABLE' })
       try {
         const result = await sessionSource.rename(target.beingName, target.session, parsed.title!)
+        if (result !== false) {
+          // Keep mirror sessions of the other participant(s) aligned so the unified
+          // conversation does not split into duplicates after a rename.
+          let canonical: { title: string; key: string } | undefined
+          try {
+            const listed = await sessionSource.list(target.beingName)
+            for (const { session, summary } of normalizeRuntimeSessions(listed, target.beingName)) {
+              if (session !== target.session) continue
+              canonical = { title: summary.title, key: a2aConversationKey(summary) }
+              break
+            }
+          } catch {
+            canonical = undefined
+          }
+          if (canonical) {
+            for (const other of profile.agents) {
+              if (other.name === target.beingName) continue
+              try {
+                const listed = await sessionSource.list(other.name)
+                for (const { session, summary } of normalizeRuntimeSessions(listed, other.name)) {
+                  if (summary.kind !== 'a2a') continue
+                  if (a2aConversationKey(summary) !== canonical.key) continue
+                  await sessionSource.rename(other.name, session, parsed.title!)
+                }
+              } catch {
+                // Mirror rename is best effort; the canonical session is already renamed.
+              }
+            }
+          }
+        }
         return reply(res, 200, { ok: result !== false })
       } catch {
         return reply(res, 503, { error: 'SESSION_UNAVAILABLE' })
@@ -501,11 +629,22 @@ export function createPersonal(
         const result = await sessionSource.stop(target.beingName, target.session)
         return reply(res, 200, { ok: result !== false })
       }
+      let beingName = target.beingName
+      let to = parsed.to
+      if (parsed.to && parsed.to !== 'owner') {
+        const actor = profile.agents.find(
+          (agent) => agent.id === parsed.to || agent.name === parsed.to,
+        )
+        if (actor) {
+          beingName = actor.name
+          to = actor.name
+        }
+      }
       const result = await sessionSource.interject(
-        target.beingName,
+        beingName,
         target.session,
         parsed.text!.trim(),
-        parsed.to,
+        to,
       )
       return reply(res, 200, { ok: result !== false })
     } catch {

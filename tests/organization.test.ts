@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from 'vitest'
-import { organization, organizationSchema, organizationTools } from '../server/organization'
+import { localPeers, organization, organizationSchema, organizationTools } from '../server/organization'
 import { changeBook, connectOptions, outboundAddress } from '../server/contacts'
 
 const alice = {
@@ -196,4 +196,24 @@ test('removing an organization member promotes reports and refuses the root', ()
   orphan.add(eve)
   expect(orphan.remove('eve')).toEqual({ removed: true, movedReports: 0 })
   expect(orphan.list()).toEqual([])
+})
+
+
+test('local peers are marked local only in the merged contact view', () => {
+  using db = new DatabaseSync(':memory:')
+  db.exec(organizationSchema)
+  db.exec('CREATE TABLE agents (owner TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(owner,id))')
+  const tree = organization(db, 'profile')
+  const zoe = { id: 'zoe', name: 'Zoe', kind: 'being' as const, address: 'being:' + 'd'.repeat(64) }
+  for (const member of [alice, bob, eve, kate, zoe]) tree.add(member)
+  const insert = db.prepare('INSERT INTO agents(owner,id) VALUES(?,?)')
+  for (const id of ['alice', 'bob', 'eve', 'kate', 'zoe']) insert.run('profile', id)
+  const peers = localPeers(db, 'profile', 'alice')
+  expect(peers).toEqual([
+    { id: 'd'.repeat(64), name: 'Zoe', kind: 'agent', channel: 'chat', access: 'chat', local: true, aliases: ['zoe'] },
+  ])
+  expect(localPeers(db, 'profile', 'zoe')).toMatchObject([
+    { id: 'a'.repeat(64), name: 'Alice', local: true, aliases: ['alice'] },
+  ])
+  expect(peers[0]).not.toHaveProperty('token')
 })

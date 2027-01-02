@@ -229,6 +229,96 @@ test('two Beings stream A2A through the relay without size limits or readable co
   expect(JSON.stringify(await records.query([{}], 100))).not.toContain('长文本')
 })
 
+test('a detached WORKING stream ends without a synthetic failure', async () => {
+  const [a, b] = [person(), person()]
+  const receive = vi.fn<ChannelPort['receive']>(async () =>
+    (async function* () {
+      yield task('WORKING')
+    })(),
+  )
+  const river = await being({ [b.pubkey]: 'agent' }, {}, { identity: a })
+  await being({ [a.pubkey]: 'agent' }, { receive }, { identity: b })
+  const events = await collect(
+    river.channel.call(b.pubkey, rpc('SendStreamingMessage', 'slow task'), never),
+  )
+  expect(events).toEqual([task('WORKING')])
+})
+
+test('GetTask errors become a clear OUTCOME_UNKNOWN task instead of TOOL_FAILED', async () => {
+  const [a, b] = [person(), person()]
+  const receive = vi
+    .fn<ChannelPort['receive']>()
+    .mockResolvedValueOnce(
+      JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Task not found' } }),
+    )
+    .mockResolvedValueOnce('not-json')
+    .mockResolvedValueOnce(
+      JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001 } }),
+    )
+    .mockRejectedValueOnce(Error('TASK_LOST'))
+  const river = await being({ [b.pubkey]: 'agent' }, {}, { identity: a })
+  await being({ [a.pubkey]: 'agent' }, { receive }, { identity: b })
+  const get = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'GetTask',
+    params: { id: 'lost-task', historyLength: 0 },
+  })
+  for (const expected of ['Task not found', 'Unexpected token', 'TASK_NOT_FOUND', 'TASK_LOST']) {
+    const reply = await collect(river.channel.call(b.pubkey, get, never))
+    expect(reply).toHaveLength(1)
+    expect(JSON.parse(reply[0]!)).toMatchObject({
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        id: 'lost-task',
+        status: {
+          state: 'TASK_STATE_FAILED',
+          message: { parts: [{ text: expect.stringContaining('OUTCOME_UNKNOWN:') }] },
+        },
+      },
+    })
+    expect(reply[0]).toContain(expected)
+  }
+})
+
+test('a non-stream unary request error keeps the detailed CHANNEL_ERROR reason', async () => {
+  const [a, b] = [person(), person()]
+  const receive = vi.fn<ChannelPort['receive']>().mockRejectedValueOnce(Error('BROKEN_PORT'))
+  const river = await being({ [b.pubkey]: 'agent' }, {}, { identity: a })
+  await being({ [a.pubkey]: 'agent' }, { receive }, { identity: b })
+  const reply = await collect(
+    river.channel.call(b.pubkey, JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'SendMessage', params: {} }), never),
+  )
+  expect(reply).toHaveLength(1)
+  expect(JSON.parse(reply[0]!)).toEqual({
+    jsonrpc: '2.0',
+    id: 9,
+    error: { code: -32000, message: 'CHANNEL_ERROR: BROKEN_PORT' },
+  })
+})
+
+test('a slow long A2A request and reply streams through the real relay in order', async () => {
+  const [a, b] = [person(), person()]
+  const requestText = '请求'.repeat(20000)
+  const long = '回复'.repeat(20000)
+  const receive = vi.fn<ChannelPort['receive']>(async () =>
+    (async function* () {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      yield task('WORKING')
+      yield task('COMPLETED', long)
+    })(),
+  )
+  const river = await being({ [b.pubkey]: 'agent' }, {}, { identity: a })
+  await being({ [a.pubkey]: 'agent' }, { receive }, { identity: b })
+  const body = rpc('SendStreamingMessage', requestText)
+  const events = await collect(
+    river.channel.call(b.pubkey, body, AbortSignal.timeout(15000)),
+  )
+  expect(events).toEqual([task('WORKING'), task('COMPLETED', long)])
+  expect(receive.mock.calls[0]![1]).toBe(body)
+})
+
 test('one answer and a refused request both finish the call', async () => {
   const [a, b] = [person(), person()]
   const receive = vi
@@ -241,10 +331,16 @@ test('one answer and a refused request both finish the call', async () => {
   expect(await call()).toEqual([task('COMPLETED', 'ok')])
   const refused = await call()
   expect(refused).toHaveLength(1)
-  expect(JSON.parse(refused[0]!)).toEqual({
+  expect(JSON.parse(refused[0]!)).toMatchObject({
     jsonrpc: '2.0',
     id: 1,
-    error: { code: -32000, message: 'CHANNEL_ERROR: UNKNOWN_CONTACT' },
+    result: {
+      id: 'unknown',
+      status: {
+        state: 'TASK_STATE_FAILED',
+        message: { parts: [{ text: expect.stringContaining('CHANNEL_ERROR: UNKNOWN_CONTACT') }] },
+      },
+    },
   })
 })
 

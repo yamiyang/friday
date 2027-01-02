@@ -801,14 +801,16 @@ test('deleting a conversation erases the native record even when no connection i
   expect((await g.send('default', 'fresh')).messages).toHaveLength(3)
 })
 test('a long conversation is condensed in the background without a blocking notice', async () => {
-  const f = await fixture(undefined, 64, { env: { FRIDAY_BEING_CONTEXT: '12000' } })
+  const f = await fixture(undefined, 64, { env: { FRIDAY_BEING_CONTEXT: '20000' } })
   const notes: string[] = []
   const main = (init?: RequestInit) => {
     const { messages } = JSON.parse(String(init!.body))
     const system = String(
       messages.find((message: { role?: string }) => message.role === 'system')?.content ?? '',
     )
-    return !system.startsWith('Condense the supplied messages') && !system.startsWith('Shorten this note.')
+    return (
+      !system.includes('Condense the supplied messages') && !system.includes('Shorten this note.')
+    )
   }
   f.transport.mockImplementation(async (_url, init) => {
     const { messages } = JSON.parse(String(init!.body))
@@ -953,6 +955,146 @@ test('memo policy is a real system instruction and memo titles enforce 200 code 
     notes: '',
   })
   memoDb.close()
+})
+
+test('memo tools isolate sessions, share scope being and reject cross-session access', async () => {
+  const f = await fixture()
+  const other = randomUUID()
+  const ask = async (sessionId: string, message: string) => {
+    const res = await f.post('/local/default/v1/run', { session: sessionId, message })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('"type":"done"')
+    return JSON.parse(String(f.transport.mock.calls.at(-1)![1]!.body)) as {
+      messages: { role?: string; content?: string }[]
+    }
+  }
+  const toolResult = (body: { messages: { role?: string; content?: string }[] }) =>
+    JSON.parse(String(body.messages.at(-1)?.content))
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_add', { title: '当前任务', notes: '说明' }))
+    .mockResolvedValueOnce(answer('added current'))
+  await ask(session, 'add current memo')
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_add', { title: '全局任务', notes: '共享', scope: 'being' }))
+    .mockResolvedValueOnce(answer('added global'))
+  await ask(other, 'add global memo')
+  const memoDb = new DatabaseSync(join(f.files.root, '.friday', 'being', 'memo.sqlite'))
+  const rows = memoDb
+    .prepare('SELECT id,title,scope,session_id FROM memos ORDER BY rowid')
+    .all() as { id: string; title: string; scope: string; session_id: string | null }[]
+  expect(rows).toMatchObject([
+    { title: '当前任务', scope: 'session', session_id: session },
+    { title: '全局任务', scope: 'being', session_id: null },
+  ])
+  const currentId = rows[0]!.id
+  const globalId = rows[1]!.id
+
+  // Default list is session-only; scope all is current + being global, never another session.
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_list', {}))
+    .mockResolvedValueOnce(answer('listed other session'))
+  const otherDefault = toolResult(await ask(other, 'list other default'))
+  expect(JSON.stringify(otherDefault)).not.toContain('当前任务')
+  expect(JSON.stringify(otherDefault)).not.toContain('全局任务')
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_list', { scope: 'all' }))
+    .mockResolvedValueOnce(answer('listed other all'))
+  const otherAll = JSON.stringify(toolResult(await ask(other, 'list other all')))
+  expect(otherAll).toContain('全局任务')
+  expect(otherAll).not.toContain('当前任务')
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_list', { scope: 'all' }))
+    .mockResolvedValueOnce(answer('listed current all'))
+  const currentAll = JSON.stringify(toolResult(await ask(session, 'list current all')))
+  expect(currentAll).toContain('当前任务')
+  expect(currentAll).toContain('全局任务')
+
+  // Cross-session access is rejected with WRONG_SESSION and leaves the memo unchanged.
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_update', { id: currentId, notes: '越权修改' }))
+    .mockResolvedValueOnce(answer('cross update'))
+  const crossUpdate = toolResult(await ask(other, 'cross update'))
+  expect(crossUpdate).toMatchObject({
+    ok: false,
+    error: { code: 'WRONG_SESSION', tool: 'memo.update', field: 'id' },
+  })
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_get', { id: currentId }))
+    .mockResolvedValueOnce(answer('cross get'))
+  const crossGet = toolResult(await ask(other, 'cross get'))
+  expect(crossGet).toMatchObject({ ok: false, error: { code: 'WRONG_SESSION', tool: 'memo.get' } })
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_get', { id: globalId }))
+    .mockResolvedValueOnce(answer('global get'))
+  expect(toolResult(await ask(other, 'global get'))).toMatchObject({ id: globalId, title: '全局任务' })
+  expect(memoDb.prepare('SELECT notes FROM memos WHERE id=?').get(currentId)).toEqual({ notes: '说明' })
+
+  // System prompt and inspect only include current-session and being-global memos.
+  f.transport.mockResolvedValueOnce(answer('other context'))
+  const otherContext = await ask(other, 'show context other')
+  expect(String(otherContext.messages[0]!.content)).toContain('全局任务')
+  expect(String(otherContext.messages[0]!.content)).not.toContain('当前任务')
+  f.transport.mockResolvedValueOnce(answer('current context'))
+  const currentContext = await ask(session, 'show context current')
+  expect(String(currentContext.messages[0]!.content)).toContain('当前任务')
+  expect(String(currentContext.messages[0]!.content)).toContain('全局任务')
+  memoDb.close()
+  const lib = openLibrary(f.files.root, {}, f.files.root)
+  try {
+    expect(lib.memo.inspect('Friday', other).memos.map((memo) => memo.title)).toEqual(['全局任务'])
+    expect(lib.memo.inspect('Friday', session).memos.map((memo) => memo.title).sort()).toEqual([
+      '全局任务',
+      '当前任务',
+    ])
+  } finally {
+    lib.close()
+  }
+})
+
+test('old memo rows migrate to session or being scope', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'friday-memo-migrate-'))
+  try {
+    await mkdir(join(root, '.friday', 'being'), { recursive: true })
+    const db = new DatabaseSync(join(root, '.friday', 'being', 'memo.sqlite'))
+    db.exec(`
+      CREATE TABLE memos (
+        id TEXT PRIMARY KEY, being TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL,
+        status TEXT NOT NULL, priority INTEGER NOT NULL, due TEXT, tags TEXT NOT NULL,
+        links TEXT NOT NULL, session_id TEXT, created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL, completed_at INTEGER
+      )
+    `)
+    const insert = db.prepare(
+      'INSERT INTO memos(id,being,title,notes,status,priority,due,tags,links,session_id,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    )
+    insert.run('old-session', 'Friday', '旧会话任务', '', 'todo', 3, null, '[]', '[]', 's1', 1, 1, null)
+    insert.run('old-global', 'Friday', '旧全局任务', '', 'todo', 3, null, '[]', '[]', '', 1, 1, null)
+    insert.run('old-null', 'Friday', '旧空任务', '', 'todo', 3, null, '[]', '[]', null, 1, 1, null)
+    db.close()
+    const lib = openLibrary(root, {}, root)
+    try {
+      expect(lib.memo.list('Friday', { scope: 'session', session: 's1' }).map((m) => m.id)).toEqual([
+        'old-session',
+      ])
+      expect(lib.memo.list('Friday', { scope: 'being' }).map((m) => m.id).sort()).toEqual([
+        'old-global',
+        'old-null',
+      ])
+      expect(lib.memo.list('Friday', { scope: 'all', session: 's1' })).toHaveLength(3)
+      expect(lib.memo.list('Friday', { scope: 'session', session: 'other' })).toEqual([])
+    } finally {
+      lib.close()
+    }
+    const check = new DatabaseSync(join(root, '.friday', 'being', 'memo.sqlite'))
+    expect(check.prepare('SELECT id,scope,session_id FROM memos ORDER BY id').all()).toEqual([
+      { id: 'old-global', scope: 'being', session_id: null },
+      { id: 'old-null', scope: 'being', session_id: null },
+      { id: 'old-session', scope: 'session', session_id: 's1' },
+    ])
+    check.close()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('an interrupted turn keeps its tool result in the next request context', async () => {
@@ -2606,6 +2748,262 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
     expect((await post(invalid)).status).toBe(400)
 })
 
+test('unified sessions dedupe an A2A session listed by both participants and keep canonical actions', async () => {
+  const sid = randomUUID()
+  const sid2 = randomUUID()
+  const sid3 = randomUUID()
+  const sid4 = randomUUID()
+  let mirrorTitle = '镜像会话'
+  const runtimeList = vi.fn(async (name: string) => ({
+    items:
+      name === 'Friday'
+        ? [
+            {
+              session: sid,
+              title: '周五视角',
+              kind: 'a2a',
+              participants: [
+                { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+                { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+              ],
+              members: [
+                { actorId: 'default', role: 'participant' },
+                { actorId: friend.id, role: 'participant' },
+              ],
+              lastMessage: 'old',
+              unread: 1,
+              status: 'idle',
+            },
+            {
+              session: sid2,
+              title: '只有周五有消息',
+              kind: 'a2a',
+              participants: [
+                { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+                { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+              ],
+              members: [],
+              lastMessage: 'only',
+              unread: 0,
+              status: 'running',
+            },
+            {
+              session: sid3,
+              title: mirrorTitle,
+              kind: 'a2a',
+              participants: [
+                { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+                { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+              ],
+              members: [
+                { actorId: 'default', role: 'participant' },
+                { actorId: friend.id, role: 'participant' },
+              ],
+              lastMessage: 'mirror-f',
+              unread: 2,
+              status: 'idle',
+            },
+            { session: 'human-archived', kind: 'human', title: '人归档', lastMessage: 'h', unread: 0, status: 'idle' },
+            { session: 'human-plain', kind: 'human', title: '人普通', lastMessage: 'h', unread: 0, status: 'idle' },
+          ]
+        : name === 'Ivy'
+          ? [
+              {
+                session: sid,
+                title: 'Ivy 视角',
+                goal: '共享目标',
+                kind: 'a2a',
+                participants: [
+                  { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+                  { kind: 'agent', id: 'extra', name: 'Extra', principalId: 'owner' },
+                ],
+                members: [
+                  { actorId: friend.id, role: 'participant' },
+                  { actorId: 'extra', role: 'participant' },
+                ],
+                lastMessage: 'new',
+                unread: 3,
+                status: 'running',
+                updatedAt: 200,
+              },
+              {
+                session: sid2,
+                title: 'Ivy 空消息',
+                kind: 'a2a',
+                participants: [
+                  { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+                  { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+                ],
+                members: [],
+                lastMessage: '',
+                unread: 1,
+                status: 'stopped',
+              },
+              {
+                session: sid4,
+                title: mirrorTitle,
+                kind: 'a2a',
+                participants: [
+                  { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+                  { kind: 'agent', id: 'friday-pub', name: 'Friday', principalId: 'owner' },
+                ],
+                members: [
+                  { actorId: friend.id, role: 'participant' },
+                  { actorId: 'friday-pub', role: 'participant' },
+                ],
+                lastMessage: 'mirror-i',
+                unread: 4,
+                status: 'running',
+              },
+            ]
+          : [],
+  }))
+  const runtimeRead = vi.fn(async (name: string) => ({
+    messages: [{ id: 'm1', senderId: name, senderName: name, text: name, role: 'assistant', at: 1 }],
+  }))
+  const runtimeStop = vi.fn(async () => true)
+  const runtimeInterject = vi.fn(async () => true)
+  const rename = vi.fn(async (_name: string, id: string, title: string) => {
+    if (id === sid3 || id === sid4) mirrorTitle = title
+    return true
+  })
+  const f = await fixture(undefined, 64, {
+    sessionRuntime: { list: runtimeList, read: runtimeRead, stop: runtimeStop, interject: runtimeInterject, rename },
+  })
+  expect((await f.create(friend)).status).toBe(200)
+  const path = home + 'sessions'
+  const post = (body: unknown) => f.post(path, body)
+  const rawDb = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+  const owner = (rawDb.prepare('SELECT owner FROM agents LIMIT 1').get() as { owner: string }).owner
+  rawDb.prepare('INSERT INTO archived_a2a(owner,session_id,archived_at) VALUES(?,?,?)').run(owner, 'a2a:Friday:human-archived', 1)
+  rawDb.prepare('INSERT INTO archived_a2a(owner,session_id,archived_at) VALUES(?,?,?)').run(owner, 'local:bad', 1)
+  rawDb.close()
+  const list = await (await post({ op: 'list' })).json()
+  const a2a = list.items.filter((item: { kind: string }) => item.kind === 'a2a')
+  expect(a2a).toHaveLength(3)
+  expect(list.items.find((item: { title: string }) => item.title === '人普通')).toMatchObject({
+    id: 'a2a:Friday:human-plain',
+  })
+  expect(list.items.some((item: { title: string }) => item.title === '人归档')).toBe(false)
+  expect(a2a.find((item: { title: string }) => item.title === '周五视角')).toMatchObject({
+    id: `a2a:Friday:${sid}`,
+    goal: '共享目标',
+    unread: 3,
+    status: 'running',
+    lastMessage: 'new',
+  })
+  expect(a2a.find((item: { title: string }) => item.title === '周五视角').participants).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'default' }),
+      expect.objectContaining({ id: friend.id }),
+      expect.objectContaining({ id: 'extra' }),
+    ]),
+  )
+  expect(a2a.find((item: { title: string }) => item.title === '周五视角').members).toHaveLength(3)
+  expect(a2a.find((item: { title: string }) => item.title === '只有周五有消息')).toMatchObject({
+    id: `a2a:Friday:${sid2}`,
+    lastMessage: 'only',
+    status: 'running',
+    unread: 1,
+  })
+  const mirror = a2a.find((item: { title: string }) => item.title === '镜像会话')
+  expect(mirror).toMatchObject({
+    id: `a2a:Friday:${sid3}`,
+    lastMessage: 'mirror-i',
+    status: 'running',
+    unread: 4,
+  })
+  expect(mirror.participants).toHaveLength(2)
+  expect(mirror.participants.map((actor: { name: string }) => actor.name).sort()).toEqual(['Friday', 'Ivy'])
+  expect(mirror.members).toHaveLength(2)
+  expect(await (await post({ op: 'rename', session: `a2a:Friday:${sid3}`, title: '镜像改名' })).json()).toEqual({ ok: true })
+  expect(rename).toHaveBeenCalledWith('Friday', sid3, '镜像改名')
+  expect(rename).toHaveBeenCalledWith('Ivy', sid4, '镜像改名')
+  expect((await (await post({ op: 'list' })).json()).items.filter((item: { title: string }) => item.title === '镜像改名')).toHaveLength(1)
+  expect(await (await post({ op: 'read', session: `a2a:Friday:${sid}` })).json()).toMatchObject({
+    messages: [{ text: 'Friday' }],
+  })
+  expect(runtimeRead).toHaveBeenCalledWith('Friday', sid)
+  expect(await (await post({ op: 'rename', session: `a2a:Friday:${sid}`, title: '统一' })).json()).toEqual({ ok: true })
+  expect(rename).toHaveBeenCalledWith('Friday', sid, '统一')
+  expect(await (await post({ op: 'stop', session: `a2a:Friday:${sid}` })).json()).toEqual({ ok: true })
+  expect(runtimeStop).toHaveBeenCalledWith('Friday', sid)
+  expect(await (await post({ op: 'interject', session: `a2a:Friday:${sid}`, text: 'hi ivy', to: friend.id })).json()).toEqual({ ok: true })
+  expect(runtimeInterject).toHaveBeenCalledWith('Ivy', sid, 'hi ivy', 'Ivy')
+  expect(await (await post({ op: 'interject', session: `a2a:Friday:${sid}`, text: 'hi friday', to: 'default' })).json()).toEqual({ ok: true })
+  expect(runtimeInterject).toHaveBeenCalledWith('Friday', sid, 'hi friday', 'Friday')
+  expect(await (await post({ op: 'archive', session: `a2a:Friday:${sid}` })).json()).toEqual({ ok: true })
+  const hidden = await (await post({ op: 'list' })).json()
+  expect(hidden.items.filter((item: { kind: string }) => item.kind === 'a2a').map((item: { id: string }) => item.id).sort()).toEqual([
+    `a2a:Friday:${sid2}`,
+    `a2a:Friday:${sid3}`,
+  ].sort())
+  const archived = await (await post({ op: 'archived' })).json()
+  expect(archived.items).toHaveLength(2)
+  expect(archived.items.find((item: { title: string }) => item.title === '周五视角')).toMatchObject({ id: `a2a:Friday:${sid}`, unread: 3, status: 'running', lastMessage: 'new' })
+  expect(archived.items.find((item: { title: string }) => item.title === '人归档')).toMatchObject({ id: 'a2a:Friday:human-archived' })
+  expect(await (await post({ op: 'unarchive', session: `a2a:Friday:${sid}` })).json()).toEqual({ ok: true })
+  expect((await (await post({ op: 'list' })).json()).items.filter((item: { kind: string }) => item.kind === 'a2a')).toHaveLength(3)
+  // Archiving the canonical mirror session also hides the other participant's mirror.
+  expect(await (await post({ op: 'archive', session: `a2a:Friday:${sid3}` })).json()).toEqual({ ok: true })
+  expect((await (await post({ op: 'list' })).json()).items.filter((item: { kind: string }) => item.kind === 'a2a')).toHaveLength(2)
+  expect(await (await post({ op: 'unarchive', session: `a2a:Friday:${sid3}` })).json()).toEqual({ ok: true })
+  expect((await (await post({ op: 'list' })).json()).items.filter((item: { kind: string }) => item.kind === 'a2a')).toHaveLength(3)
+})
+
+test('unified rename tolerates canonical list failure and mirror rename errors', async () => {
+  const rename = vi.fn(async (name: string) => {
+    if (name === 'Ivy') throw Error('MIRROR_DOWN')
+    return true
+  })
+  const list = vi.fn(async () => ({ items: [] }))
+  const f = await fixture(undefined, 64, {
+    sessionRuntime: {
+      list,
+      read: vi.fn(async () => ({ messages: [] })),
+      stop: vi.fn(async () => true),
+      interject: vi.fn(async () => true),
+      rename,
+    },
+  })
+  expect((await f.create(friend)).status).toBe(200)
+  const post = (body: unknown) => f.post(home + 'sessions', body)
+  list.mockRejectedValueOnce(Error('LIST_DOWN'))
+  expect(await (await post({ op: 'rename', session: 'a2a:Friday:s1', title: '第一次' })).json()).toEqual({ ok: true })
+  expect(rename).toHaveBeenCalledWith('Friday', 's1', '第一次')
+  list
+    .mockResolvedValueOnce({
+      items: [
+        {
+          session: 's1',
+          title: 'Old',
+          kind: 'a2a',
+          participants: [
+            { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+            { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      items: [
+        { session: 'h1', kind: 'human', title: '普通' },
+        {
+          session: 's2',
+          title: 'Old',
+          kind: 'a2a',
+          participants: [
+            { kind: 'agent', id: friend.id, name: 'Ivy', principalId: 'owner' },
+            { kind: 'agent', id: 'friday-pub', name: 'Friday', principalId: 'owner' },
+          ],
+        },
+      ],
+    })
+  expect(await (await post({ op: 'rename', session: 'a2a:Friday:s1', title: '第二次' })).json()).toEqual({ ok: true })
+  expect(rename).toHaveBeenCalledWith('Friday', 's1', '第二次')
+  expect(rename).toHaveBeenCalledWith('Ivy', 's2', '第二次')
+})
+
 test('unified sessions rename runtime sessions and report availability', async () => {
   const rename = vi.fn(async (_name: string, _session: string, _title: string): Promise<unknown> => true)
   const f = await fixture(undefined, 64, {
@@ -3101,7 +3499,7 @@ test('deleting a Being calls the real Being runtime through IPC and refreshes ma
     expect((await f.create(friend)).status).toBe(200)
     expect((await f.create(second)).status).toBe(200)
     const lib = openLibrary(files.root, {}, files.root)
-    lib.memo.add(friend.name, { title: 'delete me' })
+    lib.memo.add(friend.name, { title: 'delete me', scope: 'being' })
     expect(lib.list().map((identity) => identity.name)).toContain(friend.name)
     lib.close()
     const response = await f.request('/local/v1/being/' + friend.id, {
@@ -3118,7 +3516,7 @@ test('deleting a Being calls the real Being runtime through IPC and refreshes ma
     })
     const after = openLibrary(files.root, {}, files.root)
     expect(after.list().map((identity) => identity.name)).not.toContain(friend.name)
-    expect(after.memo.list(friend.name)).toEqual([])
+    expect(after.memo.list(friend.name, { scope: 'all', session: 'inspection' })).toEqual([])
     after.close()
     const state = await (await f.post(home + 'state', {})).json()
     expect(state.agents.map((agent: { id: string }) => agent.id)).toEqual(['default', second.id])

@@ -121,15 +121,17 @@ export function organization(db: DatabaseSync, owner: string) {
 
 /** The paired device may exchange chat with its own Beings, independent of reporting edges. */
 export function localPeers(db: DatabaseSync, owner: string, self: string): Person[] {
-  return db
+  const rows = db
     .prepare(
-      `SELECT substr(m.address,7) AS id,m.name,'agent' AS kind,
+      `SELECT substr(m.address,7) AS id,m.id AS alias,m.name,'agent' AS kind,
       'chat' AS channel,'chat' AS access
     FROM organization_members m JOIN agents a ON a.owner=m.owner AND a.id=m.id
     WHERE m.owner=? AND m.id<>? AND m.kind='being' AND m.address LIKE 'being:%'
     ORDER BY m.id`,
     )
-    .all(owner, self) as unknown as Person[]
+    .all(owner, self) as unknown as (Omit<Person, 'local' | 'aliases'> & { alias: string })[]
+  // Local peers are marked only in the in-memory contact view; contact books never store it.
+  return rows.map(({ alias, ...row }) => ({ ...row, local: true, aliases: [alias] })) as unknown as Person[]
 }
 
 /** Match the exact local Being address against the sender's current direct reports. */

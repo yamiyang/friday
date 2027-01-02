@@ -46,15 +46,33 @@ it('renders one A2A session under each participant without duplicate ids and ope
       ],
       members: [], lastMessage: 'hi', unread: 0, status: 'idle',
     },
+    {
+      id: 'a2a:malformed', kind: 'a2a', title: '畸形话题',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' },
+        { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'self' },
+      ],
+      members: [], lastMessage: 'hi', unread: 0, status: 'idle',
+    },
+    {
+      id: 'a2a:Ivy:s1', kind: 'a2a', title: '重复话题',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' },
+        { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'self' },
+      ],
+      members: [], lastMessage: 'hi', unread: 0, status: 'idle',
+    },
   ]
   await expect.poll(() => document.querySelectorAll('button').length).toBeGreaterThan(0)
   const { all, click } = await import('./canvas')
   expect(all('button', '共同话题')).toHaveLength(0)
+  expect(all('button', '重复话题')).toHaveLength(0)
   await click('展开子会话', 0)
   await click('展开子会话', 0)
   await expect.poll(() => all('button', '共同话题')[0]?.getBoundingClientRect().height ?? 0).toBeGreaterThan(20)
   const subs = all('button', '共同话题')
   expect(subs).toHaveLength(2)
+  expect(all('button', '畸形话题')).toHaveLength(2)
   const canvas = (await import('./canvas')).canvasOf('stage')
   const cb = canvas.getBoundingClientRect()
   for (const [index, el] of subs.entries()) {

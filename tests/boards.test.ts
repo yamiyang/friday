@@ -341,10 +341,12 @@ test('the memory card shows active memos from memo.sqlite and hides done, archiv
   const lib = openLibrary(f.root, {}, f.root)
   try {
     lib.memo.add('Friday', { title: '手头任务', notes: '整理议题', priority: 1, due: '2027-01-03', sessionId: session })
-    const done = lib.memo.add('Friday', { title: '已完成任务', notes: '', status: 'done' })
-    const archived = lib.memo.add('Friday', { title: '已归档任务', notes: '' })
+    const done = lib.memo.add('Friday', { title: '已完成任务', notes: '', status: 'done', sessionId: session })
+    const archived = lib.memo.add('Friday', { title: '已归档任务', notes: '', sessionId: session })
     lib.memo.archive('Friday', archived.id)
-    lib.memo.add('Other', { title: '别的 Being 的任务', notes: '' })
+    lib.memo.add('Other', { title: '别的 Being 的任务', notes: '', scope: 'being' })
+    lib.memo.add('Friday', { title: '全局任务', notes: '共享', scope: 'being' })
+    lib.memo.add('Friday', { title: '别的会话任务', notes: '', sessionId: randomUUID() })
     expect(done.status).toBe('done')
   } finally {
     lib.close()
@@ -355,13 +357,14 @@ test('the memory card shows active memos from memo.sqlite and hides done, archiv
     { being: 'Friday', title: '已完成任务', status: 'done' },
     { being: 'Friday', title: '已归档任务', status: 'archived' },
     { being: 'Other', title: '别的 Being 的任务', status: 'todo' },
+    { being: 'Friday', title: '全局任务', status: 'todo' },
+    { being: 'Friday', title: '别的会话任务', status: 'todo' },
   ])
   memoDb.close()
   const filled = await fetchBoards()
   expect(filled.open.data.being).not.toHaveProperty('memos')
   expect(filled.own.data.being.memos).toEqual([
-    {
-      id: expect.any(String),
+    expect.objectContaining({
       title: '手头任务',
       notes: '整理议题',
       status: 'todo',
@@ -369,17 +372,34 @@ test('the memory card shows active memos from memo.sqlite and hides done, archiv
       due: '2027-01-03',
       tags: [],
       session_id: session,
-      updated_at: expect.any(Number),
-    },
+    }),
+    expect.objectContaining({
+      title: '全局任务',
+      notes: '共享',
+      status: 'todo',
+      session_id: null,
+    }),
   ])
   const view = JSON.stringify(renderCard(memoryCard, { public: filled.open.data, session: filled.own.data }))
-  expect(view).toContain('手头备忘 · 1')
+  expect(view).toContain('手头备忘 · 2')
   expect(view).toContain('手头任务')
   expect(view).toContain('todo · P1')
   expect(view).toContain('截止 2027-01-03')
+  expect(view).toContain('全局任务')
   expect(view).not.toContain('已完成任务')
   expect(view).not.toContain('已归档任务')
   expect(view).not.toContain('别的 Being 的任务')
+  expect(view).not.toContain('别的会话任务')
+  const other = await f.post('/local/v1/boards', { agent: 'default', session: randomUUID() })
+  const [otherOpen, otherOwn] = (await other.json()).boards as Line[]
+  expect(otherOwn!.board.data.being.memos).toEqual([
+    expect.objectContaining({ title: '全局任务', session_id: null }),
+  ])
+  const otherView = JSON.stringify(renderCard(memoryCard, { public: otherOpen!.board.data, session: otherOwn!.board.data }))
+  expect(otherView).toContain('手头备忘 · 1')
+  expect(otherView).toContain('全局任务')
+  expect(otherView).not.toContain('整理议题')
+  expect(otherView).not.toContain('别的会话任务')
 })
 
 test('every supplied card is valid and shows a real Being without a gap', async () => {
