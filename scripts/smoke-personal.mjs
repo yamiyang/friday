@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -72,8 +73,54 @@ const provider = createServer(async (req, res) => {
         return { session: human.id, before: '' }
       })()
     : { cursor: '' }
+  const memoTask = last.content === 'memo task'
+  const memoResume = last.content === 'memo resume'
+  const memoFinish = last.content === 'memo finish'
+  const memoId = JSON.stringify(messages).match(/memo:([0-9a-f-]{36})/)?.[1]
   const command = commands.get(last.content)
-  const message = command
+  const message = memoTask
+    ? {
+        tool_calls: [
+          {
+            id: 'memo1',
+            type: 'function',
+            function: {
+              name: 'memo_add',
+              arguments: JSON.stringify({
+                title: 'Plan weekend trip',
+                notes: 'Train to Suzhou',
+                status: '',
+                priority: '4',
+                due: '',
+                tags: '',
+                links: '',
+                session_id: '',
+              }),
+            },
+          },
+        ],
+      }
+    : memoResume
+      ? {
+          tool_calls: [
+            {
+              id: 'memo2',
+              type: 'function',
+              function: { name: 'memo_list', arguments: JSON.stringify({ status: '', tag: '', limit: '' }) },
+            },
+          ],
+        }
+      : memoFinish
+        ? {
+            tool_calls: [
+              {
+                id: 'memo3',
+                type: 'function',
+                function: { name: 'memo_done', arguments: JSON.stringify({ id: memoId }) },
+              },
+            ],
+          }
+        : command
     ? {
         tool_calls: [
           {
@@ -97,14 +144,25 @@ const provider = createServer(async (req, res) => {
           ],
         }
       : {
-          content: historyRead
-            ? 'Found the private greeting'
-            : 'Local answer ' + calls.length,
+          content:
+            last.role === 'tool' && String(previousTool ?? '').startsWith('memo_')
+              ? 'Memo ' + previousTool + ' done'
+              : historyRead
+                ? 'Found the private greeting'
+                : 'Local answer ' + calls.length,
         }
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(
     JSON.stringify({
-      choices: [{ finish_reason: command || memory || sessionTool ? 'tool_calls' : 'stop', message }],
+      choices: [
+        {
+          finish_reason:
+            command || memory || sessionTool || memoTask || memoResume || memoFinish
+              ? 'tool_calls'
+              : 'stop',
+          message,
+        },
+      ],
       usage: { completion_tokens: 3, prompt_tokens: 20 },
     }),
   )
@@ -504,11 +562,50 @@ try {
       const history = JSON.parse(calls[20].body.messages.at(-1).content)
       assert(history.messages.some((item) => item.role === 'user' && item.text === 'Private hello'))
       console.log('PASS  Native Being reads its private inbox from another Chat conversation')
+      // Memo working memory through the real page, model loop, Being runtime and SQLite store.
+      const memoStart = calls.length
+      await submit(page, '消息', 'memo task')
+      await message(page, 'Memo memo_add done').waitFor()
+      const memoTaskCall = calls.slice(memoStart).find((call) =>
+        call.body.messages.some((item) => item.role === 'user' && item.content === 'memo task'),
+      )
+      assert(memoTaskCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('MEMO POLICY')))
+      assert(memoTaskCall.body.tools.some((tool) => tool.function.name === 'memo_add'))
+      assert(calls.slice(memoStart).some((call) => call.body.messages.some((item) => item.role === 'assistant' && item.tool_calls?.some((tool) => tool.function.name === 'memo_add'))))
+      const memoFile = join(scratch, '.friday', 'being', 'memo.sqlite')
+      const memoDb = new DatabaseSync(memoFile)
+      const rows = () => memoDb.prepare("SELECT id,being,status,title FROM memos WHERE title='Plan weekend trip'").all()
+      assert.equal(rows().length, 1)
+      assert.equal(rows()[0].status, 'todo')
+
+      const resumeStart = calls.length
+      await submit(page, '消息', 'memo resume')
+      await message(page, 'Memo memo_list done').waitFor()
+      const resumeCall = calls.slice(resumeStart).find((call) =>
+        call.body.messages.some((item) => item.role === 'user' && item.content === 'memo resume'),
+      )
+      assert(resumeCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('MEMO POLICY')))
+      assert(resumeCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('memo:')))
+      assert(calls.slice(resumeStart).some((call) => call.body.messages.some((item) => item.role === 'assistant' && item.tool_calls?.some((tool) => tool.function.name === 'memo_list'))))
+
+      const finishStart = calls.length
+      await submit(page, '消息', 'memo finish')
+      await message(page, 'Memo memo_done done').waitFor()
+      assert(calls.slice(finishStart).some((call) => call.body.messages.some((item) => item.role === 'assistant' && item.tool_calls?.some((tool) => tool.function.name === 'memo_done'))))
+      assert.equal(rows()[0].status, 'done')
+      memoDb.close()
+      const traceDb = new DatabaseSync(join(scratch, '.friday', 'being', 'lifecycle.sqlite'))
+      const traceTypes = traceDb.prepare("SELECT DISTINCT type FROM lifecycle_events_v1 WHERE being='Friday' AND type LIKE 'memo.%'").all().map((row) => row.type)
+      traceDb.close()
+      assert(traceTypes.includes('memo.add'))
+      assert(traceTypes.includes('memo.done'))
+      console.log('PASS  Real Chat page memo flow: policy/active prompt, memo.add/list/done, memo.sqlite and trace')
       await row(page, 'Friday · 私信').click()
       await stopHTTP()
       await submit(page, '消息', 'Still online?')
-      await message(page, 'Local answer 22').waitFor()
+      await message(page, 'Local answer 28').waitFor()
       console.log('PASS  Encrypted round trip after the Chat process exited')
+
     },
   )
   if (process.env.CHECK_BEING_CLI) {
@@ -520,8 +617,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 23)
-    assert.deepEqual(calls[22], calls[5])
+    assert.equal(calls.length, 29)
+    assert.deepEqual(calls[28], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(
