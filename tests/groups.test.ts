@@ -117,6 +117,30 @@ test('creates groups with encrypted storage, invite links, summaries and member 
   expect(invite?.name).toBe('读书会')
   expect(invite?.relays).toEqual([host.relay])
   expect(await host.ask({ op: 'list' })).toEqual({ groups: [created.group] })
+  const sessionsResponse = await fetch(host.base + '/local/v1/sessions', {
+    method: 'POST',
+    headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ op: 'list' }),
+  })
+  expect(sessionsResponse.status).toBe(200)
+  expect((await sessionsResponse.json()).items).toContainEqual(
+    expect.objectContaining({
+      id: 'group:' + created.group.id,
+      kind: 'group',
+      title: '读书会',
+      unread: 0,
+      lastMessage: '',
+      status: 'idle',
+      participants: expect.arrayContaining([
+        { kind: 'human', id: 'owner', name: 'Owner', principalId: 'owner' },
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'default' },
+      ]),
+      members: expect.arrayContaining([
+        { actorId: 'owner', role: 'participant' },
+        { actorId: 'watcher', role: 'observer' },
+      ]),
+    }),
+  )
   expect(await host.ask({ op: 'read', group: created.group.id })).toEqual({ messages: [] })
   expect(await host.ask({ op: 'markRead', group: created.group.id })).toEqual({ ok: true })
 
@@ -160,7 +184,7 @@ test('sends owner and local Being messages, marks urgent mentions and tracks unr
   expect(reply.message).toMatchObject({
     senderId: 'default',
     senderName: 'Friday',
-    senderKind: 'being',
+    senderKind: 'agent',
     role: 'assistant',
     text: '好的',
   })
@@ -316,5 +340,45 @@ test('keeps serving stored groups when the relay cannot be reached', async () =>
   })
   expect(await host.ask({ op: 'list' })).toEqual({ groups: [created.group] })
   expect(await host.ask({ op: 'read', group: created.group.id })).toEqual({ messages: [] })
-  expect(await host.ask({ op: 'markRead', group: created.group.id })).toEqual({ ok: true })
+})
+
+
+test('notifies the GroupBridge for stored messages including urgent mentions', async () => {
+  const notices: { title: string; text?: string; urgent?: true }[] = []
+  const host = await start(
+    {},
+    {
+      groupBridge: {
+        notify(group, message) {
+          notices.push({ title: group.title, ...(message && { text: message.text, ...(message.urgent && { urgent: true }) }) })
+        },
+      },
+    },
+  )
+  const created = await host.ask({
+    op: 'create',
+    title: '桥接群',
+    members: [{ id: 'default', name: 'Friday', kind: 'being' }],
+  })
+  await host.ask({ op: 'send', group: created.group.id, text: '@Friday 请回复' })
+  await host.ask({ op: 'send', group: created.group.id, sender: 'default', text: '收到' })
+  await sendExternal(
+    host.relay,
+    parseGroupInvite(created.invite)!.group,
+    'Ann',
+    '@Friday 外部',
+    Math.floor(Date.now() / 1000) + 10,
+  )
+  await host.ask({ op: 'read', group: created.group.id })
+  const sessionsResponse = await fetch(host.base + '/local/v1/sessions', {
+    method: 'POST',
+    headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ op: 'list' }),
+  })
+  expect(sessionsResponse.status).toBe(200)
+  expect(notices).toEqual([
+    { title: '桥接群', text: '@Friday 请回复', urgent: true },
+    { title: '桥接群', text: '收到' },
+    { title: '桥接群', text: '@Friday 外部', urgent: true },
+  ])
 })

@@ -93,3 +93,52 @@ it('reports list failures without dropping previous items and validates response
   fetchMock.mockResolvedValueOnce(Response.json({ messages: [] }))
   await expect(sessions.read('x', new AbortController().signal)).resolves.toEqual([])
 })
+
+
+it('routes group sessions through the group endpoint', async () => {
+  const requests: { url: string; body: object }[] = []
+  const group = 'a'.repeat(64)
+  const groupMessage = {
+    id: 'g1',
+    groupId: group,
+    senderId: 'default',
+    senderName: 'Friday',
+    senderKind: 'agent',
+    role: 'assistant',
+    text: '群消息',
+    urgent: true,
+    at: 1700000000000,
+  }
+  setup(async (url, init) => {
+    const input = body(init)
+    requests.push({ url, body: input })
+    if (input.op === 'read') return Response.json({ messages: [groupMessage] })
+    if (input.op === 'rename')
+      return Response.json({
+        group: {
+          id: group,
+          title: 'New',
+          members: [{ id: 'owner', name: 'Owner', kind: 'human', role: 'owner' }],
+          unread: 0,
+          lastMessage: '',
+          lastAt: 0,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      })
+    return Response.json({ ok: true })
+  })
+  const sessions = createUnifiedSessions()
+  await expect(sessions.read('group:' + group)).resolves.toEqual([groupMessage])
+  await expect(sessions.stop('group:' + group)).resolves.toBe(false)
+  await expect(sessions.interject('group:' + group, 'hi')).resolves.toBe(true)
+  await expect(sessions.rename('group:' + group, 'New')).resolves.toBe(true)
+  await expect(sessions.markRead('group:' + group)).resolves.toBe(true)
+  await expect(sessions.markRead('local:default:s1')).resolves.toBe(true)
+  expect(requests).toEqual([
+    { url: '/local/v1/groups', body: { op: 'read', group } },
+    { url: '/local/v1/groups', body: { op: 'send', group, text: 'hi' } },
+    { url: '/local/v1/groups', body: { op: 'rename', group, title: 'New' } },
+    { url: '/local/v1/groups', body: { op: 'markRead', group } },
+  ])
+})

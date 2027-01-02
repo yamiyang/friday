@@ -53,7 +53,7 @@ export type GroupMessage = {
   groupId: string
   senderId: string
   senderName: string
-  senderKind: 'human' | 'being' | 'agent'
+  senderKind: 'human' | 'agent'
   role: 'user' | 'assistant'
   text: string
   urgent?: true
@@ -79,6 +79,11 @@ type StoredGroup = {
   lastAt: number
   members: GroupMember[]
   identities: Record<string, string>
+}
+
+/** Chat's hand-off point for a Being plugin: stored group messages are pushed here. */
+export interface GroupBridge {
+  notify(group: GroupSummary, message?: GroupMessage): void
 }
 
 export class GroupError extends Error {
@@ -160,6 +165,7 @@ type GroupsOptions = {
   relay: string
   origin: string
   isLocalBeing(id: string, name: string): boolean
+  bridge?: GroupBridge
   now?: () => number
   syncTimeoutMs?: number
 }
@@ -170,6 +176,7 @@ export function createGroups({
   relay,
   origin,
   isLocalBeing,
+  bridge,
   now = Date.now,
   syncTimeoutMs = 400,
 }: GroupsOptions) {
@@ -201,15 +208,18 @@ export function createGroups({
     return rows.map((row) => store.codec.open<GroupMessage>(messageLabel(id), row.payload))
   }
   function insert(message: GroupMessage) {
-    db.prepare(
-      'INSERT OR IGNORE INTO group_messages(owner,group_id,id,at,payload) VALUES(?,?,?,?,?)',
-    ).run(
-      store.owner,
-      message.groupId,
-      message.id,
-      message.at,
-      store.codec.seal(messageLabel(message.groupId), message),
-    )
+    const result = db
+      .prepare(
+        'INSERT OR IGNORE INTO group_messages(owner,group_id,id,at,payload) VALUES(?,?,?,?,?)',
+      )
+      .run(
+        store.owner,
+        message.groupId,
+        message.id,
+        message.at,
+        store.codec.seal(messageLabel(message.groupId), message),
+      )
+    return result.changes > 0
   }
   function unread(group: StoredGroup, list: readonly GroupMessage[]) {
     const row = db
@@ -235,7 +245,7 @@ export function createGroups({
     for (const [id, nsec] of Object.entries(group.identities)) {
       if (importIdentity(nsec).pubkey === message.author) {
         const member = group.members.find((item) => item.id === id)!
-        return { id: member.id, name: member.name, kind: member.kind }
+        return { id: member.id, name: member.name, kind: member.kind === 'human' ? ('human' as const) : ('agent' as const) }
       }
     }
     return {
@@ -272,12 +282,13 @@ export function createGroups({
   }
   function ingest(group: StoredGroup, message: ChatMessage) {
     const stored = toMessage(group, message)
-    insert(stored)
+    if (!insert(stored)) return
     if (stored.at > group.lastAt) {
       group.lastAt = stored.at
       group.updatedAt = now()
       save(group)
     }
+    if (bridge) bridge.notify(summary(group), stored)
   }
   function groupKey(group: StoredGroup) {
     return groupFromSecretKey(importIdentity(group.nsec).secretKey)
@@ -436,11 +447,16 @@ export function createGroups({
           { createdAt },
         )
         await publish(sealed.wraps[0]!.event)
-        const message = toMessage(group, sealed.message, member)
+        const message = toMessage(group, sealed.message, {
+          id: member.id,
+          name: member.name,
+          kind: member.kind === 'human' ? 'human' : 'agent',
+        })
         insert(message)
         group.lastAt = message.at
         group.updatedAt = now()
         save(group)
+        if (bridge) bridge.notify(summary(group), message)
         return { ok: true, message }
       }
       case 'members': {

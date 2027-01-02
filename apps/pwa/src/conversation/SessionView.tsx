@@ -8,6 +8,8 @@ import { MessageItem } from './MessageItem'
 import { Composer } from './Composer'
 import { Input } from '@kinyo/ui'
 import { sessionColors, showSenderFor } from '../lib/message-style'
+import { parseGroupSession, type GroupMessage } from '../groups'
+import { GroupAvatar } from '../components/Sidebar'
 import { dark } from '../theme'
 
 const statusLabel: Record<string, string> = {
@@ -43,6 +45,10 @@ export const SessionView = component<{
       failed.value = false
       try {
         messages.value = await chat.unified.read(session.id, current.signal)
+        if (parseGroupSession(session.id)) {
+          await chat.unified.markRead(session.id)
+          void chat.unified.refresh()
+        }
       } catch {
         if (!current.signal.aborted) failed.value = true
       } finally {
@@ -85,7 +91,7 @@ export const SessionView = component<{
         if (ok) await load()
         return ok
       } catch {
-        chat.notify('插话失败')
+        chat.notify(parseGroupSession(session.id) ? '发送失败' : '插话失败')
         return false
       }
     }
@@ -93,6 +99,7 @@ export const SessionView = component<{
       chat = currentChat
       session = currentSession
       const c = palette.value
+      const group = !!parseGroupSession(session.id)
       const names = session.participants.map((actor) => actor.name).join('、')
       const multi = showSenderFor(session.participants, session.members)
       const colors = multi
@@ -115,17 +122,21 @@ export const SessionView = component<{
             className="gap-2 items-center shrink-0"
           >
             <IconButton icon={ArrowLeft} label="返回" onClick={() => chat.open()} />
-            <Avatar
-              seed={session.id}
-              size={36}
-              shape={session.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle'}
-            />
+            {group ? (
+              <GroupAvatar participants={session.participants} size={36} />
+            ) : (
+              <Avatar
+                seed={session.id}
+                size={36}
+                shape={session.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle'}
+              />
+            )}
             <Column className="flex-1 min-w-0">
               <Line size="md" weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {title.value || session.title}
               </Line>
               <Line size="xs" color={c.muted} minWidth={0} flexShrink={1}>
-                {[names, session.goal, status, session.unread ? `${session.unread} 未读` : '']
+                {[group ? `成员：${names}` : names, session.goal, ...(group ? [] : [status]), session.unread ? `${session.unread} 未读` : '']
                   .filter(Boolean)
                   .join(' · ')}
               </Line>
@@ -142,9 +153,11 @@ export const SessionView = component<{
                 重命名
               </Button>
             )}
-            <Button small testId="session-stop" onClick={() => void stop()}>
-              停止
-            </Button>
+            {!group && (
+              <Button small testId="session-stop" onClick={() => void stop()}>
+                停止
+              </Button>
+            )}
           </Row>
           {editing.value && (
             <Row className="px-5 pb-3 gap-2 items-center shrink-0">
@@ -208,7 +221,7 @@ export const SessionView = component<{
                   createdAt: Math.floor(message.at / 1000),
                   parts: message.parts as Part[] | undefined,
                 }}
-                mine={message.senderId === 'self'}
+                mine={message.senderId === 'self' || (group && message.senderId === 'owner')}
                 senderColor={colors?.get(message.senderId)}
                 sender={
                   multi ? (
@@ -227,7 +240,8 @@ export const SessionView = component<{
                                 : message.senderName
                           })()
                         : message.senderName +
-                          (message.senderId === 'owner' ? '（owner）' : '')}
+                          (message.senderId === 'owner' ? '（owner）' : '') +
+                          (group && (message as GroupMessage).urgent ? ' · 紧急' : '')}
                     </Txt>
                   ) : undefined
                 }
@@ -237,7 +251,7 @@ export const SessionView = component<{
           <Composer
             key={'session:' + session.id}
             draft={chat.direct.draft('session:' + session.id)}
-            placeholder={session.target ? `发给 ${session.target.name}` : '以 owner 身份插话'}
+            placeholder={group ? '发消息…' : session.target ? `发给 ${session.target.name}` : '以 owner 身份插话'}
             maxLength={4096}
             sendDisabled={loading.value}
             onSend={(value) => interject(value)}

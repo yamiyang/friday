@@ -40,7 +40,7 @@ import { basename, dirname } from 'node:path'
 import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
 import { personalPlugins } from './plugins'
-import { createGroups, GroupError } from './groups'
+import { createGroups, GroupError, type GroupBridge, type GroupSummary } from './groups'
 import {
   localSessionId,
   normalizeRuntimeMessages,
@@ -66,6 +66,7 @@ export type PersonalOptions = {
   binding?: Binding
   beingHome?: string
   env?: NodeJS.ProcessEnv
+  groupBridge?: GroupBridge
 }
 const maxBody = 256 * 1024
 
@@ -96,6 +97,9 @@ function parseAgent(value: unknown): AgentProfile {
     gender: text(value.gender, 20),
     persona: text(value.persona, 2000),
   }
+}
+function isLocalBeing(profile: Profile, id: string, name: string) {
+  return profile.agents.some((agent) => agent.id === id || agent.name === name)
 }
 function lookup(profile: Profile, id: string) {
   return profile.agents.find((agent) => agent.id === id)
@@ -154,6 +158,7 @@ export function createPersonal(
     binding,
     beingHome = homedir(),
     env = process.env,
+    groupBridge,
   }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
@@ -353,6 +358,35 @@ export function createPersonal(
             items.push({ ...summary, id: runtimeSessionId(agent.name, session) })
           }
         }
+      }
+      const groupHandle = createGroups({
+        db: database.db,
+        store,
+        relay,
+        origin: launch.origin,
+        isLocalBeing: isLocalBeing.bind(null, profile),
+        ...(groupBridge && { bridge: groupBridge }),
+      })
+      const { groups } = (await groupHandle({ op: 'list' })) as { groups: GroupSummary[] }
+      for (const group of groups) {
+        items.push({
+          id: 'group:' + group.id,
+          kind: 'group',
+          title: group.title,
+          participants: group.members.map((member) => ({
+            kind: member.kind === 'human' ? 'human' : 'agent',
+            id: member.id,
+            name: member.name,
+            principalId: member.id,
+          })),
+          members: group.members.map((member) => ({
+            actorId: member.id,
+            role: member.role === 'observer' ? 'observer' : 'participant',
+          })),
+          lastMessage: group.lastMessage,
+          unread: group.unread,
+          status: 'idle',
+        })
       }
       return reply(res, 200, { items })
     }
@@ -1142,8 +1176,8 @@ export function createPersonal(
           store,
           relay,
           origin: launch.origin,
-          isLocalBeing: (id, name) =>
-            previous.agents.some((agent) => agent.id === id || agent.name === name),
+          isLocalBeing: isLocalBeing.bind(null, previous),
+          ...(groupBridge && { bridge: groupBridge }),
         })
         return reply(res, 200, await handle(body))
       } catch (error) {

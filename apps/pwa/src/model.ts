@@ -13,6 +13,7 @@ import { createUnifiedSessions } from './sessions'
 
 export type Panel =
   | '新建聊天'
+  | '新建群聊'
   | '我的邀请链接'
   | '我的资料与设置'
   | '连接 Being'

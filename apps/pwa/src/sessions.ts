@@ -2,6 +2,7 @@ import { signal } from '@kinyo/ui'
 import { SessionMessageSchema, SessionSummarySchema, type SessionMessage, type SessionSummary } from '@friday/schema'
 import { z } from 'zod'
 import { postPersonal } from './personal'
+import { markReadGroup, parseGroupSession, readGroup, renameGroup, sendGroup } from './groups'
 
 const listSchema = z.object({ items: z.array(SessionSummarySchema) })
 const readSchema = z.object({ messages: z.array(SessionMessageSchema) })
@@ -42,16 +43,31 @@ export function createUnifiedSessions() {
     }
   }
   async function read(session: string, signal?: AbortSignal): Promise<SessionMessage[]> {
+    const group = parseGroupSession(session)
+    if (group) return await readGroup(group, signal)
     return (await request({ op: 'read', session }, readSchema, signal)).messages
   }
   async function stop(session: string): Promise<boolean> {
+    if (parseGroupSession(session)) return false
     return (await request({ op: 'stop', session }, okSchema)).ok
   }
   async function interject(session: string, text: string, to?: string): Promise<boolean> {
+    const group = parseGroupSession(session)
+    if (group) return await sendGroup(group, text)
     return (await request({ op: 'interject', session, text, ...(to && { to }) }, okSchema)).ok
   }
   async function rename(session: string, title: string): Promise<boolean> {
+    const group = parseGroupSession(session)
+    if (group) {
+      await renameGroup(group, title)
+      return true
+    }
     return (await request({ op: 'rename', session, title }, okSchema)).ok
   }
-  return { items, loading, failed, refresh, read, stop, interject, rename }
+  async function markRead(session: string): Promise<boolean> {
+    const group = parseGroupSession(session)
+    if (!group) return true
+    return await markReadGroup(group)
+  }
+  return { items, loading, failed, refresh, read, stop, interject, rename, markRead }
 }

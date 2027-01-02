@@ -10,6 +10,7 @@ import { Button, CopyButton, Heading, Rule, Txt } from './components/ui'
 import { Add, Connect, Invite, Profile } from './Dialogs'
 import { OrganizationPanel } from './organization/OrganizationPanel'
 import { ContactPanel } from './ContactPanel'
+import { NewGroupDialog } from './GroupDialog'
 import type { Chat, Shell } from './model'
 import { PersonalSettings } from './PersonalSettings'
 import { narrow, palette } from './theme'
@@ -167,9 +168,14 @@ const Body = component<Props & { close: () => void }>(() => ({ chat, close }) =>
       return (
         <Column className="gap-3">
           {personal && (
-            <Button testId="new-agent" onClick={() => chat.preferences('new')}>
-              新建 Being
-            </Button>
+            <>
+              <Button testId="new-agent" onClick={() => chat.preferences('new')}>
+                新建 Being
+              </Button>
+              <Button testId="new-group" onClick={() => chat.show('新建群聊')}>
+                新建群聊
+              </Button>
+            </>
           )}
           <Add
             key={chat.invite.value}
@@ -182,6 +188,8 @@ const Body = component<Props & { close: () => void }>(() => ({ chat, close }) =>
       )
     case '我的邀请链接':
       return <Invite link={chat.direct.invite()} />
+    case '新建群聊':
+      return <NewGroupDialog chat={chat} />
     case '我的资料与设置':
       return (
         <Column className="gap-3">
