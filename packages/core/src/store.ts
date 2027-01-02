@@ -23,6 +23,8 @@ export interface ListMessagesOptions {
   limit?: number
   /** Only messages strictly older than this unix-seconds timestamp. */
   before?: number
+  /** Only messages belonging to this symmetric session id. */
+  sessionId?: string
 }
 
 export interface ConversationRecord {
@@ -147,7 +149,10 @@ export class MemoryChatStore implements ChatStore {
   }
 
   async listMessages(conversationId: string, opts?: ListMessagesOptions) {
-    const all = [...this.#messages.values()].filter((m) => m.conversationId === conversationId).sort(compareMessages)
+    const all = [...this.#messages.values()]
+      .filter((m) => m.conversationId === conversationId)
+      .filter((m) => opts?.sessionId === undefined || m.sessionId === opts.sessionId)
+      .sort(compareMessages)
     return pageMessages(all, opts).map((m) => structuredClone(m))
   }
 

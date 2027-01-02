@@ -521,3 +521,67 @@ it('keeps multiple sessions per peer and maps replies to the session of the mess
   storage.setItem(key, '[]')
   expect(alice.newSession(bob.identity.pubkey)).toBeTruthy()
 })
+
+it('shares symmetric session ids and names across both peers, including rename and legacy fallback', async () => {
+  const alice = device()
+  const bob = device()
+  let aliceState!: DirectState
+  let bobState!: DirectState
+  await alice.start((value) => {
+    aliceState = value
+  })
+  await bob.start((value) => {
+    bobState = value
+  })
+  await alice.add(bob.identity.npub, 'Bob')
+  await bob.add(alice.identity.npub, 'Alice')
+  await vi.waitFor(() => expect(aliceState.peers).toHaveLength(1))
+  await vi.waitFor(() => expect(bobState.peers).toHaveLength(1))
+  const topic = alice.newSession(bob.identity.pubkey, ' 旅行 ')
+  const first = await alice.send(bob.identity.pubkey, 'first', undefined, undefined, topic)
+  await vi.waitFor(() =>
+    expect(bobState.peers[0]!.sessions).toContainEqual(
+      expect.objectContaining({ id: topic, title: '旅行' }),
+    ),
+  )
+  expect(bobState.peers[0]!.messages.find((m) => m.id === first)).toMatchObject({
+    session: topic,
+    sessionId: topic,
+    sessionName: '旅行',
+  })
+  const reply = await bob.send(alice.identity.pubkey, 'reply', first, undefined, topic)
+  await vi.waitFor(() =>
+    expect(aliceState.peers[0]!.messages.find((m) => m.id === reply)?.session).toBe(topic),
+  )
+  alice.renameSession(bob.identity.pubkey, topic, '新名字')
+  await vi.waitFor(() =>
+    expect(aliceState.peers[0]!.sessions).toContainEqual(
+      expect.objectContaining({ id: topic, title: '新名字' }),
+    ),
+  )
+  const renamed = await alice.send(bob.identity.pubkey, 'renamed', undefined, undefined, topic)
+  await vi.waitFor(() =>
+    expect(bobState.peers[0]!.sessions).toContainEqual(
+      expect.objectContaining({ id: topic, title: '新名字' }),
+    ),
+  )
+  const replyAgain = await bob.send(alice.identity.pubkey, 'reply again', renamed, undefined, topic)
+  await vi.waitFor(() =>
+    expect(aliceState.peers[0]!.messages.find((m) => m.id === replyAgain)?.session).toBe(topic),
+  )
+  expect(bobState.peers[0]!.sessions!.filter((session) => session.id === topic)).toHaveLength(1)
+
+  const legacy = await alice.send(bob.identity.pubkey, 'legacy default')
+  await vi.waitFor(() =>
+    expect(bobState.peers[0]!.messages.find((m) => m.id === legacy)?.session).toBe('default'),
+  )
+  const fallback = await bob.send(alice.identity.pubkey, 'replyTo fallback', first)
+  await vi.waitFor(() =>
+    expect(aliceState.peers[0]!.messages.find((m) => m.id === fallback)?.session).toBe(topic),
+  )
+
+  bob.renameSession(alice.identity.pubkey, crypto.randomUUID(), '新主题')
+  expect(() => bob.renameSession(alice.identity.pubkey, topic, '   ')).toThrow(
+    'Name cannot be empty',
+  )
+})

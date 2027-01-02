@@ -17,6 +17,7 @@ import {
   signConsent,
   type ChatMessage,
   type Consent,
+  validSessionId,
   type Identity,
 } from '@friday/core'
 import { IdbChatStore } from '@friday/store-idb'
@@ -43,6 +44,8 @@ type Message = {
   consent?: ConsentMessage
   parts?: Part[]
   session?: string
+  sessionId?: string
+  sessionName?: string
 }
 /** One board for everyone, and an unrelated one for a single conversation. */
 export type BoardPair = { public: Board; session: Board }
@@ -129,19 +132,43 @@ function decoratePeers(peers: Peer[], storage: Storage, owner: string): Peer[] {
   const book = readBook(storage, owner)
   return peers.map((peer) => {
     const entry = book[peer.pubkey]
-    const sessions: DirectSession[] =
-      entry?.sessions?.length ? entry.sessions : [{ id: 'default', title: peer.name, createdAt: 0 }]
-    const messages = peer.messages.map((message) => ({
-      ...message,
-      session:
-        entry?.messages?.[message.id] ??
-        (message.replyTo ? entry?.messages?.[message.replyTo] : undefined) ??
-        (sessions.length === 1 ? sessions[0]!.id : 'default'),
-    }))
+    const sessions = new Map<string, DirectSession>()
+    for (const session of entry?.sessions ?? [])
+      sessions.set(session.id, { ...session, ...(session.id === 'default' && { title: peer.name }) })
+    if (!sessions.has('default'))
+      sessions.set('default', { id: 'default', title: peer.name, createdAt: 0 })
+    const messageSessions = new Map<string, string>()
+    const lastReceived = new Map<string, string>()
+    const messages = peer.messages.map((message) => {
+      let sessionId = validSessionId(message.sessionId) ? message.sessionId : undefined
+      if (!sessionId && entry?.messages?.[message.id]) sessionId = entry.messages[message.id]
+      if (!sessionId && message.replyTo) sessionId = messageSessions.get(message.replyTo)
+      if (!sessionId) sessionId = 'default'
+      messageSessions.set(message.id, sessionId)
+      const received = message.sessionName?.trim().slice(0, 80)
+      let session = sessions.get(sessionId)
+      if (!session) {
+        session = {
+          id: sessionId,
+          title: sessionId === 'default' ? peer.name : received || '新会话',
+          createdAt: message.time,
+        }
+        sessions.set(sessionId, session)
+        if (received) lastReceived.set(sessionId, received)
+      } else if (sessionId !== 'default' && received) {
+        const previous = lastReceived.get(sessionId)
+        if (previous === undefined) lastReceived.set(sessionId, received)
+        else if (previous !== received) {
+          session.title = received
+          lastReceived.set(sessionId, received)
+        }
+      }
+      return { ...message, session: sessionId }
+    })
     return {
       ...peer,
       messages,
-      sessions: sessions.map((session) =>
+      sessions: [...sessions.values()].map((session) =>
         session.id === 'default' ? { ...session, unread: peer.unread } : session,
       ),
     }
@@ -185,6 +212,8 @@ async function listPeers(store: IdbChatStore, owner: string): Promise<Peer[]> {
         pending: pending.has(row.id),
         consent: row.author === owner ? undefined : readMessage(row, answers),
         ...(row.parts && { parts: row.parts }),
+        ...(row.sessionId !== undefined && { sessionId: row.sessionId }),
+        ...(row.sessionName !== undefined && { sessionName: row.sessionName }),
       }))
       const unread = messages.filter((m) => !m.mine && !seen.has(m.id)).length
       return {
@@ -361,6 +390,25 @@ export class Direct {
     return id
   }
 
+  renameSession(pubkey: string, sessionId: string, name: string): void {
+    const title = name.trim().slice(0, 80)
+    if (!title) throw new Error('Name cannot be empty')
+    const book = readBook(this.#storage, this.identity.pubkey)
+    const entry = book[pubkey] ?? { sessions: [], messages: {} }
+    if (!entry.sessions.length)
+      entry.sessions.push({
+        id: 'default',
+        title: defaultTitle(this.#peers, pubkey),
+        createdAt: 0,
+      })
+    const existing = entry.sessions.find((session) => session.id === sessionId)
+    if (existing) existing.title = title
+    else entry.sessions.push({ id: sessionId, title, createdAt: Date.now() })
+    book[pubkey] = entry
+    writeBook(this.#storage, this.identity.pubkey, book)
+    this.#emit?.()
+  }
+
   async send(
     pubkey: string,
     text: string,
@@ -372,10 +420,8 @@ export class Direct {
     const client = this.#active
     if (!(await client.store.getContact(pubkey)))
       throw new Error('Accept this request before replying')
-    const result = await client.send(
-      pubkey,
-      parts?.length ? { text: text.trim() ? text : '[图片]', parts } : text,
-      { replyTo },
+    const peer = decoratePeers(this.#peers, this.#storage, this.identity.pubkey).find(
+      (value) => value.pubkey === pubkey,
     )
     const book = readBook(this.#storage, this.identity.pubkey)
     const entry = book[pubkey] ?? { sessions: [], messages: {} }
@@ -385,8 +431,26 @@ export class Direct {
         title: defaultTitle(this.#peers, pubkey),
         createdAt: 0,
       })
-    if (sessionId !== 'default' && !entry.sessions.some((session) => session.id === sessionId))
-      entry.sessions.push({ id: sessionId, title: '新会话', createdAt: Date.now() })
+    const known = peer?.sessions?.find((session) => session.id === sessionId)?.title
+    const title =
+      known ??
+      entry.sessions.find((session) => session.id === sessionId)?.title ??
+      '新会话'
+    if (sessionId !== 'default') {
+      const existing = entry.sessions.find((session) => session.id === sessionId)
+      if (existing) existing.title = title
+      else entry.sessions.push({ id: sessionId, title, createdAt: Date.now() })
+    }
+    const result = await client.send(
+      pubkey,
+      parts?.length ? { text: text.trim() ? text : '[图片]', parts } : text,
+      {
+        replyTo,
+        ...(sessionId !== 'default' && {
+          session: { id: sessionId, name: title },
+        }),
+      },
+    )
     entry.messages[result.message.id] = sessionId
     book[pubkey] = entry
     writeBook(this.#storage, this.identity.pubkey, book)

@@ -20,13 +20,20 @@ export function sealMessage(
   identity: Identity,
   recipients: string[],
   content: MessageContent,
-  opts: { createdAt: number; replyTo?: string },
+  opts: { createdAt: number; replyTo?: string; session?: { id: string; name?: string } },
 ): SealedMessage {
   const parsed = parseMessageContent(content)
   if (!parsed.ok) throw new FridayError('invalid_message', parsed.error)
   const others = [...new Set(recipients)].filter((p) => p !== identity.pubkey)
   if (others.length === 0) throw new FridayError('no_recipients', 'Message needs at least one recipient')
-  const rumor = createRumor(buildRumor(identity.pubkey, others, parsed.value, opts), identity.secretKey) as Rumor
+  const rumor = createRumor(
+    buildRumor(identity.pubkey, others, parsed.value, {
+      createdAt: opts.createdAt,
+      replyTo: opts.replyTo,
+      ...(opts.session && { sessionId: opts.session.id, sessionName: opts.session.name }),
+    }),
+    identity.secretKey,
+  ) as Rumor
   const wraps = [...others, identity.pubkey].map((recipient) => ({
     recipient,
     event: createWrap(createSeal(rumor, identity.secretKey, recipient), recipient),
@@ -45,13 +52,19 @@ export function sealGroupMessage(
   group: string,
   name: string,
   content: MessageContent,
-  opts: { createdAt: number; replyTo?: string },
+  opts: { createdAt: number; replyTo?: string; session?: { id: string; name?: string } },
 ): SealedMessage {
   const parsed = parseMessageContent(content)
   if (!parsed.ok) throw new FridayError('invalid_message', parsed.error)
   if (group === identity.pubkey) throw new FridayError('invalid_key', 'Group key cannot be your own identity')
   const rumor = createRumor(
-    buildRumor(identity.pubkey, [group], parsed.value, { ...opts, group, name: name.slice(0, 64) }),
+    buildRumor(identity.pubkey, [group], parsed.value, {
+      createdAt: opts.createdAt,
+      replyTo: opts.replyTo,
+      group,
+      name: name.slice(0, 64),
+      ...(opts.session && { sessionId: opts.session.id, sessionName: opts.session.name }),
+    }),
     identity.secretKey,
   ) as Rumor
   const message = rumorToMessage(rumor)

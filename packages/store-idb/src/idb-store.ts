@@ -24,6 +24,12 @@ export class IdbChatStore implements ChatStore {
       messages: 'id, [conversationId+createdAt+id]',
       conversations: 'id',
     })
+    this.db.version(2).stores({
+      meta: 'key',
+      contacts: 'pubkey, addedAt',
+      messages: 'id, sessionId, [conversationId+sessionId+createdAt+id], [conversationId+createdAt+id]',
+      conversations: 'id',
+    })
   }
 
   get #meta() {
@@ -128,10 +134,24 @@ export class IdbChatStore implements ChatStore {
     const limit = Math.min(opts.limit ?? DEFAULT_PAGE, 0xffffffff)
     if (limit <= 0) return []
     // Compound key bounds: '' sorts before every id, '\uffff' after every hex id.
-    const upper = [conversationId, opts.before ?? Number.POSITIVE_INFINITY, opts.before === undefined ? '\uffff' : '']
+    const upper = [opts.before ?? Number.POSITIVE_INFINITY, opts.before === undefined ? '\uffff' : '']
+    if (opts.sessionId !== undefined) {
+      const rows = await this.#messages
+        .where('[conversationId+sessionId+createdAt+id]')
+        .between(
+          [conversationId, opts.sessionId, Number.NEGATIVE_INFINITY, ''],
+          [conversationId, opts.sessionId, ...upper],
+          true,
+          false,
+        )
+        .reverse()
+        .limit(limit)
+        .toArray()
+      return rows.reverse()
+    }
     const rows = await this.#messages
       .where('[conversationId+createdAt+id]')
-      .between([conversationId, Number.NEGATIVE_INFINITY, ''], upper, true, false)
+      .between([conversationId, Number.NEGATIVE_INFINITY, ''], [conversationId, ...upper], true, false)
       .reverse()
       .limit(limit)
       .toArray()

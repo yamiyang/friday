@@ -8,11 +8,13 @@ CREATE TABLE IF NOT EXISTS contacts (pubkey TEXT PRIMARY KEY, added_at INTEGER N
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,
+  session_id TEXT,
   created_at INTEGER NOT NULL,
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages (conversation_id, created_at, id);
 `
+const SESSION_INDEX = `CREATE INDEX IF NOT EXISTS messages_by_session ON messages (conversation_id, session_id, created_at, id);`
 
 type Row = Record<string, unknown>
 const parse = <T>(row: Row | undefined): T | undefined => (row ? (JSON.parse(row.data as string) as T) : undefined)
@@ -25,6 +27,10 @@ export class SqliteChatStore implements ChatStore {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
     this.db.exec(SCHEMA)
+    const columns = this.db.prepare('PRAGMA table_info(messages)').all() as { name: string }[]
+    if (!columns.some((column) => column.name === 'session_id'))
+      this.db.exec('ALTER TABLE messages ADD COLUMN session_id TEXT')
+    this.db.exec(SESSION_INDEX)
   }
 
   async getMeta(key: string) {
@@ -108,8 +114,10 @@ export class SqliteChatStore implements ChatStore {
 
   async putMessage(message: ChatMessage) {
     const result = this.db
-      .prepare('INSERT OR IGNORE INTO messages (id, conversation_id, created_at, data) VALUES (?, ?, ?, ?)')
-      .run(message.id, message.conversationId, message.createdAt, JSON.stringify(message))
+      .prepare(
+        'INSERT OR IGNORE INTO messages (id, conversation_id, session_id, created_at, data) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(message.id, message.conversationId, message.sessionId ?? null, message.createdAt, JSON.stringify(message))
     return result.changes > 0
   }
 
@@ -119,12 +127,25 @@ export class SqliteChatStore implements ChatStore {
 
   async listMessages(conversationId: string, opts: ListMessagesOptions = {}) {
     const limit = Math.max(0, opts.limit ?? DEFAULT_PAGE)
-    const rows = this.db
-      .prepare(
-        `SELECT data FROM messages WHERE conversation_id = ? AND created_at < ?
-         ORDER BY created_at DESC, id DESC LIMIT ?`,
-      )
-      .all(conversationId, opts.before ?? Number.MAX_SAFE_INTEGER, limit)
+    const rows =
+      opts.sessionId === undefined
+        ? this.db
+            .prepare(
+              `SELECT data FROM messages WHERE conversation_id = ? AND created_at < ?
+               ORDER BY created_at DESC, id DESC LIMIT ?`,
+            )
+            .all(conversationId, opts.before ?? Number.MAX_SAFE_INTEGER, limit)
+        : this.db
+            .prepare(
+              `SELECT data FROM messages WHERE conversation_id = ? AND session_id = ? AND created_at < ?
+               ORDER BY created_at DESC, id DESC LIMIT ?`,
+            )
+            .all(
+              conversationId,
+              opts.sessionId,
+              opts.before ?? Number.MAX_SAFE_INTEGER,
+              limit,
+            )
     return rows.map((row) => parse<ChatMessage>(row) as ChatMessage).reverse()
   }
 

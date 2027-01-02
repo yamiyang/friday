@@ -30,10 +30,19 @@ export interface ChatMessage {
   group?: string
   /** Display name the author chose (group chats; untrusted, display only). */
   senderName?: string
+  /** Symmetric conversation topic id (UUID) and display name, carried in the encrypted rumor. */
+  sessionId?: string
+  sessionName?: string
 }
 
 // Dedicated encrypted inner kind: legacy kind-14-only clients ignore typing, never treating it as chat.
 export const KIND_HUMAN_TYPING = 20014
+export const SESSION_TAG = 'friday-session'
+export const SESSION_NAME_MAX = 80
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export function validSessionId(value: unknown): value is string {
+  return typeof value === 'string' && SESSION_ID.test(value)
+}
 export type Rumor = UnsignedEvent & { id: string }
 
 function tagValues(tags: string[][], name: string): string[] {
@@ -44,12 +53,32 @@ export function buildRumor(
   author: string,
   recipients: string[],
   content: MessageContent,
-  opts: { createdAt: number; replyTo?: string; group?: string; name?: string },
+  opts: {
+    createdAt: number
+    replyTo?: string
+    group?: string
+    name?: string
+    sessionId?: string
+    sessionName?: string
+  },
 ): UnsignedEvent {
   const tags = recipients.map((p) => ['p', p])
   if (opts.replyTo) tags.push(['e', opts.replyTo, '', 'reply'])
   if (opts.group) tags.push(['group', opts.group])
   if (opts.name) tags.push(['name', opts.name])
+  if (opts.sessionId !== undefined) {
+    if (!validSessionId(opts.sessionId)) throw new Error('INVALID_SESSION')
+    if (
+      opts.sessionName !== undefined &&
+      (typeof opts.sessionName !== 'string' || opts.sessionName.length > SESSION_NAME_MAX)
+    )
+      throw new Error('INVALID_SESSION')
+    const name = opts.sessionName?.trim()
+    tags.push([
+      SESSION_TAG,
+      JSON.stringify({ id: opts.sessionId, ...(name && { name }) }),
+    ])
+  }
   if (content.system !== undefined) tags.push(['friday-system', JSON.stringify(AgentSystemSchema.parse(content.system))])
   if (content.parts?.length) tags.push([FRIDAY_TAG, encodeFridayTag(content.parts)])
   const kind = content.parts?.some(p => p.type === 'x-human-typing') ? KIND_HUMAN_TYPING : KIND_CHAT
@@ -85,6 +114,27 @@ export function rumorToMessage(rumor: Rumor): ChatMessage | null {
     try { system = AgentSystemSchema.parse(JSON.parse(systemTags[0]!)) } catch { return null }
   }
   const senderName = tagValues(rumor.tags, 'name')[0]?.slice(0, 64)
+  const sessionTags = tagValues(rumor.tags, SESSION_TAG)
+  let sessionId: string | undefined
+  let sessionName: string | undefined
+  if (sessionTags.length) {
+    if (sessionTags.length !== 1) return null
+    try {
+      const parsed = JSON.parse(sessionTags[0]!)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+      if (Object.keys(parsed).some((key) => key !== 'id' && key !== 'name')) return null
+      if (!validSessionId(parsed.id)) return null
+      if (
+        parsed.name !== undefined &&
+        (typeof parsed.name !== 'string' || parsed.name.length > SESSION_NAME_MAX)
+      )
+        return null
+      sessionId = parsed.id
+      if (parsed.name !== undefined) sessionName = parsed.name
+    } catch {
+      return null
+    }
+  }
   return {
     id: rumor.id,
     conversationId: group ?? conversationId(participants),
@@ -97,6 +147,8 @@ export function rumorToMessage(rumor: Rumor): ChatMessage | null {
     ...(replyTo && { replyTo }),
     ...(group && { group }),
     ...(senderName && { senderName }),
+    ...(sessionId !== undefined && { sessionId }),
+    ...(sessionName !== undefined && { sessionName }),
   }
 }
 

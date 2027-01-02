@@ -71,6 +71,23 @@ export function describeChatStore(name: string, create: () => Promise<ChatStore>
       await store.close()
     })
 
+    it('filters messages by symmetric session id', async () => {
+      const store = await create()
+      const first = makeMessage({ sessionId: '11111111-1111-4111-8111-111111111111' })
+      const second = makeMessage({ sessionId: '22222222-2222-4222-8222-222222222222' })
+      const legacy = makeMessage()
+      const third = makeMessage({ sessionId: first.sessionId })
+      for (const message of [third, second, first, legacy]) await store.putMessage(message)
+      expect(await store.listMessages('c1', { sessionId: first.sessionId })).toEqual([first, third])
+      expect(await store.listMessages('c1', { sessionId: first.sessionId, limit: 1 })).toEqual([third])
+      expect(await store.listMessages('c1', { sessionId: first.sessionId, before: third.createdAt })).toEqual([first])
+      expect(await store.listMessages('c1', { sessionId: second.sessionId })).toEqual([second])
+      expect(await store.listMessages('c1', { sessionId: 'missing' })).toEqual([])
+      expect(await store.listMessages('c1')).toHaveLength(4)
+      expect(await store.listMessages('c1', { limit: 0, sessionId: first.sessionId })).toEqual([])
+      await store.close()
+    })
+
     it('orders same-second messages by id', async () => {
       const store = await create()
       const b = makeMessage({ id: 'bbb', createdAt: 5 })

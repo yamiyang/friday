@@ -330,7 +330,16 @@ export class FridayClient extends Emitter<ClientEvents> {
   }
 
   /** Resolves with relay publication results. onQueued signals durable local acceptance, not delivery. */
-  async send(target: string, content: MessageContent | string, opts: { replyTo?: string; onQueued?: () => void; onOutboxQueued?: () => void } = {}): Promise<SendResult> {
+  async send(
+    target: string,
+    content: MessageContent | string,
+    opts: {
+      replyTo?: string
+      onQueued?: () => void
+      onOutboxQueued?: () => void
+      session?: { id: string; name?: string }
+    } = {},
+  ): Promise<SendResult> {
     await this.#loadGroups()
     const group = this.#groups.get(target.trim())
     const body = typeof content === 'string' ? { text: content } : content
@@ -339,6 +348,7 @@ export class FridayClient extends Emitter<ClientEvents> {
       const sealed = sealGroupMessage(this.identity, group.key.pubkey, name, body, {
         createdAt: await this.#messageTime(group.key.pubkey),
         replyTo: opts.replyTo,
+        ...(opts.session && { session: opts.session }),
       })
       return this.#deliver(sealed, opts.onQueued, opts.onOutboxQueued)
     }
@@ -346,6 +356,7 @@ export class FridayClient extends Emitter<ClientEvents> {
     const { message, wraps } = sealMessage(this.identity, conversation.participants, body, {
       createdAt: await this.#messageTime(conversation.id),
       replyTo: opts.replyTo,
+      ...(opts.session && { session: opts.session }),
     })
     return this.#deliver({ message, wraps }, opts.onQueued, opts.onOutboxQueued)
   }
