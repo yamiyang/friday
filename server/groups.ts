@@ -135,6 +135,27 @@ function enqueueSync(key: string, work: () => Promise<void>) {
   return next
 }
 
+const syncLast = new Map<string, number>()
+const syncInflight = new Map<string, Promise<void>>()
+const syncQueue: (() => void)[] = []
+let syncRunning = 0
+const SYNC_CONCURRENCY = 2
+function limitedSync(work: () => Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      syncRunning++
+      work()
+        .then(resolve, reject)
+        .finally(() => {
+          syncRunning--
+          syncQueue.shift()?.()
+        })
+    }
+    if (syncRunning < SYNC_CONCURRENCY) start()
+    else syncQueue.push(start)
+  })
+}
+
 const hex = z.string().regex(HEX64)
 const memberInput = z
   .object({
@@ -207,6 +228,7 @@ type GroupsOptions = {
   bridge?: GroupBridge
   now?: () => number
   syncTimeoutMs?: number
+  syncTtlMs?: number
 }
 
 export function createGroups({
@@ -220,6 +242,7 @@ export function createGroups({
   bridge,
   now = Date.now,
   syncTimeoutMs = 400,
+  syncTtlMs = 5000,
 }: GroupsOptions) {
   const groupLabel = (id: string) => `group:${id}`
   const messageLabel = (id: string) => `group-message:${id}`
@@ -252,6 +275,17 @@ export function createGroups({
         'SELECT payload FROM group_messages WHERE owner=? AND group_id=? ORDER BY at,id',
       )
       .all(store.owner, id) as { payload: Uint8Array }[]
+    return rows.map((row) => {
+      const message = store.codec.open<GroupMessage>(messageLabel(id), row.payload)
+      return message.senderId === 'owner' ? { ...message, senderName: ownerName } : message
+    })
+  }
+  function messagesSince(id: string, since: number): GroupMessage[] {
+    const rows = db
+      .prepare(
+        'SELECT payload FROM group_messages WHERE owner=? AND group_id=? AND at > ? ORDER BY at,id',
+      )
+      .all(store.owner, id, since) as { payload: Uint8Array }[]
     return rows.map((row) => {
       const message = store.codec.open<GroupMessage>(messageLabel(id), row.payload)
       return message.senderId === 'owner' ? { ...message, senderName: ownerName } : message
@@ -388,11 +422,23 @@ export function createGroups({
       client.connect()
     })
   }
-  function sync(id: string) {
-    return enqueueSync(store.owner + ':' + id, async () => {
-      const group = load(id)!
-      await syncOnce(group)
+  function sync(id: string, options: { force?: boolean; background?: boolean } = {}) {
+    const key = store.owner + ':' + id
+    const existing = syncInflight.get(key)
+    if (existing) return options.background ? Promise.resolve() : existing
+    if (!options.force && now() - (syncLast.get(key) ?? 0) < syncTtlMs)
+      return Promise.resolve()
+    const work = enqueueSync(key, async () => {
+      await limitedSync(() => syncOnce(load(id)!))
+      syncLast.set(key, now())
     })
+    syncInflight.set(key, work)
+    const cleanup = () => {
+      syncInflight.delete(key)
+    }
+    work.then(cleanup, cleanup)
+    if (options.background) return Promise.resolve()
+    return work
   }
   function invite(group: StoredGroup) {
     return groupInviteLink(origin, groupKey(group), group.title, [relay])
@@ -544,13 +590,12 @@ export function createGroups({
         .all(store.owner) as { id: string }[]
       const result: BridgePending[] = []
       for (const row of rows) {
-        await sync(row.id)
         const group = load(row.id)!
         const member = findBeing(group)
         if (!member || member.role === 'observer') continue
-        const list = messages(group.id)
-        const unread = list.filter(
-          (message) => message.senderId !== member.id && message.at > readAt(group.id, member.id),
+        void sync(group.id, { background: true })
+        const unread = messagesSince(group.id, readAt(group.id, member.id)).filter(
+          (message) => message.senderId !== member.id,
         )
         if (!unread.length) continue
         result.push({
@@ -564,9 +609,9 @@ export function createGroups({
     },
     async read(groupId: string): Promise<BridgeRead> {
       const group = mustLoad(bridgeGroupId(groupId))
-      await sync(group.id)
       const member = findBeing(group)
       if (!member) fail(404, 'NOT_FOUND')
+      await sync(group.id)
       const list = messages(group.id)
       const latest = list.at(-1)
       markReadFor(group.id, member.id, latest ? latest.at : now())
@@ -594,7 +639,7 @@ export function createGroups({
           .all(store.owner) as { id: string; payload: Uint8Array }[]
         const groups: GroupSummary[] = []
         for (const row of rows) {
-          await sync(row.id)
+          await sync(row.id, { force: true })
           groups.push(summary(load(row.id)!))
         }
         return { groups }
@@ -628,12 +673,12 @@ export function createGroups({
           identities: { owner: createIdentity().identity.nsec },
         }
         save(group)
-        await sync(group.id)
+        await sync(group.id, { force: true })
         return { group: summary(mustLoad(group.id)) }
       }
       case 'read': {
         const group = mustLoad(request.group)
-        await sync(group.id)
+        await sync(group.id, { force: true })
         return { messages: messages(group.id) }
       }
       case 'markRead': {

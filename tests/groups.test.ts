@@ -885,3 +885,40 @@ test('accepts non-ASCII Being names through query and latin1 header bytes', asyn
   const invalid = await get('/local/v1/group-bridge/pending', { 'X-Friday-Being': '\xff' })
   expect(invalid.status).toBe(403)
 })
+
+
+test('group bridge pending returns local unread without waiting for relay syncs', async () => {
+  const host = await start({
+    FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday',
+    FRIDAY_RELAY: 'ws://127.0.0.1:1/relay',
+  })
+  const members = [{ id: 'default', name: 'Friday', kind: 'being' }]
+  const created: { group: { id: string } }[] = []
+  for (const title of ['慢中继一', '慢中继二', '慢中继三']) {
+    const group = await host.ask({ op: 'create', title, members })
+    await host.ask({ op: 'send', group: group.group.id, text: title + '消息' })
+    created.push(group)
+  }
+  const secret = readFileSync(join(host.root, 'data', 'group-bridge.secret'), 'utf8')
+  const pendingURL = host.base + '/local/v1/group-bridge/pending'
+  const started = Date.now()
+  const responses = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      fetch(pendingURL, { headers: { authorization: 'Bearer ' + secret } }),
+    ),
+  )
+  expect(responses.every((response) => response.status === 200)).toBe(true)
+  const bodies = await Promise.all(responses.map((response) => response.json()))
+  for (const body of bodies) {
+    expect(body).toHaveLength(3)
+    expect(body.every((item: { unread: number }) => item.unread === 1)).toBe(true)
+  }
+  expect(Date.now() - started).toBeLessThan(250)
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  const cachedStarted = Date.now()
+  const cached = await fetch(pendingURL, { headers: { authorization: 'Bearer ' + secret } })
+  expect(cached.status).toBe(200)
+  expect(Date.now() - cachedStarted).toBeLessThan(150)
+  expect(await cached.json()).toHaveLength(3)
+  expect(created).toHaveLength(3)
+})
