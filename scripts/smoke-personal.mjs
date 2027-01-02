@@ -76,6 +76,9 @@ const provider = createServer(async (req, res) => {
   const memoTask = last.content === 'memo task'
   const memoResume = last.content === 'memo resume'
   const memoFinish = last.content === 'memo finish'
+  const memoUpdateNotes = last.content === 'memo update notes'
+  const memoClearNotes = last.content === 'memo clear notes'
+  const memoInvalidTitle = last.content === 'memo invalid title'
   const memoId = JSON.stringify(messages).match(/memo:([0-9a-f-]{36})/)?.[1]
   const command = commands.get(last.content)
   const message = memoTask
@@ -120,7 +123,46 @@ const provider = createServer(async (req, res) => {
               },
             ],
           }
-        : command
+        : memoUpdateNotes
+          ? {
+              tool_calls: [
+                {
+                  id: 'memo4',
+                  type: 'function',
+                  function: {
+                    name: 'memo_update',
+                    arguments: JSON.stringify({ id: memoId, notes: 'Updated notes' }),
+                  },
+                },
+              ],
+            }
+          : memoInvalidTitle
+            ? {
+                tool_calls: [
+                  {
+                    id: 'memo5',
+                    type: 'function',
+                    function: {
+                      name: 'memo_update',
+                      arguments: JSON.stringify({ id: memoId, title: '' }),
+                    },
+                  },
+                ],
+              }
+            : memoClearNotes
+              ? {
+                  tool_calls: [
+                    {
+                      id: 'memo6',
+                      type: 'function',
+                      function: {
+                        name: 'memo_update',
+                        arguments: JSON.stringify({ id: memoId, notes: '' }),
+                      },
+                    },
+                  ],
+                }
+              : command
     ? {
         tool_calls: [
           {
@@ -146,7 +188,9 @@ const provider = createServer(async (req, res) => {
       : {
           content:
             last.role === 'tool' && String(previousTool ?? '').startsWith('memo_')
-              ? 'Memo ' + previousTool + ' done'
+              ? previousTool === 'memo_update'
+                ? 'Memo memo_update ' + messages.at(-2)?.tool_calls?.[0]?.id + ' done'
+                : 'Memo ' + previousTool + ' done'
               : historyRead
                 ? 'Found the private greeting'
                 : 'Local answer ' + calls.length,
@@ -157,7 +201,15 @@ const provider = createServer(async (req, res) => {
       choices: [
         {
           finish_reason:
-            command || memory || sessionTool || memoTask || memoResume || memoFinish
+            command ||
+            memory ||
+            sessionTool ||
+            memoTask ||
+            memoResume ||
+            memoFinish ||
+            memoUpdateNotes ||
+            memoClearNotes ||
+            memoInvalidTitle
               ? 'tool_calls'
               : 'stop',
           message,
@@ -591,6 +643,49 @@ try {
       await button(page, '关闭').click()
       await row(page, 'Friday').click()
 
+      const updateStart = calls.length
+      await submit(page, '消息', 'memo update notes')
+      await message(page, 'Memo memo_update memo4 done').waitFor()
+      assert.equal(
+        memoDb.prepare("SELECT notes FROM memos WHERE title='Plan weekend trip'").get().notes,
+        'Updated notes',
+      )
+      assert(
+        calls.slice(updateStart).some((call) =>
+          call.body.messages.some((item) =>
+            item.tool_calls?.some((tool) => {
+              if (tool.function.name !== 'memo_update') return false
+              const args = JSON.parse(tool.function.arguments)
+              return args.id === rows()[0].id && args.notes === 'Updated notes' && args.title === undefined
+            }),
+          ),
+        ),
+      )
+      const invalidStart = calls.length
+      await submit(page, '消息', 'memo invalid title')
+      await message(page, 'Memo memo_update memo5 done').waitFor()
+      const invalidResult = calls
+        .slice(invalidStart)
+        .flatMap((call) => call.body.messages)
+        .find((item) => item.role === 'tool' && item.tool_call_id === 'memo5')
+      assert(invalidResult, 'memo_update error result reached the model')
+      const invalidBody = JSON.parse(invalidResult.content)
+      assert.equal(invalidBody.ok, false)
+      assert.equal(invalidBody.error.tool, 'memo.update')
+      assert.equal(invalidBody.error.field, 'title')
+      assert(invalidBody.error.message.includes('must not be empty'))
+      assert.equal(
+        memoDb.prepare("SELECT notes FROM memos WHERE title='Plan weekend trip'").get().notes,
+        'Updated notes',
+      )
+      await submit(page, '消息', 'memo clear notes')
+      await message(page, 'Memo memo_update memo6 done').waitFor()
+      assert.equal(
+        memoDb.prepare("SELECT notes FROM memos WHERE title='Plan weekend trip'").get().notes,
+        '',
+      )
+      console.log('PASS  Real Chat page memo.update notes/clear and detailed tool errors')
+
       const resumeStart = calls.length
       await submit(page, '消息', 'memo resume')
       await message(page, 'Memo memo_list done').waitFor()
@@ -667,7 +762,7 @@ try {
       await row(page, 'Friday · 私信').click()
       await stopHTTP()
       await submit(page, '消息', 'Still online?')
-      await message(page, 'Local answer 30').waitFor()
+      await message(page, 'Local answer 36').waitFor()
       console.log('PASS  New Being local session stays nested under its Being after send and reload')
       console.log('PASS  Encrypted round trip after the Chat process exited')
 
@@ -682,8 +777,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 31)
-    assert.deepEqual(calls[30], calls[5])
+    assert.equal(calls.length, 37)
+    assert.deepEqual(calls[36], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(

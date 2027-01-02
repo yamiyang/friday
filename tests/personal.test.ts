@@ -889,11 +889,107 @@ test('memo policy is a real system instruction and memo titles enforce 200 code 
     .map(([, init]) => JSON.parse(String(init!.body)))
     .flatMap((call) => call.messages)
     .find((m: { role?: string }) => m.role === 'tool')
-  expect(String(rejected?.content)).toContain('INVALID_ARGUMENTS')
+  const rejectedBody = JSON.parse(String(rejected?.content))
+  expect(rejectedBody).toMatchObject({
+    ok: false,
+    error: {
+      code: 'MEMO_TOO_LONG',
+      tool: 'memo.add',
+      field: 'title',
+      limit: 200,
+      length: 201,
+    },
+  })
+  expect(rejectedBody.error.message).toContain('at most 200 Unicode code points')
   expect(memoDb.prepare("SELECT title FROM memos WHERE being='Friday'").all()).toEqual([
     { title: title200 },
   ])
+  // Alpha.28 optional fields: memo.add with only title/notes, then memo.update with only id+notes.
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_add', { title: '可更新任务', notes: '旧说明' }))
+    .mockResolvedValueOnce(answer('added short memo'))
+  await f.send('default', 'memo add short')
+  const memoId = (
+    memoDb.prepare("SELECT id FROM memos WHERE being='Friday' AND title='可更新任务'").get() as {
+      id: string
+    }
+  ).id
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_update', { id: memoId, notes: '更新后的说明' }))
+    .mockResolvedValueOnce(answer('updated notes'))
+  await f.send('default', 'memo update notes')
+  expect(memoDb.prepare('SELECT title,notes FROM memos WHERE being=? AND id=?').get('Friday', memoId)).toEqual({
+    title: '可更新任务',
+    notes: '更新后的说明',
+  })
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_update', { id: memoId, notes: '' }))
+    .mockResolvedValueOnce(answer('cleared notes'))
+  await f.send('default', 'memo clear notes')
+  expect(memoDb.prepare('SELECT title,notes FROM memos WHERE being=? AND id=?').get('Friday', memoId)).toEqual({
+    title: '可更新任务',
+    notes: '',
+  })
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_update', { id: memoId, title: '' }))
+    .mockResolvedValueOnce(answer('empty title rejected'))
+  await f.send('default', 'memo empty title')
+  const emptyTitleResult = JSON.parse(
+    String(
+      f.transport.mock.calls
+        .slice(-2)
+        .map(([, init]) => JSON.parse(String(init!.body)))
+        .flatMap((call) => call.messages)
+        .find((m: { role?: string }) => m.role === 'tool')?.content,
+    ),
+  )
+  expect(emptyTitleResult).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_ARGUMENTS', tool: 'memo.update', field: 'title' },
+  })
+  expect(emptyTitleResult.error.message).toContain('must not be empty')
+  expect(memoDb.prepare('SELECT title,notes FROM memos WHERE being=? AND id=?').get('Friday', memoId)).toEqual({
+    title: '可更新任务',
+    notes: '',
+  })
   memoDb.close()
+})
+
+test('an interrupted turn keeps its tool result in the next request context', async () => {
+  const f = await fixture()
+  f.transport
+    .mockResolvedValueOnce(
+      toolResponse('memo_add', {
+        title: '中断任务',
+        notes: '',
+        status: '',
+        priority: '',
+        due: '',
+        tags: '',
+        links: '',
+        session_id: '',
+      }),
+    )
+    .mockImplementationOnce(
+      (_url, init) =>
+        new Promise<Response>((_, reject) =>
+          init!.signal!.addEventListener('abort', () => reject(Error('aborted'))),
+        ),
+    )
+  const live = await f.run('default', '记下中断任务')
+  await vi.waitFor(() => expect(f.transport).toHaveBeenCalledTimes(2))
+  expect(await (await f.post('/local/default/v1/stop', { session })).json()).toEqual({ ok: true })
+  await live.body!.cancel()
+  await vi.waitFor(async () =>
+    expect((await (await f.post(historyPath, read)).json()).messages[1].error).toBe('STOP'),
+  )
+  f.transport.mockResolvedValueOnce(answer('continued'))
+  const body = await f.send('default', '继续')
+  const json = JSON.stringify(body)
+  expect(json).toContain('记下中断任务')
+  expect(json).toContain('memo_add')
+  expect(json).toContain('中断任务')
+  expect(json).toContain('继续')
 })
 
 test('trace queries are scoped, paged and removed with a session', async () => {
