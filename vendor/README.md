@@ -12,6 +12,6 @@ Build the distribution with `pnpm pack:npm` in Friday Being. Update the archive,
 
 ## Kinyo UI
 
-The PWA vendors `@kinyo/ui` 2.0.0-dev.13 from `vendor/kinyo-ui-2.0.0-dev.13.tgz` (SHA-256 `77673d3fc0edcc7804d0959e9fc974ee72913506e7583d1327e0899e75cbce5c`). The upstream release includes `Theme.fieldChrome`, typography tiers, standards colors and `UnreadBadge`, so the former dev.11 patch is removed.
+The PWA vendors `@kinyo/ui` 2.0.0-dev.13 from `vendor/kinyo-ui-2.0.0-dev.13.tgz` (SHA-256 `9f298bb1b4b430327b0241d6114dd7dc748775f99f6208e2995ddef42a483ba5`). The upstream release includes `Theme.fieldChrome`, typography tiers, standards colors and `UnreadBadge`, so the former dev.11 patch is removed.
 
 After updating the archive, run the PWA type check, coverage suite and browser tests.

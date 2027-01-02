@@ -55,7 +55,11 @@ const History = component<{ context: MessageContext }>(({ signal, onMount }) => 
     const data = page.value
     return (
       <Dialog title="执行过程" wide onClose={() => context.show()}>
-        {data?.incomplete && <Txt muted>部分记录未保存或已截断。</Txt>}
+        {data?.incomplete && (
+          <Txt key="incomplete" muted>
+            部分记录未保存或已截断。
+          </Txt>
+        )}
         {data?.items.map((item) => (
           <Column key={item.seq} className="gap-1">
             <Txt muted fontSize="xs">
@@ -72,14 +76,16 @@ const History = component<{ context: MessageContext }>(({ signal, onMount }) => 
                 </Column>
               </Disclosure>
             ) : (
-              <Txt>{item.title}</Txt>
+              <Txt key="plain">{item.title}</Txt>
             )}
           </Column>
         ))}
         {loading.value ? (
-          <Txt muted>正在读取执行过程…</Txt>
+          <Txt key="loading" muted>
+            正在读取执行过程…
+          </Txt>
         ) : error.value ? (
-          <Column className="gap-1.5">
+          <Column key="error" className="gap-1.5">
             <Txt muted>执行记录暂不可用或已过期。</Txt>
             <Button small onClick={() => void load(data?.next ?? 0)}>
               重试
@@ -87,7 +93,7 @@ const History = component<{ context: MessageContext }>(({ signal, onMount }) => 
           </Column>
         ) : (
           data?.next && (
-            <Button small onClick={() => void load(data.next!)}>
+            <Button key="next" small onClick={() => void load(data.next!)}>
               下一页
             </Button>
           )

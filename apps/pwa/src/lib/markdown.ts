@@ -2,8 +2,16 @@ import type { Definition, PhrasingContent, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
-import type { Run } from '../components/RichText'
 import { parseOptions, type OptionsSpec } from './options'
+
+export interface Run {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  code?: boolean
+  strike?: boolean
+  href?: string
+}
 
 export type Block =
   | { type: 'text'; runs: Run[]; heading?: number }

@@ -14,6 +14,8 @@ export interface MessageItemProps {
   key?: string
   children?: Children
   header?: readonly Node[]
+  /** Sender label shown before the timestamp in multi-person sessions. */
+  sender?: Node
   pending?: boolean
   message: Pick<ChatMessage, 'id' | 'text' | 'createdAt' | 'replyTo'> & { parts?: Part[] }
   mine: boolean
@@ -38,6 +40,7 @@ export function MessageItem({
   pending,
   children,
   header,
+  sender,
   memory,
   senderColor,
   first = true,
@@ -113,21 +116,28 @@ export function MessageItem({
       {pending && ' · 等待发送'}
     </Txt>
   )
-  const headerRow = <Row className="items-center gap-2 shrink-0">{header}</Row>
-  const body =
-    first && hasHeaderActions ? (
-      <Column key="with-header" className="gap-[3px] min-w-0">
-        <Row alignSelf="stretch" className="items-center justify-between gap-2">
-          {mine ? [time, headerRow] : [headerRow, time]}
-        </Row>
-        {bubble}
-      </Column>
-    ) : (
-      bubble
-    )
+  const meta = (
+    <Row key="meta" className="items-center gap-2 shrink-0">
+      {sender}
+      {time}
+    </Row>
+  )
+  const headerRow = <Row key="actions" className="items-center gap-2 shrink-0">{header}</Row>
+  const withHeader = first && (hasHeaderActions || !!sender)
+  const body = withHeader ? (
+    <Column key="with-header" className="gap-[3px] min-w-0">
+      <Row alignSelf="stretch" className="items-center justify-between gap-2">
+        {meta}
+        {hasHeaderActions && headerRow}
+      </Row>
+      {bubble}
+    </Column>
+  ) : (
+    bubble
+  )
   return (
     <Column key={key} alignItems={mine ? 'end' : 'start'} className="gap-[3px]">
-      {first && !hasHeaderActions && time}
+      {first && !withHeader && time}
       <Row key="row" width={whole ? undefined : '92%'} className="max-w-[92%] gap-1 items-end">
         {mine ? [actions, body] : [body, actions]}
       </Row>

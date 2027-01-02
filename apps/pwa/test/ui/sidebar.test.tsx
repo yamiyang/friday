@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { shortNpub } from '../../src/lib/format'
+import { appColors } from '../../src/theme'
 import { all, canvasOf, click, count, fill, gone, one, see, shown } from './canvas'
 import { app, fakeDirect, identity, leave, publish, type FakeDirect } from './fixture'
 
@@ -104,5 +105,6 @@ it('frames the sidebar avatars with the default line colour', async () => {
   // The 28px profile avatar sits inside the row's 6px padding.
   const x = profile.left + 6
   const y = profile.top + profile.height / 2
-  expect(pixel(x + 0.5, y)).toEqual([0xe5, 0xe5, 0xe5])
+  const line = appColors.light.line
+  expect(pixel(x + 0.5, y)).toEqual([1, 3, 5].map((offset) => parseInt(line.slice(offset, offset + 2), 16)))
 })

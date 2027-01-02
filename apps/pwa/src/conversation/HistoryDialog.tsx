@@ -79,7 +79,7 @@ export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ s
               确定删除「{target.title}」的全部消息和模型上下文？Being
               的长期记忆将保留。此操作无法撤销。
             </Txt>
-            {failure.value && <Alert text={failure.value} />}
+            {failure.value && <Alert key="failure" text={failure.value} />}
             <Row className="gap-2 justify-end">
               <Button
                 disabled={deleting}
@@ -136,9 +136,13 @@ export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ s
                 </Row>
               )
             })}
-            {status.value === 'loading' && <Txt muted>正在读取历史对话…</Txt>}
+            {status.value === 'loading' && (
+              <Txt key="loading" muted>
+                正在读取历史对话…
+              </Txt>
+            )}
             {status.value === 'failed' && (
-              <Row className="gap-2.5 items-center">
+              <Row key="failed" className="gap-2.5 items-center">
                 <Alert text="无法读取历史对话。" />
                 <Button small onClick={load}>
                   重试
@@ -146,10 +150,12 @@ export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ s
               </Row>
             )}
             {status.value === 'ready' && !items.value.length && before.value === undefined && (
-              <Txt muted>暂无历史对话</Txt>
+              <Txt key="empty" muted>
+                暂无历史对话
+              </Txt>
             )}
             {status.value === 'ready' && before.value !== undefined && (
-              <Button small tone="ghost" onClick={load}>
+              <Button key="more" small tone="ghost" onClick={load}>
                 更早的对话
               </Button>
             )}

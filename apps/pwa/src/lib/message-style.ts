@@ -1,13 +1,36 @@
-import { standardColor, type StandardScheme } from '@kinyo/ui'
+import type { StandardScheme } from '@kinyo/ui'
 import type { Actor, SessionMember } from '@friday/schema'
 
-const LIGHT = ['accentSoft','selected','code','inlineCode','subtle','hover','neutral.100','neutral.200'] as const
-const DARK = ['accentSoft','selected','code','inlineCode','surface','hover','neutral.800','neutral.700'] as const
+/**
+ * Friday Chat's own bubble palette. These are curated pastel tints rather than
+ * Kinyo standards neutrals, so every actor in a multi-person session gets a
+ * distinct bubble while text keeps strong contrast in both schemes.
+ */
+const LIGHT = [
+  '#FDE2E4', // rose
+  '#FFE8CC', // orange
+  '#FFF3BF', // amber
+  '#E6F4D7', // lime
+  '#D8F3E6', // mint
+  '#D9F2FA', // cyan
+  '#E0E7FF', // blue
+  '#F0E2FF', // purple
+]
+const DARK = [
+  '#3D1F24', // rose
+  '#3D2A18', // orange
+  '#3A331A', // amber
+  '#243A1F', // lime
+  '#1E3A2C', // mint
+  '#16363A', // cyan
+  '#1E2A44', // blue
+  '#2A2140', // purple
+]
 
 export const SENDER_COLOR_COUNT = 8
 
 export function senderPalette(scheme: StandardScheme): string[] {
-  return (scheme === 'dark' ? DARK : LIGHT).map((token) => standardColor(token, scheme))
+  return [...(scheme === 'dark' ? DARK : LIGHT)]
 }
 
 export function hashActor(actorId: string): number {

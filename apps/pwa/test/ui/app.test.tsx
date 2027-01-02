@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cdp, page } from 'vitest/browser'
+import { appColors } from '../../src/theme'
 import { approve, probe, runAgent, type AgentEvent } from '../../src/conversation/agent'
 import { shortNpub } from '../../src/lib/format'
 import {
@@ -97,7 +98,7 @@ it('keeps approval and rich answers independent of execution details without exp
   emit({ type: 'text', text: '**ready** ![ignore](https://example.org/track)' })
   emit({ type: 'done', used: 12, steps: 2 })
   run.resolve()
-  await see('ready 🖼 ignore')
+  await see('ready ignore https://example.org/track')
   await gone('wrote 5 bytes')
   await count('button', '复制', 2)
   await absent('button', '展开fs.write，已完成')
@@ -300,7 +301,13 @@ it('frames the main pane with a top line and a rounded corner beside the sidebar
   app(direct)
   const at = (x: number, y: number) =>
     [...canvasOf('stage').getContext('2d')!.getImageData(x, y, 1, 1).data.slice(0, 3)].join()
-  const { bg, line, surface } = { bg: '247,245,239', line: '230,226,216', surface: '253,252,248' }
+  const rgb = (hex: string) =>
+    [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16)).join()
+  const { bg, line, surface } = {
+    bg: rgb(appColors.light.bg),
+    line: rgb(appColors.light.line),
+    surface: rgb(appColors.light.surface),
+  }
   for (const open of [false, true]) {
     if (open) await openRow('Friday')
     await shown('heading', open ? 'Friday' : '选择一个会话开始聊天')
@@ -334,11 +341,15 @@ it('follows the colour scheme of the system without a reload', async () => {
     const at = (n: number) => Math.round(n * devicePixelRatio)
     return [...canvas.getContext('2d')!.getImageData(at(700), at(900), 1, 1).data.slice(0, 3)]
   }
+  const rgb = (scheme: 'light' | 'dark') => {
+    const hex = appColors[scheme].surface
+    return [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
+  }
   try {
     await media('dark')
-    await expect.poll(shade).toEqual([22, 22, 22])
+    await expect.poll(shade).toEqual(rgb('dark'))
     await media('light')
-    await expect.poll(shade).toEqual([253, 252, 248])
+    await expect.poll(shade).toEqual(rgb('light'))
   } finally {
     await media('')
   }

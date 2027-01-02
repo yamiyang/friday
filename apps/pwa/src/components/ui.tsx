@@ -164,7 +164,7 @@ export function Tap({
   variant = 'surface',
   onHoverChange,
   ...style
-}: TapProps & { variant?: 'surface' | 'text'; onHoverChange?: (hovered: boolean) => void }) {
+}: TapProps & { variant?: 'surface' | 'text' | 'plain'; onHoverChange?: (hovered: boolean) => void }) {
   return (
     <Pressable
       key={key}
@@ -174,7 +174,13 @@ export function Tap({
       testId={testId}
       theme={themeOf('outline')}
       style={style}
-      className={variant === 'text' ? 'hover:bg-transparent active:bg-transparent' : undefined}
+      className={
+        variant === 'text'
+          ? 'hover:bg-transparent active:bg-transparent'
+          : variant === 'plain'
+            ? 'active:bg-transparent'
+            : undefined
+      }
       onHoverChange={onHoverChange}
     >
       {children}

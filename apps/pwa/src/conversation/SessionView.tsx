@@ -211,28 +211,26 @@ export const SessionView = component<{
                 }}
                 mine={message.senderId === 'self'}
                 senderColor={colors?.get(message.senderId)}
-                header={
-                  multi
-                    ? [
-                        <Txt key="sender" muted fontSize="xs">
-                          {message.to
-                            ? (() => {
-                                const target =
-                                  message.to === 'self' || message.to === 'owner'
-                                    ? '你'
-                                    : (session.participants.find((actor) => actor.id === message.to)
-                                        ?.name ?? message.to)
-                                return message.senderId === 'self' || message.senderId === 'owner'
-                                  ? `你 → ${target}`
-                                  : target === '你'
-                                    ? `${message.senderName} → 你`
-                                    : message.senderName
-                              })()
-                            : message.senderName +
-                              (message.senderId === 'owner' ? '（owner）' : '')}
-                        </Txt>,
-                      ]
-                    : undefined
+                sender={
+                  multi ? (
+                    <Txt key="sender" muted fontSize="xs">
+                      {message.to
+                        ? (() => {
+                            const target =
+                              message.to === 'self' || message.to === 'owner'
+                                ? '你'
+                                : (session.participants.find((actor) => actor.id === message.to)
+                                    ?.name ?? message.to)
+                            return message.senderId === 'self' || message.senderId === 'owner'
+                              ? `你 → ${target}`
+                              : target === '你'
+                                ? `${message.senderName} → 你`
+                                : message.senderName
+                          })()
+                        : message.senderName +
+                          (message.senderId === 'owner' ? '（owner）' : '')}
+                    </Txt>
+                  ) : undefined
                 }
               />
             ))}

@@ -9,6 +9,15 @@ import { palette, SANS, themeOf } from '../theme'
 import { Cards } from '../cards/host/Cards'
 import { Avatar, IconButton, Line, Rule, Tap, Txt } from './ui'
 
+/** Blend two #RRGGBB palette colors for short hover transitions. */
+function mix(from: string, to: string, t: number): string {
+  const a = parseInt(from.slice(1), 16)
+  const b = parseInt(to.slice(1), 16)
+  const channel = (shift: number) =>
+    Math.round(((a >> shift) & 255) + (((b >> shift) & 255) - ((a >> shift) & 255)) * t)
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`
+}
+
 function lastLine(text: string, mine: boolean): string {
   const body = previewText(text)
   return mine ? `我：${body}` : body
@@ -325,13 +334,30 @@ export function GroupAvatar({
 export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
   const query = signal('')
   const expanded = signal<Record<string, boolean>>({})
-  const hovered = signal<string | undefined>(undefined)
+  const hoverLevel = signal<Record<string, number>>({})
   const progress = signal<Record<string, number>>({})
   const frames = new Map<string, number>()
+  const hoverFrames = new Map<string, number>()
   onCleanup(() => {
     for (const frame of frames.values()) cancelAnimationFrame(frame)
+    for (const frame of hoverFrames.values()) cancelAnimationFrame(frame)
     frames.clear()
+    hoverFrames.clear()
   })
+  function animateHover(id: string, target: number) {
+    const existing = hoverFrames.get(id)
+    if (existing) cancelAnimationFrame(existing)
+    const start = hoverLevel.value[id] ?? 0
+    const started = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - started) / 140))
+      const eased = 1 - Math.pow(1 - t, 2)
+      hoverLevel.value = { ...hoverLevel.value, [id]: start + (target - start) * eased }
+      if (t < 1) hoverFrames.set(id, requestAnimationFrame(step))
+      else hoverFrames.delete(id)
+    }
+    hoverFrames.set(id, requestAnimationFrame(step))
+  }
   function animate(id: string, target: number) {
     const existing = frames.get(id)
     if (existing) cancelAnimationFrame(existing)
@@ -382,7 +408,8 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
             backgroundColor={item.active ? c.hover : undefined}
           >
             <Row
-              className="pl-[9px] pr-[9px] gap-2 items-center overflow-hidden"
+              className="pr-[9px] gap-2 items-center overflow-hidden"
+              paddingLeft={23}
               height={Math.round(28 * reveal)}
             >
               <Line key="name" weight={600} size="xs" minWidth={0} flexShrink={1}>
@@ -447,7 +474,8 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
               key={item.id + ':more'}
               testId={'more:' + item.id}
               label={open ? '收起子会话' : '展开子会话'}
-              variant="text"
+              variant="plain"
+              alignSelf="stretch"
               onClick={() => {
                 if (open) animate(item.id, 0)
                 else {
@@ -455,28 +483,37 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                   animate(item.id, 1)
                 }
               }}
-              height={open ? 20 : 22}
-              borderRadius={8}
-              onHoverChange={(value: boolean) => {
-                hovered.value = value ? item.id : undefined
-              }}
+              height={16}
+              marginTop={-5}
+              marginBottom={-3}
+              borderRadius={6}
+              backgroundColor={mix(c.bg, c.hover, hoverLevel.value[item.id] ?? 0)}
+              onHoverChange={(value: boolean) => animateHover(item.id, value ? 1 : 0)}
             >
               <Row
-                className="items-center justify-center"
-                height={open ? 20 : 22}
-                paddingTop={1}
-                paddingBottom={open ? 2 : 4}
+                className="items-center"
+                width="100%"
+                height={16}
+                paddingLeft={23}
+                paddingRight={9}
               >
                 {open ? (
-                  <Txt fontSize="xs" color={hovered.value === item.id ? c.fg : c.muted}>
+                  <Txt
+                    fontSize="xs"
+                    color={mix(c.muted, c.fg, hoverLevel.value[item.id] ?? 0)}
+                  >
                     收起
                   </Txt>
                 ) : (
                   <Row
-                    gap={2}
+                    gap={3}
                     items-center
                     borderRadius={6}
-                    backgroundColor={hovered.value === item.id ? c.line : c.hover}
+                    backgroundColor={mix(
+                      c.hover,
+                      c.line,
+                      hoverLevel.value[item.id] ?? 0,
+                    )}
                     paddingLeft={4}
                     paddingRight={4}
                     paddingTop={2}
@@ -485,10 +522,14 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                     {[0, 1, 2].map((dot) => (
                       <View
                         key={dot}
-                        width={2}
-                        height={2}
-                        borderRadius={1}
-                        backgroundColor={hovered.value === item.id ? c.fg : c.subtle}
+                        width={3}
+                        height={3}
+                        borderRadius={1.5}
+                        backgroundColor={mix(
+                          c.muted,
+                          c.fg,
+                          hoverLevel.value[item.id] ?? 0,
+                        )}
                       />
                     ))}
                   </Row>
@@ -540,7 +581,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
         </View>
         <ScrollView className="p-2 flex-1 pt-0 gap-0.5" semantics={{ name: '会话列表' }}>
           {!list.length && (
-            <Txt muted fontSize="sm" margin={12}>
+            <Txt key="empty" muted fontSize="sm" margin={12}>
               没有匹配的会话
             </Txt>
           )}

@@ -190,9 +190,11 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
       items.push(
         // As tall as the button it replaces, so the text below does not move.
         row('loading', () => (
-          <Txt muted alignSelf="center">
-            正在读取历史消息…
-          </Txt>
+          <Column height={32} justifyContent="center">
+            <Txt muted alignSelf="center">
+              正在读取历史消息…
+            </Txt>
+          </Column>
         )),
       )
     if (history?.read === 'failed')
@@ -320,15 +322,13 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
                 <MessageItem
                   mine={mine}
                   message={{ id: key, createdAt, text: content, parts: message.parts }}
-                  header={
-                    multi
-                      ? ([
-                          slot('header'),
-                          <Txt key="sender" muted fontSize="xs">
-                            {senderId === 'self' ? '我' : (profile?.name ?? senderId)}
-                          </Txt>,
-                        ].filter(Boolean) as never)
-                      : slot('header')
+                  header={slot('header')}
+                  sender={
+                    multi ? (
+                      <Txt key="sender" muted fontSize="xs">
+                        {senderId === 'self' ? '我' : (profile?.name ?? senderId)}
+                      </Txt>
+                    ) : undefined
                   }
                   senderColor={colors?.get(senderId)}
                   onCopy={content ? () => copy(content) : undefined}
@@ -461,7 +461,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
           </Row>
         </Row>
         <Rule />
-        {peer?.request && <Request add={(name) => void accept(name)} />}
+        {peer?.request && <Request key="request" add={(name) => void accept(name)} />}
         <MessageList key={'messages:' + (history?.session ?? '')} list={list} items={items} />
         {!restoring && !profile && <Cards key="cards" boards={boards} slot="composer.top" />}
         {!restoring && !peer?.request && (

@@ -493,7 +493,10 @@ it('darkens the Body permission text on hover without tinting its background', a
   const changed = () => new Uint32Array(pixels(button.element()).buffer)
   await expect.poll(() => changed().some((value, index) => value !== before[index])).toBe(true)
   const hovered = changed()
-  const background = before[0]
+  // Use the dominant pixel as the background; antialiased glyph edges can match other palette colors.
+  const counts = new Map<number, number>()
+  for (const value of before) counts.set(value, (counts.get(value) ?? 0) + 1)
+  const background = [...counts].sort((a, b) => b[1] - a[1])[0]![0]
   expect(
     hovered.every((value, index) => before[index] !== background || value === background),
   ).toBe(true)

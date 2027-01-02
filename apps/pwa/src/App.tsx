@@ -21,7 +21,7 @@ export const Main = component<{ shell: Shell }>(() => ({ shell }) => {
   const chat = shell.chat.value
   return (
     <Column className="flex-1" backgroundColor={c.surface}>
-      {chat ? <Workspace chat={chat} /> : <Loading shell={shell} />}
+      {chat ? <Workspace key="workspace" chat={chat} /> : <Loading key="loading" shell={shell} />}
     </Column>
   )
 })
