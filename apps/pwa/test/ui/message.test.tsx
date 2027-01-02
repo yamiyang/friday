@@ -188,9 +188,9 @@ describe('rich text', () => {
       '_blank',
       'noopener,noreferrer',
     )
-    await shown('link', '↗ mail')
-    await shown('link', '↗ 🖼 图片 · images.example')
-    await count('link', undefined, 3)
+    await shown('link', '↗ mail · a@b.test')
+    await shown('link', '↗ images.example')
+    await count('link', undefined, 6)
     await see('source x mail')
     expect(document.querySelector('img')).toBeNull()
     const loaded = performance.getEntriesByType('resource').map((entry) => entry.name)
