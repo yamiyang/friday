@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { browserLink } from '../server/agent-link'
 import { startChat } from '../server/host'
+import { groupBridgeSecret } from '../server/group-bridge'
 
 const help = `用法：friday-chat [--port 端口] [--no-open] [--help]
 
@@ -91,9 +92,20 @@ async function main() {
     if (cwd === parse(cwd).root) process.chdir(homedir())
     const { ticket, binding } = browserLink(home)
     const url = origin + '/#/link?ticket=' + ticket
+    const bridgeEnv = {
+      FRIDAY_BEING_GROUP_BRIDGE_URL: origin + '/local/v1/group-bridge',
+      FRIDAY_BEING_GROUP_BRIDGE_TOKEN: groupBridgeSecret(home),
+      FRIDAY_BEING_GROUP_BRIDGE_BEING:
+        process.env.FRIDAY_BEING_GROUP_BRIDGE_BEING || 'Friday',
+      FRIDAY_BEING_GROUP_POLL_MS: '1000',
+    }
     const runtime = await ensureRuntime(homedir(), () => {
       const worker = fileURLToPath(new URL('./being.mjs', import.meta.url))
-      spawn(process.execPath, [worker, 'serve'], { detached: true, stdio: 'ignore' }).unref()
+      spawn(process.execPath, [worker, 'serve'], {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, ...bridgeEnv },
+      }).unref()
     })
     if (!(await runtime.call({ op: 'hasChannels' }))) throw Error('NO_CHANNEL_ADAPTER')
     const host = await startChat(

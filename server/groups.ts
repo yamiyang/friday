@@ -70,6 +70,35 @@ export type GroupSummary = {
   updatedAt: number
 }
 
+export type BridgeMember = {
+  id: string
+  name: string
+  kind: 'human' | 'agent'
+  role: 'participant' | 'observer'
+}
+export type BridgeGroupInfo = { id: string; title: string; members: BridgeMember[] }
+export type BridgeMessage = {
+  id: string
+  group: string
+  senderId: string
+  senderName: string
+  senderKind: 'human' | 'agent'
+  text: string
+  at: number
+  mentions?: string[]
+}
+export type BridgePending = {
+  group: BridgeGroupInfo
+  messages: BridgeMessage[]
+  unread: number
+  mentionsSelf: boolean
+}
+export type BridgeRead = {
+  group: BridgeGroupInfo
+  messages: BridgeMessage[]
+  nextBefore: string | null
+}
+
 type StoredGroup = {
   id: string
   title: string
@@ -174,6 +203,7 @@ type GroupsOptions = {
   origin: string
   isLocalBeing(id: string, name: string): boolean
   ownerName?: string
+  bridgeBeing: string
   bridge?: GroupBridge
   now?: () => number
   syncTimeoutMs?: number
@@ -186,6 +216,7 @@ export function createGroups({
   origin,
   isLocalBeing,
   ownerName = 'Owner',
+  bridgeBeing,
   bridge,
   now = Date.now,
   syncTimeoutMs = 400,
@@ -240,12 +271,23 @@ export function createGroups({
       )
     return result.changes > 0
   }
-  function unread(group: StoredGroup, list: readonly GroupMessage[]) {
+  function readAt(groupId: string, actor: string) {
     const row = db
       .prepare('SELECT read_at FROM group_reads WHERE owner=? AND group_id=? AND actor=?')
-      .get(store.owner, group.id, 'owner') as { read_at: number } | undefined
-    const readAt = row?.read_at ?? 0
-    return list.filter((message) => message.senderId !== 'owner' && message.at > readAt).length
+      .get(store.owner, groupId, actor) as { read_at: number } | undefined
+    return row?.read_at ?? 0
+  }
+  function markReadFor(groupId: string, actor: string, at: number) {
+    db.prepare(
+      'INSERT INTO group_reads(owner,group_id,actor,read_at) VALUES(?,?,?,?) ON CONFLICT(owner,group_id,actor) DO UPDATE SET read_at=excluded.read_at',
+    ).run(store.owner, groupId, actor, at)
+  }
+  function unreadFor(group: StoredGroup, actor: string, list: readonly GroupMessage[]) {
+    const since = readAt(group.id, actor)
+    return list.filter((message) => message.senderId !== actor && message.at > since).length
+  }
+  function unread(group: StoredGroup, list: readonly GroupMessage[]) {
+    return unreadFor(group, 'owner', list)
   }
   function summary(group: StoredGroup, list: readonly GroupMessage[] = messages(group.id)): GroupSummary {
     const last = list.at(-1)
@@ -369,8 +411,175 @@ export function createGroups({
       return
     group.identities[member.id] = createIdentity().identity.nsec
   }
+  function createRecord(title: string, members: GroupMember[]): StoredGroup {
+    const key = createGroup()
+    const group: StoredGroup = {
+      id: key.pubkey,
+      title,
+      nsec: key.nsec,
+      createdAt: now(),
+      updatedAt: now(),
+      lastAt: 0,
+      members: [{ id: 'owner', name: ownerName, kind: 'human', role: 'owner' }, ...members],
+      identities: { owner: createIdentity().identity.nsec },
+    }
+    for (const member of group.members.slice(1)) addIdentity(group, member)
+    save(group)
+    return group
+  }
+  async function sendMessage(group: StoredGroup, senderId: string, text: string) {
+    const member = group.members.find((item) => item.id === senderId)
+    if (!member) fail(400, 'UNKNOWN_MEMBER')
+    if (member.role === 'observer') fail(403, 'OBSERVER_READONLY')
+    const nsec = group.identities[senderId]
+    if (!nsec) fail(400, 'NOT_LOCAL')
+    let createdAt = Math.floor(now() / 1000)
+    if (createdAt * 1000 <= group.lastAt) createdAt = Math.floor(group.lastAt / 1000) + 1
+    const sealed = sealGroupMessage(
+      importIdentity(nsec),
+      group.id,
+      member.name,
+      { text },
+      { createdAt },
+    )
+    await publish(sealed.wraps[0]!.event)
+    const message = toMessage(group, sealed.message, {
+      id: member.id,
+      name: member.name,
+      kind: member.kind === 'human' ? 'human' : 'agent',
+    })
+    insert(message)
+    group.lastAt = message.at
+    group.updatedAt = now()
+    save(group)
+    if (bridge) bridge.notify(summary(group), message)
+    return message
+  }
+  function findBeing(group: StoredGroup) {
+    return group.members.find(
+      (member) =>
+        member.kind === 'being' && (member.name === bridgeBeing || member.id === bridgeBeing),
+    )
+  }
+  function bridgeInfo(group: StoredGroup): BridgeGroupInfo {
+    return {
+      id: group.id,
+      title: group.title,
+      members: group.members.map((member) => ({
+        id: member.kind === 'being' ? member.name : member.id,
+        name: member.name,
+        kind: member.kind === 'human' ? 'human' : 'agent',
+        role: member.role === 'participant' ? 'participant' : 'observer',
+      })),
+    }
+  }
+  function bridgeMessage(group: StoredGroup, message: GroupMessage): BridgeMessage {
+    const member = group.members.find((item) => item.id === message.senderId)
+    const mentions = group.members
+      .filter(
+        (item) =>
+          item.kind === 'being' && item.role !== 'observer' && message.text.includes('@' + item.name),
+      )
+      .map((item) => item.name)
+    return {
+      id: message.id,
+      group: group.id,
+      senderId: member?.kind === 'being' ? member.name : message.senderId,
+      senderName: message.senderName,
+      senderKind: message.senderKind,
+      text: message.text,
+      at: message.at,
+      ...(mentions.length && { mentions }),
+    }
+  }
+  const bridgeApi = {
+    async create(title: string, members: string[]): Promise<BridgeGroupInfo> {
+      const seen = new Set(['owner', bridgeBeing])
+      const inputs: GroupMember[] = [
+        { id: bridgeBeing, name: bridgeBeing, kind: 'being', role: 'participant' },
+      ]
+      for (const id of members) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        inputs.push({
+          id,
+          name: id,
+          kind: isLocalBeing(id, id) ? 'being' : 'human',
+          role: 'participant',
+        })
+      }
+      return bridgeInfo(createRecord(title, inputs))
+    },
+    async add(groupId: string, memberId: string): Promise<BridgeGroupInfo> {
+      const group = mustLoad(groupId)
+      if (
+        memberId !== 'owner' &&
+        !group.members.some((item) => item.id === memberId || item.name === memberId)
+      ) {
+        const member: GroupMember = {
+          id: memberId,
+          name: memberId,
+          kind: isLocalBeing(memberId, memberId) ? 'being' : 'human',
+          role: 'participant',
+        }
+        group.members.push(member)
+        addIdentity(group, member)
+        group.updatedAt = now()
+        save(group)
+      }
+      return bridgeInfo(group)
+    },
+    async members(groupId: string): Promise<BridgeGroupInfo> {
+      return bridgeInfo(mustLoad(groupId))
+    },
+    async pending(): Promise<BridgePending[]> {
+      const rows = db
+        .prepare('SELECT id FROM groups WHERE owner=? ORDER BY id')
+        .all(store.owner) as { id: string }[]
+      const result: BridgePending[] = []
+      for (const row of rows) {
+        await sync(row.id)
+        const group = load(row.id)!
+        const member = findBeing(group)
+        if (!member || member.role === 'observer') continue
+        const list = messages(group.id)
+        const unread = list.filter(
+          (message) => message.senderId !== member.id && message.at > readAt(group.id, member.id),
+        )
+        if (!unread.length) continue
+        result.push({
+          group: bridgeInfo(group),
+          messages: unread.map((message) => bridgeMessage(group, message)),
+          unread: unread.length,
+          mentionsSelf: unread.some((message) => message.text.includes('@' + member.name)),
+        })
+      }
+      return result
+    },
+    async read(groupId: string): Promise<BridgeRead> {
+      const group = mustLoad(groupId)
+      await sync(group.id)
+      const member = findBeing(group)
+      if (!member) fail(404, 'NOT_FOUND')
+      const list = messages(group.id)
+      const latest = list.at(-1)
+      markReadFor(group.id, member.id, latest ? latest.at : now())
+      return {
+        group: bridgeInfo(group),
+        messages: list.map((message) => bridgeMessage(group, message)),
+        nextBefore: null,
+      }
+    },
+    async send(groupId: string, text: string): Promise<BridgeMessage> {
+      const group = mustLoad(groupId)
+      const member = findBeing(group)
+      if (!member) fail(404, 'NOT_FOUND')
+      const message = await sendMessage(group, member.id, text)
+      return bridgeMessage(group, message)
+    },
+  }
 
-  return async function handle(body: unknown): Promise<object> {
+  async function handle(body: unknown): Promise<object> {
     const request = requestSchema.parse(body)
     switch (request.op) {
       case 'list': {
@@ -391,22 +600,10 @@ export function createGroups({
           if (seen.has(member.id)) fail(400, 'DUPLICATE_MEMBER')
           seen.add(member.id)
         }
-        const key = createGroup()
-        const group: StoredGroup = {
-          id: key.pubkey,
-          title: request.title,
-          nsec: key.nsec,
-          createdAt: now(),
-          updatedAt: now(),
-          lastAt: 0,
-          members: [
-            { id: 'owner', name: ownerName, kind: 'human', role: 'owner' },
-            ...request.members.map((member) => memberInputValue(member)),
-          ],
-          identities: { owner: createIdentity().identity.nsec },
-        }
-        for (const member of group.members.slice(1)) addIdentity(group, member)
-        save(group)
+        const group = createRecord(
+          request.title,
+          request.members.map((member) => memberInputValue(member)),
+        )
         return { group: summary(group, []), invite: invite(group) }
       }
       case 'join': {
@@ -437,9 +634,7 @@ export function createGroups({
         const group = mustLoad(request.group)
         const list = messages(group.id)
         const readAt = list.length ? list.at(-1)!.at : now()
-        db.prepare(
-          'INSERT INTO group_reads(owner,group_id,actor,read_at) VALUES(?,?,?,?) ON CONFLICT(owner,group_id,actor) DO UPDATE SET read_at=excluded.read_at',
-        ).run(store.owner, group.id, 'owner', readAt)
+        markReadFor(group.id, 'owner', readAt)
         return { ok: true }
       }
       case 'invite': {
@@ -455,32 +650,7 @@ export function createGroups({
       }
       case 'send': {
         const group = mustLoad(request.group)
-        const senderId = request.sender ?? 'owner'
-        const member = group.members.find((item) => item.id === senderId)
-        if (!member) fail(400, 'UNKNOWN_MEMBER')
-        if (member.role === 'observer') fail(403, 'OBSERVER_READONLY')
-        const nsec = group.identities[senderId]
-        if (!nsec) fail(400, 'NOT_LOCAL')
-        let createdAt = Math.floor(now() / 1000)
-        if (createdAt * 1000 <= group.lastAt) createdAt = Math.floor(group.lastAt / 1000) + 1
-        const sealed = sealGroupMessage(
-          importIdentity(nsec),
-          group.id,
-          member.name,
-          { text: request.text },
-          { createdAt },
-        )
-        await publish(sealed.wraps[0]!.event)
-        const message = toMessage(group, sealed.message, {
-          id: member.id,
-          name: member.name,
-          kind: member.kind === 'human' ? 'human' : 'agent',
-        })
-        insert(message)
-        group.lastAt = message.at
-        group.updatedAt = now()
-        save(group)
-        if (bridge) bridge.notify(summary(group), message)
+        const message = await sendMessage(group, request.sender ?? 'owner', request.text)
         return { ok: true, message }
       }
       case 'members': {
@@ -510,4 +680,5 @@ export function createGroups({
       }
     }
   }
+  return { handle, bridge: bridgeApi }
 }

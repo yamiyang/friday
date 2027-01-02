@@ -277,7 +277,18 @@ it('launches the bundled Being without forwarding command line inputs', async ()
   expect(spawn).toHaveBeenCalledWith(
     runtime.execPath,
     [expect.stringMatching(/being.mjs$/), 'serve'],
-    { detached: true, stdio: 'ignore' },
+    {
+      detached: true,
+      stdio: 'ignore',
+      env: expect.objectContaining({
+        FRIDAY_BEING_GROUP_BRIDGE_URL: expect.stringMatching(
+          /^http:\/\/localhost:\d+\/local\/v1\/group-bridge$/,
+        ),
+        FRIDAY_BEING_GROUP_BRIDGE_TOKEN: expect.any(String),
+        FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday',
+        FRIDAY_BEING_GROUP_POLL_MS: '1000',
+      }),
+    },
   )
 })
 

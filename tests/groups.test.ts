@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { readFileSync, statSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
 import { KIND_GIFT_WRAP } from '../packages/schema/src/index'
 import {
@@ -17,6 +18,7 @@ import {
   type GroupKey,
 } from '../packages/core/src/index'
 import { startChat } from '../server/host'
+import { httpGroupBridge, groupPlugin } from '@kinyo/being'
 import type { PersonalOptions } from '../server/personal'
 
 const token = randomUUID()
@@ -453,4 +455,200 @@ test('serializes concurrent relay syncs for the same group', async () => {
   expect(read.messages[0]).toMatchObject({ text: '并发消息', senderName: 'Ann' })
   expect(list.groups[0]).toMatchObject({ lastMessage: '并发消息', unread: 1 })
   expect(notices).toHaveLength(1)
+  const secret = readFileSync(join(host.root, 'data', 'group-bridge.secret'), 'utf8')
+  const pending = await fetch(host.base + '/local/v1/group-bridge/pending', {
+    headers: { authorization: 'Bearer ' + secret },
+  })
+  expect(pending.status).toBe(200)
+})
+
+
+test('serves the Being HTTP group bridge with the 0600 secret and compatible fields', async () => {
+  const host = await start({ FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday' })
+  const secretPath = join(host.root, 'data', 'group-bridge.secret')
+  const secret = (await import('node:fs')).readFileSync(secretPath, 'utf8')
+  expect(statSync(secretPath).mode & 0o777).toBe(0o600)
+  const bridgeURL = host.base + '/local/v1/group-bridge'
+  const bridgeFetch = (path: string, init?: RequestInit) =>
+    fetch(bridgeURL + path, {
+      ...init,
+      headers: {
+        authorization: 'Bearer ' + secret,
+        'content-type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    })
+  expect((await bridgeFetch('/pending')).status).toBe(503)
+  expect((await fetch(bridgeURL + '/pending', { headers: { authorization: 'Bearer wrong' } })).status).toBe(401)
+  await host.ask({ op: 'list' })
+  expect((await bridgeFetch('/pending')).status).toBe(200)
+  const transport = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+    const response = await fetch(url, init)
+    return { ok: response.ok, json: () => response.json() }
+  }
+  const bridge = httpGroupBridge({ baseURL: bridgeURL, token: secret, transport })
+
+  const created = await host.ask({
+    op: 'create',
+    title: '桥接群',
+    members: [
+      { id: 'default', name: 'Friday', kind: 'being' },
+      { id: 'ann', name: 'Ann', kind: 'human' },
+      { id: 'watcher', name: 'Watcher', kind: 'being', role: 'observer' },
+    ],
+  })
+  const groupId = created.group.id
+  await host.ask({ op: 'send', group: groupId, text: '大家好' })
+  const pending = await bridge.pending()
+  expect(pending).toHaveLength(1)
+  expect(pending[0]).toMatchObject({
+    unread: 1,
+    mentionsSelf: false,
+    group: {
+      id: groupId,
+      title: '桥接群',
+      members: [
+        { id: 'owner', name: 'Owner', kind: 'human', role: 'observer' },
+        { id: 'Friday', name: 'Friday', kind: 'agent', role: 'participant' },
+        { id: 'ann', name: 'Ann', kind: 'human', role: 'participant' },
+        { id: 'Watcher', name: 'Watcher', kind: 'agent', role: 'observer' },
+      ],
+    },
+  })
+  expect(pending[0]!.messages[0]).toMatchObject({
+    group: groupId,
+    senderId: 'owner',
+    senderName: 'Owner',
+    senderKind: 'human',
+    text: '大家好',
+  })
+  await host.ask({ op: 'send', group: groupId, text: '@Friday 请回复' })
+  const urgent = await bridge.pending()
+  expect(urgent[0]).toMatchObject({ unread: 2, mentionsSelf: true })
+  expect(urgent[0]!.messages.at(-1)!.mentions).toEqual(['Friday'])
+  const page = await bridge.read(groupId)
+  expect(page.nextBefore).toBeNull()
+  expect(page.messages).toHaveLength(2)
+  expect(await bridge.pending()).toEqual([])
+  const reply = await bridge.send(groupId, '收到')
+  expect(reply).toMatchObject({
+    group: groupId,
+    senderId: 'Friday',
+    senderName: 'Friday',
+    senderKind: 'agent',
+    text: '收到',
+  })
+  const messages = (await host.ask({ op: 'read', group: groupId })).messages
+  expect(messages.at(-1)).toMatchObject({ senderId: 'default', senderName: 'Friday', text: '收到' })
+  expect((await host.ask({ op: 'list' })).groups[0]).toMatchObject({ unread: 1, lastMessage: '收到' })
+  expect(await bridge.members(groupId)).toMatchObject({ id: groupId, title: '桥接群' })
+
+  const added = await bridge.add(groupId, 'bob')
+  expect(added.members).toContainEqual({ id: 'bob', name: 'bob', kind: 'human', role: 'participant' })
+  expect(await bridge.add(groupId, 'bob')).toEqual(added)
+  expect(await bridge.add(groupId, 'owner')).toEqual(added)
+  const made = await bridge.create('新群', ['bob', 'owner', 'Friday', 'bob', 'default'])
+  expect(made).toMatchObject({ title: '新群' })
+  expect(made.members.map((member) => [member.id, member.kind])).toEqual([
+    ['owner', 'human'],
+    ['Friday', 'agent'],
+    ['bob', 'human'],
+    ['default', 'agent'],
+  ])
+  expect((await bridge.read(made.id)).messages).toEqual([])
+  expect(await bridge.pending()).toEqual([])
+
+  const observer = await host.ask({
+    op: 'create',
+    title: '观察群',
+    members: [
+      { id: 'default', name: 'Friday', kind: 'being', role: 'observer' },
+      { id: 'ann', name: 'Ann', kind: 'human' },
+    ],
+  })
+  await host.ask({ op: 'send', group: observer.group.id, text: '@Friday 只看' })
+  expect(await bridge.pending()).toEqual([])
+  expect(await bridge.read(observer.group.id)).toMatchObject({ messages: [expect.objectContaining({ text: '@Friday 只看' })] })
+  await expect(bridge.send(observer.group.id, '不能发')).rejects.toThrow('UNAVAILABLE')
+  const noBeing = await host.ask({
+    op: 'create',
+    title: '无 Being 群',
+    members: [{ id: 'ann', name: 'Ann', kind: 'human' }],
+  })
+  expect(await bridge.pending()).toEqual([])
+  await expect(bridge.read(noBeing.group.id)).rejects.toThrow('UNAVAILABLE')
+  await expect(bridge.send(noBeing.group.id, 'hi')).rejects.toThrow('UNAVAILABLE')
+  expect((await bridge.add(noBeing.group.id, 'Friday')).members).toContainEqual({
+    id: 'Friday',
+    name: 'Friday',
+    kind: 'agent',
+    role: 'participant',
+  })
+  await expect(bridge.members('a'.repeat(64))).rejects.toThrow('UNAVAILABLE')
+
+  expect((await bridgeFetch('/groups', { method: 'POST', body: JSON.stringify({ title: 1, members: [] }) })).status).toBe(400)
+  expect((await bridgeFetch('/groups/' + groupId + '/members', { method: 'POST', body: JSON.stringify({ member: '' }) })).status).toBe(400)
+  expect((await bridgeFetch('/groups/' + groupId + '/messages', { method: 'POST', body: JSON.stringify({ text: ' ' }) })).status).toBe(400)
+  expect((await bridgeFetch('/nope')).status).toBe(404)
+  expect((await bridgeFetch('/groups', { method: 'PUT' })).status).toBe(404)
+
+  const tools = groupPlugin(bridge, {
+    being: { id: 'Friday', name: 'Friday' },
+    sessions: {
+      get: () => undefined,
+      ensure: () => {},
+      updateMeta: () => {},
+      record: () => ({}),
+      read: () => {},
+    } as never,
+  }).tools.tools.map((tool) => tool.name)
+  expect(tools).toEqual(['group.create', 'group.add', 'group.send', 'group.read', 'group.members'])
+})
+
+
+test('bridge matches a Being member by id and ingests older relay messages', async () => {
+  const host = await start({ FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday' })
+  const secret = (await import('node:fs')).readFileSync(join(host.root, 'data', 'group-bridge.secret'), 'utf8')
+  await host.ask({ op: 'list' })
+  const transport = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+    const response = await fetch(url, init)
+    return { ok: response.ok, json: () => response.json() }
+  }
+  const bridge = httpGroupBridge({ baseURL: host.base + '/local/v1/group-bridge', token: secret, transport })
+  const created = await host.ask({
+    op: 'create',
+    title: '按 ID 匹配',
+    members: [{ id: 'Friday', name: 'Friday Agent', kind: 'being' }],
+  })
+  await host.ask({ op: 'send', group: created.group.id, text: '新消息' })
+  await sendExternal(
+    host.relay,
+    parseGroupInvite(created.invite)!.group,
+    'Ann',
+    '旧消息',
+    Math.floor(Date.now() / 1000) - 60,
+  )
+  const page = await bridge.read(created.group.id)
+  expect(page.messages.map((message) => message.text)).toEqual(['旧消息', '新消息'])
+  expect(page.group.members).toContainEqual({
+    id: 'Friday Agent',
+    name: 'Friday Agent',
+    kind: 'agent',
+    role: 'participant',
+  })
+  await host.ask({ op: 'send', group: created.group.id, text: '@Friday Agent 你好' })
+  const pending = await bridge.pending()
+  expect(pending[0]).toMatchObject({ mentionsSelf: true })
+  const bridgeURL = host.base + '/local/v1/group-bridge'
+  const raw = (path: string, method: string, body?: string) =>
+    fetch(bridgeURL + path, {
+      method,
+      headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      ...(body !== undefined && { body }),
+    })
+  expect((await raw('/groups/' + created.group.id + '/members', 'PUT')).status).toBe(404)
+  expect((await raw('/groups/' + created.group.id + '/messages', 'PUT')).status).toBe(404)
+  expect((await raw('/groups', 'POST', '{')).status).toBe(400)
+  expect((await raw('/groups/' + created.group.id + '/members', 'POST', '{')).status).toBe(400)
+  expect((await raw('/groups/' + created.group.id + '/messages', 'POST', '{')).status).toBe(400)
 })

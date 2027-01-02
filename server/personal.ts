@@ -41,6 +41,7 @@ import { createBridge, readBody, reply, uuid } from '../apps/bridge/src/index'
 import type { StreamEvent } from '../apps/bridge/src/recording'
 import { personalPlugins } from './plugins'
 import { createGroups, GroupError, type GroupBridge, type GroupSummary } from './groups'
+import { groupBridgeSecret } from './group-bridge'
 import {
   localSessionId,
   normalizeRuntimeMessages,
@@ -172,6 +173,8 @@ export function createPersonal(
   if (/^agent\.db(?:-wal|-shm|-journal)?$/i.test(basename(launch.db)))
     throw Error('FRIDAY_PERSONAL requires separate relay and Agent databases')
   const database = openAgentStore(dirname(launch.db))
+  const groupSecret = groupBridgeSecret(dirname(launch.db))
+  let browserToken: string | undefined
   const images = createImages(database.db, dirname(launch.db))
   images.cleanup()
   const toolsFor = organizationTools(database.db)
@@ -366,9 +369,10 @@ export function createPersonal(
         origin: launch.origin,
         isLocalBeing: isLocalBeing.bind(null, profile),
         ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
+        bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || profile.agents[0]!.name,
         ...(groupBridge && { bridge: groupBridge }),
       })
-      const { groups } = (await groupHandle({ op: 'list' })) as { groups: GroupSummary[] }
+      const { groups } = (await groupHandle.handle({ op: 'list' })) as { groups: GroupSummary[] }
       for (const group of groups) {
         items.push({
           id: 'group:' + group.id,
@@ -1000,7 +1004,75 @@ export function createPersonal(
     return entry.bridge.run(turn.session, turn.message, res, turn.requestId, turn.parts)
   }
 
+  async function groupBridgeRoute(req: IncomingMessage, res: ServerResponse) {
+    if (req.headers.authorization !== 'Bearer ' + groupSecret)
+      return reply(res, 401, { error: 'UNAUTHORIZED' })
+    if (!browserToken) return reply(res, 503, { error: 'NOT_READY' })
+    const url = new URL(req.url!, 'http://localhost')
+    const path = url.pathname.slice('/local/v1/group-bridge'.length)
+    const store = database.browser(browserToken)
+    const profile = store.load()
+    const service = createGroups({
+      db: database.db,
+      store,
+      relay,
+      origin: launch.origin,
+      isLocalBeing: isLocalBeing.bind(null, profile),
+      ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
+      bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || profile.agents[0]!.name,
+      ...(groupBridge && { bridge: groupBridge }),
+    })
+    try {
+      if (req.method === 'GET' && path === '/pending')
+        return reply(res, 200, await service.bridge.pending())
+      if (req.method === 'POST' && path === '/groups') {
+        const body = await readBody(req, maxBody)
+        if (
+          !body ||
+          typeof body.title !== 'string' ||
+          !Array.isArray(body.members) ||
+          !body.members.every((member) => typeof member === 'string')
+        )
+          return reply(res, 400, { error: 'BAD_REQUEST' })
+        return reply(res, 200, await service.bridge.create(body.title, body.members))
+      }
+      const memberMatch = /^\/groups\/([^/]+)\/members$/.exec(path)
+      if (memberMatch) {
+        const id = decodeURIComponent(memberMatch[1]!)
+        if (req.method === 'GET') return reply(res, 200, await service.bridge.members(id))
+        if (req.method === 'POST') {
+          const body = await readBody(req, maxBody)
+          if (!body || typeof body.member !== 'string' || !body.member)
+            return reply(res, 400, { error: 'BAD_REQUEST' })
+          return reply(res, 200, await service.bridge.add(id, body.member))
+        }
+      }
+      const messageMatch = /^\/groups\/([^/]+)\/messages$/.exec(path)
+      if (messageMatch) {
+        const id = decodeURIComponent(messageMatch[1]!)
+        if (req.method === 'GET') return reply(res, 200, await service.bridge.read(id))
+        if (req.method === 'POST') {
+          const body = await readBody(req, maxBody)
+          if (
+            !body ||
+            typeof body.text !== 'string' ||
+            !body.text.trim() ||
+            body.text.length > 4096
+          )
+            return reply(res, 400, { error: 'BAD_REQUEST' })
+          return reply(res, 200, await service.bridge.send(id, body.text))
+        }
+      }
+      return reply(res, 404, { error: 'NOT_FOUND' })
+    } catch (error) {
+      if (error instanceof GroupError) return reply(res, error.status, { error: error.code })
+      return reply(res, 400, { error: 'BAD_REQUEST' })
+    }
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse) {
+    if (req.url?.startsWith('/local/v1/group-bridge'))
+      return groupBridgeRoute(req, res)
     res.setHeader('cache-control', 'no-store')
     const expected = new URL(launch.origin)
     if (launch.port === 0) expected.port = String(req.socket.localPort)
@@ -1073,6 +1145,7 @@ export function createPersonal(
       }
     }
     if (!paired(store.owner)) return reply(res, 403, { error: 'UNPAIRED' })
+    browserToken = token
     if (plugin) {
       const handler = personalPlugins[plugin[1]!]
       if (!handler) return reply(res, 404, { error: 'NOT_FOUND' })
@@ -1172,16 +1245,17 @@ export function createPersonal(
     if (action === 'contacts') return contacts(res, store, previous, body, token)
     if (action === 'groups') {
       try {
-        const handle = createGroups({
+        const service = createGroups({
           db: database.db,
           store,
           relay,
           origin: launch.origin,
           isLocalBeing: isLocalBeing.bind(null, previous),
           ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
+          bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || previous.agents[0]!.name,
           ...(groupBridge && { bridge: groupBridge }),
         })
-        return reply(res, 200, await handle(body))
+        return reply(res, 200, await service.handle(body))
       } catch (error) {
         if (error instanceof GroupError) return reply(res, error.status, { error: error.code })
         return reply(res, 400, { error: 'BAD_REQUEST' })
