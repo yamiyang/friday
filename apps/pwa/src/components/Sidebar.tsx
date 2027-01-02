@@ -332,6 +332,9 @@ export function GroupAvatar({
 
 export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
   const query = signal('')
+  const archivedOpen = signal(false)
+  const archived = signal<SessionSummary[]>([])
+  const archivedBusy = signal(false)
   const expanded = signal<Record<string, boolean>>({})
   const hoverLevel = signal<Record<string, number>>({})
   const progress = signal<Record<string, number>>({})
@@ -378,6 +381,33 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
   return ({ chat }) => {
     const c = palette.value
     const { direct } = chat
+    async function loadArchived() {
+      archivedBusy.value = true
+      try {
+        archived.value = await chat.unified.archived()
+      } catch {
+        archived.value = []
+      } finally {
+        archivedBusy.value = false
+      }
+    }
+    async function toggleArchived() {
+      archivedOpen.value = !archivedOpen.value
+      if (archivedOpen.value) await loadArchived()
+    }
+    async function restoreArchived(item: SessionSummary) {
+      archivedBusy.value = true
+      try {
+        await chat.unified.unarchive(item.id)
+        await chat.unified.refresh()
+        await loadArchived()
+        chat.notify('已恢复')
+      } catch {
+        chat.notify('恢复失败')
+      } finally {
+        archivedBusy.value = false
+      }
+    }
     const me = direct.identity.pubkey
     const connected = chat.snapshot.value.connected
     const meName = direct.name || shortNpub(me)
@@ -583,6 +613,45 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
           )}
           {list.map((item) => renderRow(item))}
         </ScrollView>
+        <Rule />
+        <Column className="p-2 gap-1 shrink-0">
+          <Tap
+            testId="archived-toggle"
+            label={archivedOpen.value ? '收起已归档会话' : '查看已归档会话'}
+            onClick={() => void toggleArchived()}
+          >
+            <Row className="p-1.5 gap-2 items-center">
+              <Txt fontSize="xs" fontWeight={500}>已归档</Txt>
+              <View className="flex-1" />
+              <Txt fontSize="xs" muted>{archivedOpen.value ? '收起' : '查看'}</Txt>
+            </Row>
+          </Tap>
+          {archivedOpen.value && (
+            <ScrollView className="gap-1" maxHeight={220} semantics={{ name: '已归档会话' }}>
+              {!archived.value.length && !archivedBusy.value && (
+                <Txt fontSize="xs" muted padding={6}>没有已归档的会话</Txt>
+              )}
+              {archived.value.map((item) => (
+                <Row key={item.id} testId={`archived:${item.id}`} className="p-1.5 gap-2 items-center">
+                  <Column className="flex-1 min-w-0">
+                    <Line weight={500} minWidth={0} flexShrink={1}>{item.title || '未命名会话'}</Line>
+                    <Line size="xs" color={c.muted}>{item.lastMessage || item.goal || ''}</Line>
+                  </Column>
+                  <Tap
+                    testId={`archived-restore:${item.id}`}
+                    label={`恢复 ${item.title}`}
+                    disabled={archivedBusy.value}
+                    onClick={() => void restoreArchived(item)}
+                  >
+                    <Row className="px-2 py-1 rounded" backgroundColor={c.hover}>
+                      <Txt fontSize="xs">恢复</Txt>
+                    </Row>
+                  </Tap>
+                </Row>
+              ))}
+            </ScrollView>
+          )}
+        </Column>
       </Column>
     )
   }

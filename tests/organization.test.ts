@@ -150,7 +150,7 @@ test('the Chat companion supplies separate messaging and organization plugins', 
   const org = plugins[1]!
   const another = createPlugins({ home, env: {} })
   try {
-    expect(plugins.map(({ id }) => id)).toEqual(['chat.messaging', 'chat.organization'])
+    expect(plugins.map(({ id }) => id)).toEqual(['chat.messaging', 'chat.organization', 'chat.subsessions'])
     expect(plugins[0]?.channel).toBeDefined()
     expect(org.tools?.({ name: 'Alice' })).toBeUndefined()
     const tool = org.tools?.({ name: 'Alice', device: 'profile' })?.tools[0]
@@ -159,6 +159,7 @@ test('the Chat companion supplies separate messaging and organization plugins', 
     expect(JSON.parse(await tool!.execute({}, {} as never))).toMatchObject({ reports: [bob] })
     expect(another[1]?.tools?.({ name: 'Alice', device: 'profile' })).toBeUndefined()
   } finally {
+    await plugins[2]?.close?.()
     await org.close?.()
     await another[1]?.close?.()
     store.close()

@@ -69,6 +69,15 @@ export function createUnifiedSessions() {
     if (!group) return true
     return await markReadGroup(group)
   }
+  async function archive(session: string): Promise<boolean> {
+    return (await request({ op: 'archive', session }, okSchema)).ok
+  }
+  async function unarchive(session: string): Promise<boolean> {
+    return (await request({ op: 'unarchive', session }, okSchema)).ok
+  }
+  async function archived(): Promise<SessionSummary[]> {
+    return (await request({ op: 'archived' }, listSchema)).items
+  }
   let polling: ReturnType<typeof setInterval> | undefined
   function startPolling() {
     if (!polling) polling = setInterval(() => void refresh(), 2000)
@@ -79,5 +88,20 @@ export function createUnifiedSessions() {
       polling = undefined
     }
   }
-  return { items, loading, failed, refresh, read, stop, interject, rename, markRead, startPolling, stopPolling }
+  return {
+    items,
+    loading,
+    failed,
+    refresh,
+    read,
+    stop,
+    interject,
+    rename,
+    markRead,
+    archive,
+    unarchive,
+    archived,
+    startPolling,
+    stopPolling,
+  }
 }

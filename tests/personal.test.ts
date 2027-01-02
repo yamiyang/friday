@@ -21,6 +21,7 @@ import { startChat } from '../server/host'
 import { openAgentStore } from '../server/agent-store'
 import { createImages, ORPHAN_AGE_MS } from '../server/images'
 import type { PersonalOptions } from '../server/personal'
+import { createPlugins } from '../server/being-plugins'
 
 const owner = randomUUID()
 const other = randomUUID()
@@ -2311,6 +2312,35 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
   expect((await post({ op: 'read', session: 'bad' })).status).toBe(400)
   expect((await post({ op: 'read', session: 1 })).status).toBe(400)
 
+  // Archiving hides only A2A sessions from the default list and can be restored.
+  for (const invalid of [
+    { op: 'archive' },
+    { op: 'archive', session: '' },
+    { op: 'archive', session: 1 },
+    { op: 'archive', session: localId },
+    { op: 'archive', session: 'group:chat1' },
+    { op: 'archive', session: 'a2a:Friday:group:chat1' },
+    { op: 'archive', session: 'a2a:Friday:group%3Achat1' },
+    { op: 'unarchive', session: localId },
+    { op: 'unarchive', session: 'group:chat1' },
+    { op: 'archived', extra: true },
+  ])
+    expect((await post(invalid)).status).toBe(400)
+  expect(await (await post({ op: 'archive', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: true })
+  const hidden = await (await post({ op: 'list' })).json()
+  expect(hidden.items.map((item: { id: string }) => item.id)).not.toContain('a2a:Friday:a2a-1')
+  expect(hidden.items.map((item: { id: string }) => item.id)).toContain('a2a:Friday:a2a-2')
+  const archived = await (await post({ op: 'archived' })).json()
+  expect(archived.items).toEqual([
+    expect.objectContaining({ id: 'a2a:Friday:a2a-1', title: 'Project room', kind: 'a2a' }),
+  ])
+  expect(await (await post({ op: 'unarchive', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: true })
+  expect((await (await post({ op: 'list' })).json()).items.map((item: { id: string }) => item.id)).toContain(
+    'a2a:Friday:a2a-1',
+  )
+  expect(await (await post({ op: 'archived' })).json()).toEqual({ items: [] })
+  expect(await (await post({ op: 'unarchive', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: true })
+
   expect(await (await post({ op: 'stop', session: localId })).json()).toEqual({ ok: true })
   expect(await (await post({ op: 'stop', session: 'a2a:Friday:a2a-1' })).json()).toEqual({ ok: true })
   expect(runtimeStop).toHaveBeenCalledWith('Friday', 'a2a-1')
@@ -2409,6 +2439,7 @@ test('unified sessions tolerate a missing or failing Being adapter', async () =>
   expect((await local.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(404)
   expect((await local.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi' })).status).toBe(404)
   expect((await local.post(home + 'sessions', { op: 'rename', session: 'a2a:Friday:a2a-1', title: 'x' })).status).toBe(404)
+  expect(await (await local.post(home + 'sessions', { op: 'archived' })).json()).toEqual({ items: [] })
 
   const failing = {
     list: vi.fn(async () => {
@@ -2430,6 +2461,73 @@ test('unified sessions tolerate a missing or failing Being adapter', async () =>
   expect((await f.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(503)
   expect((await f.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi', to: 'a1' })).status).toBe(503)
   expect((await f.post(home + 'sessions', { op: 'list' }, other)).status).toBe(403)
+  expect(await (await f.post(home + 'sessions', { op: 'archived' })).json()).toEqual({ items: [] })
+})
+
+test('Being chat.subsessions tools archive and restore A2A sessions in the Chat store', async () => {
+  const sessionRuntime = {
+    list: vi.fn(async () => ({
+      items: [
+        { session: 'a2a-1', title: 'Project room', kind: 'a2a', status: 'idle' },
+        { session: 'a2a-2', title: 'Quiet room', kind: 'a2a', status: 'idle' },
+      ],
+    })),
+    read: vi.fn(async () => ({ messages: [] })),
+    stop: vi.fn(async () => true),
+    interject: vi.fn(async () => true),
+  }
+  const f = await fixture(undefined, 64, { sessionRuntime })
+  const plugins = createPlugins({ home: f.files.root, env: { FRIDAY_CHAT_HOME: join(f.files.root, 'data') } })
+  try {
+    const sub = plugins.find((plugin) => plugin.id === 'chat.subsessions')!
+    expect(sub.tools?.({ name: 'Friday' })).toBeUndefined()
+    const tools = sub.tools!({ name: 'Friday', device: digest(owner) })!.tools
+    const archive = tools.find((tool) => tool.name === 'chat.subsessions.archive')!
+    const restore = tools.find((tool) => tool.name === 'chat.subsessions.restore')!
+    expect(archive.description).toContain('Archive')
+    expect(archive.fields).toEqual(['session'])
+    expect(JSON.parse(await archive.execute({}, {} as never))).toEqual({ ok: false, error: 'INVALID_SESSION' })
+    expect(JSON.parse(await archive.execute({ session: 'local:default:x' }, {} as never))).toEqual({
+      ok: false,
+      error: 'NOT_A2A',
+    })
+    expect(JSON.parse(await archive.execute({ session: 'a2a:Ivy:a2a-1' }, {} as never))).toEqual({
+      ok: false,
+      error: 'FORBIDDEN_SESSION',
+    })
+    const post = (body: unknown) => f.post(home + 'sessions', body)
+    expect(await (await post({ op: 'list' })).json()).toMatchObject({
+      items: [{ id: 'a2a:Friday:a2a-1' }, { id: 'a2a:Friday:a2a-2' }],
+    })
+    expect(JSON.parse(await archive.execute({ session: 'a2a:Friday:a2a-1' }, {} as never))).toEqual({
+      ok: true,
+      archived: true,
+      session: 'a2a:Friday:a2a-1',
+    })
+    expect((await (await post({ op: 'list' })).json()).items.map((item: { id: string }) => item.id)).toEqual([
+      'a2a:Friday:a2a-2',
+    ])
+    expect(await (await post({ op: 'archived' })).json()).toMatchObject({
+      items: [{ id: 'a2a:Friday:a2a-1', title: 'Project room' }],
+    })
+    const check = new DatabaseSync(join(f.files.root, 'data', 'agent.db'))
+    expect(check.prepare('SELECT session_id FROM archived_a2a WHERE owner=?').all(digest(owner))).toEqual([
+      { session_id: 'a2a:Friday:a2a-1' },
+    ])
+    check.close()
+    expect(JSON.parse(await restore.execute({ session: 'a2a:Friday:a2a-1' }, {} as never))).toEqual({
+      ok: true,
+      restored: true,
+      session: 'a2a:Friday:a2a-1',
+    })
+    expect((await (await post({ op: 'list' })).json()).items.map((item: { id: string }) => item.id)).toEqual([
+      'a2a:Friday:a2a-1',
+      'a2a:Friday:a2a-2',
+    ])
+    expect(await (await post({ op: 'archived' })).json()).toEqual({ items: [] })
+  } finally {
+    for (const plugin of plugins) await plugin.close?.()
+  }
 })
 
 

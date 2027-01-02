@@ -55,7 +55,7 @@ test('contact-channel annotates empty target failures, missing final states and 
     state: memoryState(),
   })
   targetChannel.start({
-    async receive(_contact, body) {
+    async receive(_contact: string, body: string) {
       const request = JSON.parse(body) as { method: string; params: { message: { parts: { text: string }[] } } }
       const text = request.params.message.parts[0]!.text
       if (text === 'unary-error') return JSON.stringify({ jsonrpc: '2.0', id: 7, error: { code: -1, message: 'NO' } })

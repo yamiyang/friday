@@ -17,6 +17,7 @@ import { contactSchema } from './contacts'
 import { transcriptSchema } from './conversation/transcripts'
 import { imageSchema } from './images'
 import { groupSchema } from './groups'
+import { subsessionSchema } from './subsessions'
 
 export type AgentProfile = {
   id: string
@@ -65,6 +66,7 @@ function database(root: string) {
         contactSchema +
         organizationSchema +
         groupSchema +
+        subsessionSchema +
         'PRAGMA user_version=1; COMMIT;',
     )
     return db

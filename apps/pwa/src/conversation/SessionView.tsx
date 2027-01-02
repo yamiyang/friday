@@ -82,6 +82,19 @@ export const SessionView = component<{
         working.value = false
       }
     }
+    async function archive() {
+      working.value = true
+      try {
+        await chat.unified.archive(session.id)
+        await chat.unified.refresh()
+        chat.open()
+        chat.notify('已归档')
+      } catch {
+        chat.notify('归档失败')
+      } finally {
+        working.value = false
+      }
+    }
     async function saveTitle() {
       const value = draft.value.trim()
       working.value = true
@@ -168,6 +181,11 @@ export const SessionView = component<{
             {!group && (
               <Button small testId="session-stop" onClick={() => void stop()}>
                 停止
+              </Button>
+            )}
+            {session.kind === 'a2a' && session.id.startsWith('a2a:') && (
+              <Button small testId="session-archive" disabled={working.value} onClick={() => void archive()}>
+                清理
               </Button>
             )}
           </Row>

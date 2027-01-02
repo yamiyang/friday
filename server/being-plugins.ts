@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createAdapter } from './channel'
 import { openAgentStore } from './agent-store'
 import { organizationTools } from './organization'
+import { subsessionTools } from './subsessions'
 
 export { createAdapter }
 
@@ -16,6 +17,10 @@ export function createPlugins({
 }): BeingPlugin[] {
   const directory = env.FRIDAY_CHAT_HOME || join(home, '.friday-chat')
   let store: ReturnType<typeof openAgentStore> | undefined
+  const close = () => {
+    store?.close()
+    store = undefined
+  }
   return [
     { id: 'chat.messaging', channel: createAdapter() },
     {
@@ -25,7 +30,16 @@ export function createPlugins({
         store ??= openAgentStore(directory)
         return organizationTools(store.db)(context)
       },
-      close: () => store?.close(),
+      close,
+    },
+    {
+      id: 'chat.subsessions',
+      tools(context) {
+        if (!context.device) return
+        store ??= openAgentStore(directory)
+        return subsessionTools(store.db)(context)
+      },
+      close,
     },
   ]
 }

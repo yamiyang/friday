@@ -144,6 +144,25 @@ it('routes group sessions through the group endpoint', async () => {
 })
 
 
+it('archives and restores A2A sessions through the generic session endpoint', async () => {
+  const requests: { url: string; body: object }[] = []
+  setup(async (url, init) => {
+    const input = body(init)
+    requests.push({ url, body: input })
+    if (input.op === 'archived') return Response.json({ items: [summary] })
+    return Response.json({ ok: true })
+  })
+  const sessions = createUnifiedSessions()
+  await expect(sessions.archive('a2a:Friday:room')).resolves.toBe(true)
+  await expect(sessions.unarchive('a2a:Friday:room')).resolves.toBe(true)
+  await expect(sessions.archived()).resolves.toEqual([summary])
+  expect(requests).toEqual([
+    { url: '/local/v1/sessions', body: { op: 'archive', session: 'a2a:Friday:room' } },
+    { url: '/local/v1/sessions', body: { op: 'unarchive', session: 'a2a:Friday:room' } },
+    { url: '/local/v1/sessions', body: { op: 'archived' } },
+  ])
+})
+
 it('polls the unified list while enabled and stops cleanly', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {

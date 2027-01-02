@@ -51,6 +51,7 @@ import {
   runtimeSessionSource,
   type SessionRuntime,
 } from './sessions'
+import { a2aTarget, archiveA2A, archivedA2A, restoreA2A } from './subsessions'
 
 type Binding = {
   readonly owner: string
@@ -299,17 +300,17 @@ export function createPersonal(
   ) {
     const op = body.op
     let parsed: {
-      op: 'list' | 'read' | 'stop' | 'interject' | 'rename'
+      op: 'list' | 'read' | 'stop' | 'interject' | 'rename' | 'archive' | 'unarchive' | 'archived'
       session?: string
       text?: string
       title?: string
       to?: string
     }
     try {
-      if (op === 'list') {
+      if (op === 'list' || op === 'archived') {
         fields(body, ['op'])
         parsed = { op }
-      } else if (op === 'read' || op === 'stop') {
+      } else if (op === 'read' || op === 'stop' || op === 'archive' || op === 'unarchive') {
         fields(body, ['op', 'session'])
         parsed = { op, session: typeof body.session === 'string' ? body.session : '' }
         if (!parsed.session) throw Error()
@@ -341,9 +342,37 @@ export function createPersonal(
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
     }
+    if (parsed.op === 'archive' || parsed.op === 'unarchive') {
+      if (!a2aTarget(parsed.session!)) return reply(res, 400, { error: 'NOT_A2A' })
+      if (parsed.op === 'archive') archiveA2A(database.db, store.owner, parsed.session!)
+      else restoreA2A(database.db, store.owner, parsed.session!)
+      return reply(res, 200, { ok: true })
+    }
+    if (parsed.op === 'archived') {
+      const archived = archivedA2A(database.db, store.owner)
+      const wanted = new Set(archived.map(({ session }) => session))
+      const items: SessionSummary[] = []
+      if (sessionSource) {
+        for (const agent of profile.agents) {
+          let listed: unknown
+          try {
+            listed = await sessionSource.list(agent.name)
+          } catch {
+            continue
+          }
+          for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
+            if (summary.kind === 'group' || session.startsWith('group:')) continue
+            const id = runtimeSessionId(agent.name, session)
+            if (wanted.has(id)) items.push({ ...summary, id })
+          }
+        }
+      }
+      return reply(res, 200, { items })
+    }
     if (parsed.op === 'list') {
       const items: SessionSummary[] = []
       const local = new Set<string>()
+      const archived = new Set(archivedA2A(database.db, store.owner).map(({ session }) => session))
       for (const agent of profile.agents) {
         for (const item of archive(store, agent.id).list().items) {
           local.add(agent.name + '\0' + item.session)
@@ -361,7 +390,9 @@ export function createPersonal(
           for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
             if (summary.kind === 'group' || session.startsWith('group:')) continue
             if (local.has(agent.name + '\0' + session)) continue
-            items.push({ ...summary, id: runtimeSessionId(agent.name, session) })
+            const id = runtimeSessionId(agent.name, session)
+            if (archived.has(id)) continue
+            items.push({ ...summary, id })
           }
         }
       }

@@ -146,6 +146,7 @@ it('shows generic server sessions and lets the owner read, stop and interject', 
   await see('来自 Ivy 的消息')
   await see('owner 的插话')
   await see('Owner（owner）')
+  await absent('button', '清理')
   expect(payloads().at(-1)).toEqual({ op: 'read', session: summary.id })
 
   http.mockResolvedValueOnce(Response.json({ ok: true }))
@@ -660,4 +661,71 @@ it('renames a runtime session, keeps edits on failure and cancels', async () => 
   await see('重命名失败')
   await click('取消')
   await absent('button', '保存')
+})
+
+
+it('archives an A2A sub-session from its header and restores it from the archived list', async () => {
+  const a2a = { ...summary, kind: 'a2a' }
+  await bootPersonal([a2a])
+  const goalOnly = { ...a2a, id: 'a2a:Friday:room-2', title: '', lastMessage: '', goal: 'Goal only' }
+  const blank = { ...a2a, id: 'a2a:Friday:room-3', title: '', lastMessage: '', goal: '' }
+  let hidden = false
+  let failArchive = true
+  let failRestore = true
+  let failArchived = false
+  http.mockImplementation(async (_url, init) => {
+    const input = JSON.parse(String(init?.body))
+    if (input.op === 'read') return Response.json({ messages })
+    if (input.op === 'archive') {
+      if (failArchive) return Response.json({ error: 'x' }, { status: 503 })
+      hidden = true
+      return Response.json({ ok: true })
+    }
+    if (input.op === 'unarchive') {
+      if (failRestore) return Response.json({ error: 'x' }, { status: 503 })
+      hidden = false
+      return Response.json({ ok: true })
+    }
+    if (input.op === 'list') return Response.json({ items: hidden ? [] : [a2a] })
+    if (input.op === 'archived') {
+      if (failArchived) return Response.json({ error: 'x' }, { status: 503 })
+      return Response.json({ items: hidden ? [a2a, goalOnly, blank] : [] })
+    }
+    return Response.json({ ok: true })
+  })
+  await click('展开子会话')
+  await click(/^项目房间/)
+  await see('来自 Ivy 的消息')
+  await shown('button', '清理')
+  await click('清理')
+  await see('归档失败')
+  failArchive = false
+  await click('清理')
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({ op: 'archive', session: a2a.id }),
+  )
+  await gone(/^项目房间/)
+  await see('已归档')
+
+  await click('查看已归档会话')
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({ op: 'archived' }),
+  )
+  await see('项目房间')
+  await see('Goal only')
+  await see('未命名会话')
+  await shown('button', /^恢复 项目房间$/)
+  await click(/^恢复 项目房间$/)
+  await see('恢复失败')
+  failRestore = false
+  await click(/^恢复 项目房间$/)
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({ op: 'unarchive', session: a2a.id }),
+  )
+  await shown('button', /^项目房间/)
+  await see('已恢复')
+  await click('收起已归档会话')
+  failArchived = true
+  await click('查看已归档会话')
+  await see('没有已归档的会话')
 })
