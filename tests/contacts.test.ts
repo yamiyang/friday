@@ -280,7 +280,8 @@ test('the owner of a shared Body signs in chat when a contact asks for work', as
     expect(ann.inbox.some((item) => readRequest(item))).toBe(false)
     const answer = consentAnswer(allow ? signConsent(boss.identity, challenge) : undefined)
     await boss.box.send(self, answer, { replyTo: message.id }).sent
-    await soon(() => expect(ann.texts()).toContain(allow ? 'done' : '这次没有完成。'))
+    if (allow) await soon(() => expect(ann.texts()).toContain('done'))
+    else await soon(() => expect(ann.texts().at(-1)).toMatch(/^FAILED: /))
   }
   const [, result, refused] = host.transport.mock.calls.map(([, init]) => String(init!.body))
   expect(JSON.parse(result!).messages.at(-1).content).toContain('approved')
