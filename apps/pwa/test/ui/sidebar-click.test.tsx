@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { all, canvasOf, click, one, shown } from './canvas'
+import { absent, all, canvasOf, click, one, shown } from './canvas'
 import { app, fakeDirect, leave, publish, type FakeDirect } from './fixture'
 
 const now = Date.now()
@@ -251,4 +251,39 @@ it('cancels hover animation frames when unmounted', async () => {
   const more = await one('button', '展开子会话', 0)
   await more.hover()
   leave()
+})
+
+it('deduplicates A2A child sessions and skips observers', async () => {
+  const { chat } = app(direct)
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [{ id: 'default', name: 'Friday', gender: '', persona: '' }],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:room',
+      kind: 'a2a',
+      title: '房间',
+      goal: '',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+        { kind: 'agent', id: 'Friday', name: 'Friday', principalId: 'owner' },
+        { kind: 'human', id: 'owner', name: 'Owner', principalId: 'owner' },
+      ],
+      members: [
+        { actorId: 'default', role: 'participant' },
+        { actorId: 'Friday', role: 'participant' },
+        { actorId: 'owner', role: 'observer' },
+      ],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await expect.poll(() => all('button', '展开子会话').length).toBe(1)
+  await absent('button', /^Owner，/)
+  await click('展开子会话', 0)
+  await expect.poll(() => all('button', '房间').length).toBe(1)
 })

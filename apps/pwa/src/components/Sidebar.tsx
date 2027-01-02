@@ -239,8 +239,15 @@ function rows(chat: Chat, now: Date): Row[] {
   const a2a = chat.unified.items.value.filter(
     (item) => item.kind === 'a2a' && !latestLocal.has(item.id),
   )
+  const attached = new Set<string>()
   for (const item of a2a) {
-    for (const actor of item.participants) {
+    const observers = new Set(
+      item.members.filter((member) => member.role === 'observer').map((member) => member.actorId),
+    )
+    const actors = new Map<string, (typeof item.participants)[number]>()
+    for (const actor of item.participants)
+      if (!observers.has(actor.id) && !actors.has(actor.id)) actors.set(actor.id, actor)
+    for (const actor of actors.values()) {
       let parent = top.find((row) => matches(actor, row))
       if (!parent) {
         parent = {
@@ -260,6 +267,9 @@ function rows(chat: Chat, now: Date): Row[] {
         }
         top.push(parent)
       }
+      const key = `${parent.actorId}:${item.id}`
+      if (attached.has(key)) continue
+      attached.add(key)
       ;(parent.children ??= []).push(
         subRow(item, chat, now, () =>
           chat.openUnified(item, {
