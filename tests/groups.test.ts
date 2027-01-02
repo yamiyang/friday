@@ -543,7 +543,11 @@ test('serves the Being HTTP group bridge with the 0600 secret and compatible fie
   expect((await host.ask({ op: 'list' })).groups[0]).toMatchObject({ unread: 1, lastMessage: '收到' })
   expect(await bridge.members(groupId)).toMatchObject({ id: groupId, title: '桥接群' })
 
-  const added = await bridge.add(groupId, 'bob')
+  expect((await bridge.members('group:' + groupId)).id).toBe(groupId)
+  expect((await bridge.read('group:' + groupId)).group.id).toBe(groupId)
+  const prefixedReply = await bridge.send('group:' + groupId, '前缀发送')
+  expect(prefixedReply).toMatchObject({ group: groupId, senderId: 'Friday', text: '前缀发送' })
+  const added = await bridge.add('group:' + groupId, 'bob')
   expect(added.members).toContainEqual({ id: 'bob', name: 'bob', kind: 'human', role: 'participant' })
   expect(await bridge.add(groupId, 'bob')).toEqual(added)
   expect(await bridge.add(groupId, 'owner')).toEqual(added)
@@ -651,4 +655,64 @@ test('bridge matches a Being member by id and ingests older relay messages', asy
   expect((await raw('/groups', 'POST', '{')).status).toBe(400)
   expect((await raw('/groups/' + created.group.id + '/members', 'POST', '{')).status).toBe(400)
   expect((await raw('/groups/' + created.group.id + '/messages', 'POST', '{')).status).toBe(400)
+})
+
+
+test('sessions list hides Being internal group sessions and keeps only the Chat group', async () => {
+  const internal = 'group:' + 'c'.repeat(64)
+  const sessionRuntime = {
+    list: async () => ({
+      items: [
+        {
+          session: internal,
+          kind: 'group',
+          title: '读书会',
+          participants: [
+            { kind: 'agent', id: 'Friday', name: 'Friday' },
+            { kind: 'human', id: 'owner', name: 'YAMI' },
+          ],
+          members: [
+            { actorId: 'Friday', role: 'participant' },
+            { actorId: 'owner', role: 'observer' },
+          ],
+          lastMessage: '内部群消息',
+          unread: 1,
+          status: 'idle',
+        },
+        {
+          session: 'group:legacy-prefix',
+          kind: 'a2a',
+          title: '读书会',
+          lastMessage: '旧前缀',
+          status: 'idle',
+        },
+      ],
+    }),
+    read: async () => ({ messages: [] }),
+    stop: async () => true,
+    interject: async () => true,
+  }
+  const host = await start({}, { sessionRuntime })
+  const created = await host.ask({
+    op: 'create',
+    title: '读书会',
+    members: [{ id: 'default', name: 'Friday', kind: 'being' }],
+  })
+  const post = (body: unknown) =>
+    fetch(host.base + '/local/v1/sessions', {
+      method: 'POST',
+      headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const listed = await (await post({ op: 'list' })).json()
+  const groups = listed.items.filter((item: { title: string }) => item.title === '读书会')
+  expect(groups).toHaveLength(1)
+  expect(groups[0].id).toBe('group:' + created.group.id)
+  expect(groups[0].lastMessage).toBe('')
+  expect(listed.items.some((item: { id: string }) => item.id.includes('a2a:'))).toBe(false)
+  const read = await post({
+    op: 'read',
+    session: 'a2a:Friday:' + encodeURIComponent(internal),
+  })
+  expect(read.status).toBe(404)
 })

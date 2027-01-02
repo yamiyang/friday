@@ -492,6 +492,7 @@ export function createGroups({
       ...(mentions.length && { mentions }),
     }
   }
+  const bridgeGroupId = (id: string) => (id.startsWith('group:') ? id.slice(6) : id)
   const bridgeApi = {
     async create(title: string, members: string[]): Promise<BridgeGroupInfo> {
       const seen = new Set(['owner', bridgeBeing])
@@ -511,7 +512,7 @@ export function createGroups({
       return bridgeInfo(createRecord(title, inputs))
     },
     async add(groupId: string, memberId: string): Promise<BridgeGroupInfo> {
-      const group = mustLoad(groupId)
+      const group = mustLoad(bridgeGroupId(groupId))
       if (
         memberId !== 'owner' &&
         !group.members.some((item) => item.id === memberId || item.name === memberId)
@@ -530,7 +531,7 @@ export function createGroups({
       return bridgeInfo(group)
     },
     async members(groupId: string): Promise<BridgeGroupInfo> {
-      return bridgeInfo(mustLoad(groupId))
+      return bridgeInfo(mustLoad(bridgeGroupId(groupId)))
     },
     async pending(): Promise<BridgePending[]> {
       const rows = db
@@ -557,7 +558,7 @@ export function createGroups({
       return result
     },
     async read(groupId: string): Promise<BridgeRead> {
-      const group = mustLoad(groupId)
+      const group = mustLoad(bridgeGroupId(groupId))
       await sync(group.id)
       const member = findBeing(group)
       if (!member) fail(404, 'NOT_FOUND')
@@ -571,7 +572,7 @@ export function createGroups({
       }
     },
     async send(groupId: string, text: string): Promise<BridgeMessage> {
-      const group = mustLoad(groupId)
+      const group = mustLoad(bridgeGroupId(groupId))
       const member = findBeing(group)
       if (!member) fail(404, 'NOT_FOUND')
       const message = await sendMessage(group, member.id, text)

@@ -2216,7 +2216,7 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
         session: 'a2a-1',
         title: 'Project room',
         goal: 'Ship Phase 1',
-        kind: 'group',
+        kind: 'a2a',
         participants: [
           { kind: 'agent', id: 'Friday', name: 'Friday', principalId: 'owner' },
           { kind: 'agent', id: 'Ivy', name: 'Ivy', principalId: 'other' },
@@ -2234,6 +2234,8 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
         relevance: 0.8,
       },
       { session: 'a2a-2', title: 'Quiet room', status: 'idle', lastMessage: 'older', updatedAt: 1600000000 },
+      { session: 'internal-group', title: '读书会', kind: 'group', status: 'idle', lastMessage: 'hidden' },
+      { session: 'group:chat1', title: '读书会', kind: 'a2a', status: 'idle', lastMessage: 'hidden too' },
     ],
   }))
   const runtimeRead = vi.fn(async (_name: string, id: string) =>
@@ -2260,8 +2262,9 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
   const post = (body: unknown) => f.post(path, body)
   const list = await (await post({ op: 'list' })).json()
   expect(list.items).toHaveLength(3)
+  expect(list.items.map((item: { title: string }) => item.title)).not.toContain('读书会')
   expect(list.items.find((item: { id: string }) => item.id === 'a2a:Friday:a2a-1')).toMatchObject({
-    kind: 'group',
+    kind: 'a2a',
     title: 'Project room',
     goal: 'Ship Phase 1',
     unread: 2,
@@ -2302,6 +2305,9 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
   expect((await post({ op: 'read', session: `local:default:${randomUUID()}` })).status).toBe(404)
   expect((await post({ op: 'read', session: `local:${randomUUID()}:${session}` })).status).toBe(404)
   expect((await post({ op: 'read', session: 'a2a:Other:a2a-1' })).status).toBe(404)
+  expect((await post({ op: 'read', session: 'a2a:Friday:group:chat1' })).status).toBe(404)
+  expect((await post({ op: 'read', session: 'a2a:Friday:group%3Achat1' })).status).toBe(404)
+  expect(runtimeRead).not.toHaveBeenCalledWith('Friday', 'group:chat1')
   expect((await post({ op: 'read', session: 'bad' })).status).toBe(400)
   expect((await post({ op: 'read', session: 1 })).status).toBe(400)
 

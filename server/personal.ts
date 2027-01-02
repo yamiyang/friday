@@ -357,6 +357,7 @@ export function createPersonal(
             continue
           }
           for (const { session, summary } of normalizeRuntimeSessions(listed, agent.name)) {
+            if (summary.kind === 'group' || session.startsWith('group:')) continue
             if (local.has(agent.name + '\0' + session)) continue
             items.push({ ...summary, id: runtimeSessionId(agent.name, session) })
           }
@@ -397,6 +398,8 @@ export function createPersonal(
     }
     const target = parseSessionId(parsed.session!)
     if (!target) return reply(res, 400, { error: 'BAD_REQUEST' })
+    if (target.source === 'a2a' && target.session.startsWith('group:'))
+      return reply(res, 404, { error: 'NOT_FOUND' })
     if (parsed.op === 'rename') {
       if (target.source !== 'a2a')
         return reply(res, 400, { error: 'RENAME_UNSUPPORTED' })

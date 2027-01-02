@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { absent, click, fill, one, press, see } from './canvas'
+import { absent, click, fill, gone, one, press, see } from './canvas'
 import { app, deferred, fakeDirect, leave, leavePersonalMode, personalMode, publish, stubFetch, type FakeDirect } from './fixture'
 import { groupSessionSummary, type GroupSummary } from '../../src/groups'
 
@@ -171,6 +171,8 @@ it('creates a group, opens the group view, sends messages and renames it', async
   await see('收到')
   await see('大家好')
   await see('YAMI · 紧急')
+  await gone('你 → Friday')
+  await gone('Friday → 你')
   await absent('button', '停止')
   messages = [
     ...messages,
