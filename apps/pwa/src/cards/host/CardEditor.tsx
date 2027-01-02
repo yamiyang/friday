@@ -121,7 +121,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
     }
     return (
       <Column className="gap-3">
-        <Txt muted fontSize={12}>
+        <Txt muted fontSize="xs">
           {target.being
             ? scope === 'public'
               ? '这个 Being 在所有会话里展示的内容。being 下的内容由它的插件自动更新。'
@@ -132,7 +132,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
         </Txt>
         {target.being && scope === 'public' && board && (
           <Column key="message-plugins" className="gap-1.5">
-            <Txt fontSize={13}>消息卡片</Txt>
+            <Txt fontSize="sm">消息卡片</Txt>
             <Row className="gap-1.5">
               {chat.messagePlugins.map(({ id, name }) => {
                 const disabled = Array.isArray(board.data.disabledCards)
@@ -161,7 +161,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Column>
         )}
         <Column key="templates" className="gap-1.5">
-          <Txt fontSize={13}>添加卡片</Txt>
+          <Txt fontSize="sm">添加卡片</Txt>
           <Row className="gap-1.5">
             {Object.keys(templates).map((name) => (
               <Button
@@ -177,7 +177,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
         </Column>
         {removed.length > 0 && (
           <Column key="removed" className="gap-1.5">
-            <Txt fontSize={13}>恢复自带卡片</Txt>
+            <Txt fontSize="sm">恢复自带卡片</Txt>
             <Row className="gap-1.5">
               {removed.map((card) => (
                 <Button key={card.id} small onClick={() => add(card)}>
@@ -189,7 +189,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
         )}
         {board?.cards.map((card, i) => (
           <Row key={'card:' + i} className="gap-2 items-center">
-            <Txt flex={1} fontSize={13}>
+            <Txt flex={1} fontSize="sm">
               {`${card.name ?? '未命名'} · ${places[card.slot]}`}
             </Txt>
             <IconButton
@@ -201,7 +201,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Row>
         ))}
         <Column key="data" className="gap-[5px]">
-          <Txt fontSize={13} semantics={{ private: true }}>
+          <Txt fontSize="sm" semantics={{ private: true }}>
             数据 JSON
           </Txt>
           <Textarea
@@ -216,7 +216,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
         </Column>
         <Disclosure key="cards" title="自己写卡片">
           <Column className="gap-1.5">
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               {`用 {{${scope}.字段}} 取数据，slot 可选 ${SLOTS.join('、')}。`}
             </Txt>
             <Textarea
@@ -232,7 +232,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
         </Disclosure>
         {preview && (
           <Column key="preview" className="gap-1.5">
-            <Txt fontSize={13}>预览</Txt>
+            <Txt fontSize="sm">预览</Txt>
             <Cards boards={preview} slot="name.right" />
             <Cards boards={preview} slot="composer.top" />
             {pagesOf(preview).map((name) => (
@@ -243,7 +243,7 @@ const BoardForm = component<{ chat: Chat; scope: Scope }>(({ signal }) => {
           </Column>
         )}
         {notice.value && (
-          <Txt key="notice" muted fontSize={12}>
+          <Txt key="notice" muted fontSize="xs">
             {notice.value}
           </Txt>
         )}

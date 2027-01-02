@@ -113,12 +113,12 @@ export const HistoryDialog = component<{ chat: Chat; onClose: () => void }>(({ s
                       <Column className="flex-1">
                         <Line weight={500}>{title}</Line>
                         {item.preview !== item.title && (
-                          <Line size={12} color={palette.value.muted}>
+                          <Line size="xs" color={palette.value.muted}>
                             {previewText(item.preview)}
                           </Line>
                         )}
                       </Column>
-                      <Txt muted fontSize={11} flexShrink={0}>
+                      <Txt muted fontSize="xs" flexShrink={0}>
                         {listTime(item.updatedAt, now)}
                       </Txt>
                     </Row>

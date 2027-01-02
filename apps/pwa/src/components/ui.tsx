@@ -11,6 +11,8 @@ import {
   signal,
   Text,
   Typography,
+  typographyTier,
+  type FontSize,
   View,
   type Children,
   type EditorProps,
@@ -28,6 +30,7 @@ import { MONO, palette, SANS, themeOf, type Tone } from '../theme'
 
 type Label = string | number | false | undefined | readonly Label[]
 type TxtProps = Style & {
+  fontSize?: FontSize
   children?: Label
   muted?: boolean
   mono?: boolean
@@ -37,12 +40,11 @@ type TxtProps = Style & {
   key?: string | number
 }
 
-export function Txt({ muted, mono, ...props }: TxtProps) {
+export function Txt({ muted, mono, fontSize = 'sm', ...props }: TxtProps) {
   const c = palette.value
   return (
     <Text
-      fontSize={14}
-      lineHeight={Math.round((props.fontSize ?? 14) * 1.55)}
+      fontSize={fontSize}
       fontFamily={mono ? MONO : SANS}
       color={muted ? c.muted : c.fg}
       {...props}
@@ -57,28 +59,28 @@ export function Heading(props: TxtProps) {
 /** A single line that ends in an ellipsis. */
 export function Line({
   children,
-  size = 14,
+  size = 'sm',
   weight = 400,
   color = palette.value.fg,
   role = 'text',
   ...style
 }: Style & {
   children: string
-  size?: number
+  size?: FontSize
   weight?: number
   color?: string
   role?: 'text' | 'heading'
 }) {
-  const lineHeight = Math.round(size * 1.45)
+  const tier = typographyTier(size)
   return (
     <Typography
       text={children}
-      font={`${weight} ${size}pr ${SANS}`}
+      font={`${weight} ${tier.size}pr ${SANS}`}
       color={color}
-      lineHeight={lineHeight}
+      lineHeight={tier.lineHeight}
       maxLines={1}
       semantics={{ role, name: children }}
-      height={lineHeight}
+      height={tier.lineHeight}
       {...style}
     />
   )
@@ -203,7 +205,7 @@ export function TextButton(props: Pick<TapProps, 'label' | 'onClick' | 'key'>) {
       paddingLeft={4}
       paddingRight={4}
       renderLabel={(color) => (
-        <Txt fontSize={12} fontWeight={500} lineHeight={24} color={color}>
+        <Txt fontSize="xs" fontWeight={500} color={color}>
           {props.label}
         </Txt>
       )}
@@ -257,7 +259,7 @@ export function Button({
 export function Field({ label, ...props }: Style & EditorProps & { label: string }) {
   return (
     <Column className="gap-[5px]">
-      <Txt fontSize={13} semantics={{ private: !props.password }}>
+      <Txt fontSize="sm" semantics={{ private: !props.password }}>
         {label}
       </Txt>
       <Input label={label} theme={themeOf('field')} height={40} {...props} />
@@ -272,7 +274,7 @@ export const Alert = component<{ text: string; color?: string }>(({ onMount }) =
   return ({ text, color = palette.value.err }) => {
     latest = text
     return (
-      <Txt fontSize={13} color={color}>
+      <Txt fontSize="sm" color={color}>
         {text}
       </Txt>
     )
@@ -343,17 +345,17 @@ export const Disclosure = component<{
           <Row className="p-1.5 gap-2 items-center">
             {icon && <Icon icon={icon} size={15} />}
             <Column className="flex-1">
-              <Line size={13} weight={500}>
+              <Line size="sm" weight={500}>
                 {title}
               </Line>
               {detail && (
-                <Txt muted fontSize={12}>
+                <Txt muted fontSize="xs">
                   {detail}
                 </Txt>
               )}
             </Column>
             {status && (
-              <Txt fontSize={12} flexShrink={0} color={statusColor}>
+              <Txt fontSize="xs" flexShrink={0} color={statusColor}>
                 {status}
               </Txt>
             )}
@@ -423,7 +425,7 @@ export function Choice({
         <Column className="flex-1">
           <Txt>{label}</Txt>
           {hint && (
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               {hint}
             </Txt>
           )}
@@ -459,7 +461,7 @@ export function Picker({
   const current = props.options.find((option) => option.value === props.value)!
   return (
     <Column className="gap-[5px]">
-      <Txt fontSize={13} semantics={{ private: true }}>
+      <Txt fontSize="sm" semantics={{ private: true }}>
         {label}
       </Txt>
       <Select
@@ -500,7 +502,7 @@ export function TabBar<T extends string>({
             backgroundColor={active ? c.surface : undefined}
           >
             <Row className="flex-1 gap-1.5 items-center justify-center">
-              <Txt fontSize={13} fontWeight={active ? 600 : 400} color={active ? c.fg : c.muted}>
+              <Txt fontSize="sm" fontWeight={active ? 600 : 400} color={active ? c.fg : c.muted}>
                 {tab.label}
               </Txt>
             </Row>

@@ -47,7 +47,7 @@ export const Dialog = component<{
         >
           <Column className="rounded-xl" backgroundColor={c.surface}>
             <Row className="p-0 h-13 pl-[18px] pr-2.5 items-center shrink-0">
-              <Heading flex={1} fontSize={16}>
+              <Heading flex={1} fontSize="md">
                 {title}
               </Heading>
               <IconButton icon={X} label="关闭" onClick={close} />

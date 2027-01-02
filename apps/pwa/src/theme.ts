@@ -1,46 +1,29 @@
-import { computed, signal } from '@kinyo/ui'
-import type { Theme } from '@kinyo/ui'
+import { computed, signal, standards, type StandardPalette, type Theme } from '@kinyo/ui'
 
-const day = {
-  bg: '#f7f5ef',
-  surface: '#fdfcf8',
-  hover: '#efece3',
-  fg: '#1c1c1a',
-  muted: '#77736a',
-  subtle: '#7e7a71',
-  line: '#e6e2d8',
-  lineStrong: '#d6d1c4',
-  primary: '#1c1c1a',
-  primaryHover: '#3a3935',
-  onPrimary: '#f7f5ef',
-  mine: '#efeadf',
-  code: 'rgba(28, 28, 26, 0.07)',
-  ok: '#3f8f4f',
-  warn: '#8f620c',
-  warnSoft: '#f8f3e7',
-  err: '#c2412d',
-  backdrop: 'rgba(28, 28, 26, 0.35)',
+function paletteFrom(c: StandardPalette | (typeof standards.colors.dark)) {
+  return {
+    bg: c.canvas,
+    surface: c.surface,
+    hover: c.hover,
+    fg: c.text.primary,
+    muted: c.text.secondary,
+    subtle: c.text.tertiary,
+    line: c.border.default,
+    lineStrong: c.border.strong,
+    primary: c.accent,
+    primaryHover: c.accentHover,
+    onPrimary: c.onAccent,
+    mine: c.selected,
+    code: c.code,
+    ok: c.success,
+    warn: c.warning,
+    warnSoft: c.subtle,
+    err: c.danger,
+    backdrop: c.overlay,
+  }
 }
-const night: typeof day = {
-  bg: '#111111',
-  surface: '#161616',
-  hover: '#1e1e1e',
-  fg: '#ece9e1',
-  muted: '#8c8a84',
-  subtle: '#817f78',
-  line: '#262626',
-  lineStrong: '#343434',
-  primary: '#ece9e1',
-  primaryHover: '#cfccc4',
-  onPrimary: '#111111',
-  mine: '#1f1f1f',
-  code: 'rgba(236, 233, 225, 0.09)',
-  ok: '#6fbf7c',
-  warn: '#d6a649',
-  warnSoft: '#211e18',
-  err: '#e5735f',
-  backdrop: 'rgba(0, 0, 0, 0.6)',
-}
+const day = paletteFrom(standards.colors.light)
+const night = paletteFrom(standards.colors.dark)
 
 export const SANS =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif"
@@ -63,9 +46,9 @@ const themes = computed(() => {
     border: c.lineStrong,
     surface: c.surface,
     soft: c.hover,
-    font: '500 13pr ' + SANS,
+    font: '500 14px ' + SANS,
   }
-  const field = { ...outline, font: '400 14pr ' + SANS }
+  const field = { ...outline, font: '400 14px ' + SANS }
   return {
     outline,
     primary: { ...outline, accent: c.primary, surface: c.onPrimary },

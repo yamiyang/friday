@@ -42,12 +42,12 @@ test('session runtime prefers a namespace and otherwise calls runtime IPC operat
   await source.list('Friday')
   await source.read('Friday', 's')
   await source.stop('Friday', 's')
-  await source.interject('Friday', 's', 'hi')
+  await source.interject('Friday', 's', 'hi', 'a1')
   expect(call.mock.calls.map(([command]) => command)).toEqual([
     { op: 'sessions.list', name: 'Friday' },
     { op: 'sessions.read', name: 'Friday', session: 's' },
     { op: 'sessions.stop', name: 'Friday', session: 's' },
-    { op: 'sessions.interject', name: 'Friday', session: 's', text: 'hi' },
+    { op: 'sessions.interject', name: 'Friday', session: 's', text: 'hi', to: 'a1' },
   ])
   const sessions = {
     list: vi.fn(),
@@ -151,6 +151,7 @@ test('normalizes runtime messages and drops malformed entries', () => {
         { id: 'm1', text: 'hello', at: 1700000000 },
         { id: 'm2', senderId: 'self', content: 'mine', role: 'user', senderKind: 'human', at: 1700000001000 },
         { id: 'm3', senderId: 'Friday', senderName: 'Friday', parts: [{ type: 'status', state: 'done' }], createdAt: 1700000002 },
+        { id: 'm4', senderId: 'owner', senderName: 'Owner', text: 'to ivy', to: 'ivy', role: 'user', senderKind: 'human', at: 1700000003000 },
         { id: '', parts: [{ type: 'bad' }] },
       ],
     },
@@ -184,6 +185,16 @@ test('normalizes runtime messages and drops malformed entries', () => {
       text: '',
       parts: [{ type: 'status', state: 'done' }],
       at: 1700000002000,
+    },
+    {
+      id: 'm4',
+      senderId: 'owner',
+      senderName: 'Owner',
+      senderKind: 'human',
+      role: 'user',
+      text: 'to ivy',
+      to: 'ivy',
+      at: 1700000003000,
     },
   ])
   expect(normalizeRuntimeMessages([{ id: 'arr', text: 'x' }], 'Friday')).toHaveLength(1)

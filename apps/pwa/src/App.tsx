@@ -105,7 +105,7 @@ const Workspace = component<Props>(() => ({ chat }) => {
             />
           ) : (
             <Column key="none" className="flex-1 gap-3 items-center justify-center">
-              <Heading fontSize={18}>选择一个会话开始聊天</Heading>
+              <Heading fontSize="lg">选择一个会话开始聊天</Heading>
               <Txt muted>或者把你的邀请链接发给朋友，让对方添加你。</Txt>
               <Row className="gap-2 mt-2">
                 <Button tone="primary" onClick={chat.add}>
@@ -131,7 +131,7 @@ const Toast = component<Props>(() => ({ chat }) => {
   return (
     <Row className="absolute left-0 right-0 bottom-[110px] justify-center">
       <View backgroundColor={c.primary} className="p-2.5 rounded-[9px] px-4">
-        <Txt fontSize={13} color={c.onPrimary}>
+        <Txt fontSize="sm" color={c.onPrimary}>
           {chat.toast.value}
         </Txt>
       </View>
@@ -195,7 +195,7 @@ const Body = component<Props & { close: () => void }>(() => ({ chat, close }) =>
       return (
         <Column className="gap-3">
           <Txt>在另一个可信渠道核对完整公钥后再交流敏感信息。</Txt>
-          <Txt mono selectable fontSize={12}>
+          <Txt mono selectable fontSize="xs">
             {chat.selected.value}
           </Txt>
           <CopyButton value={chat.selected.value!} label="复制公钥" />

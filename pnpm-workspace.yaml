@@ -3,7 +3,3 @@ packages:
   - apps/*
 allowBuilds:
   esbuild: true
-minimumReleaseAgeExclude:
-  - '@kinyo/ui@2.0.0-dev.11'
-patchedDependencies:
-  '@kinyo/ui@2.0.0-dev.11': patches/@kinyo__ui@2.0.0-dev.11.patch

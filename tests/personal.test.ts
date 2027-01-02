@@ -2313,6 +2313,8 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
 
   expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: '  owner note  ' })).json()).toEqual({ ok: true })
   expect(runtimeInterject).toHaveBeenCalledWith('Friday', 'a2a-1', 'owner note', undefined)
+  expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: '  to ivy  ', to: 'ivy' })).json()).toEqual({ ok: true })
+  expect(runtimeInterject).toHaveBeenCalledWith('Friday', 'a2a-1', 'to ivy', 'ivy')
   runtimeInterject.mockResolvedValueOnce(false)
   expect(await (await post({ op: 'interject', session: 'a2a:Friday:a2a-1', text: 'again' })).json()).toEqual({ ok: false })
 
@@ -2356,6 +2358,9 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
     { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x'.repeat(4097) },
     { op: 'interject', session: 1, text: 'x' },
     { op: 'interject', session: 'a2a:Friday:a2a-1', text: 1 },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x', to: 1 },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x', to: '' },
+    { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x', to: 'a'.repeat(129) },
   ])
     expect((await post(invalid)).status).toBe(400)
 })
@@ -2387,7 +2392,7 @@ test('unified sessions tolerate a missing or failing Being adapter', async () =>
   expect(await (await f.post(home + 'sessions', { op: 'list' })).json()).toEqual({ items: [] })
   expect((await f.post(home + 'sessions', { op: 'read', session: 'a2a:Friday:a2a-1' })).status).toBe(503)
   expect((await f.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(503)
-  expect((await f.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi' })).status).toBe(503)
+  expect((await f.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi', to: 'a1' })).status).toBe(503)
   expect((await f.post(home + 'sessions', { op: 'list' }, other)).status).toBe(403)
 })
 

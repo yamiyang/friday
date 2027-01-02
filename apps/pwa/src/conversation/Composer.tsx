@@ -181,7 +181,7 @@ export const Composer = component<ComposerProps>(({ signal, onMount }) => {
         {/* Conditional siblings need keys. Otherwise the editor would remount and lose focus. */}
         {reply && (
           <Row key="reply" className="gap-2 items-center px-4">
-            <Line flex={1} size={12} color={c.muted}>
+            <Line flex={1} size="xs" color={c.muted}>
               {`回复 ${reply.name}：${reply.text}`}
             </Line>
             <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply} />
@@ -204,7 +204,7 @@ export const Composer = component<ComposerProps>(({ signal, onMount }) => {
                   radius={6}
                   alt="待发送图片"
                 />
-                <Txt fontSize={10} muted>
+                <Txt fontSize="xs" muted>
                   {item.status === 'uploading'
                     ? '上传中…'
                     : item.status === 'failed'

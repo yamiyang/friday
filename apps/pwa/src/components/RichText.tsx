@@ -1,4 +1,4 @@
-import { component, type Style } from '@kinyo/ui'
+import { component, typographyTier, type FontSize, type Style } from '@kinyo/ui'
 import { drawRuns, layoutText } from '@kinyo/ui/text'
 import { MONO, palette, SANS } from '../theme'
 
@@ -12,7 +12,7 @@ export interface Run {
 }
 interface RichProps {
   runs: readonly Run[]
-  size: number
+  size: FontSize
   weight: number
   color: string
   code: string
@@ -34,7 +34,8 @@ function flow(props: RichProps, width: number) {
   return box
 }
 /** Lay out the joined text once, measuring every substring with the widest style in use. */
-function shape({ runs, size, weight }: RichProps, width: number) {
+function shape({ runs, size: sizeTier, weight }: RichProps, width: number) {
+  const size = typographyTier(sizeTier).size
   const c = (ruler ??= document.createElement('canvas').getContext('2d')!)
   const fonts = [...new Set(runs.map((run) => fontOf(run, size, weight)))]
   return layoutText(runs.map((run) => run.text).join(''), {
@@ -54,7 +55,8 @@ const FormattedText = component<RichProps>(
   'layer',
   ({ node, props }) => {
     return (b) => {
-      const { runs, size, weight, color, code } = props
+      const { runs, size: sizeTier, weight, color, code } = props
+      const size = typographyTier(sizeTier).size
       const { lines, lineHeight } = flow(props, node.config.width)
       const ctx = b.ctx
       ctx.save()
@@ -101,18 +103,18 @@ const FormattedText = component<RichProps>(
 
 export function RichText({
   runs,
-  size = 14,
+  size = 'sm' as FontSize,
   weight = 400,
   role = 'text',
   ...style
 }: Style & {
   runs: readonly Run[]
-  size?: number
+  size?: FontSize
   weight?: number
   role?: 'text' | 'heading'
 }) {
   const c = palette.value
-  const props = { runs, size, weight, color: c.fg, code: c.code }
+  const props = { runs, size: size as FontSize, weight, color: c.fg, code: c.code }
   return (
     <FormattedText
       {...props}

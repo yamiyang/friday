@@ -12,6 +12,6 @@ Build the distribution with `pnpm pack:npm` in Friday Being. Update the archive,
 
 ## Kinyo UI
 
-The PWA pins [@kinyo/ui 2.0.0-dev.11](https://www.npmjs.com/package/@kinyo/ui/v/2.0.0-dev.11) from npm. The workspace patch adds `Theme.fieldChrome` so the composer can omit the editor background and outline while keeping the caret, selection and input handling. The patch is scoped to that exact version. Remove it after adopting an upstream release with equivalent styling.
+The PWA vendors `@kinyo/ui` 2.0.0-dev.13 from `vendor/kinyo-ui-2.0.0-dev.13.tgz` (SHA-256 `77673d3fc0edcc7804d0959e9fc974ee72913506e7583d1327e0899e75cbce5c`). The upstream release includes `Theme.fieldChrome`, typography tiers, standards colors and `UnreadBadge`, so the former dev.11 patch is removed.
 
-Follow the [Kinyo migration guide](https://github.com/yamiyang/motmot-ui/blob/master/docs/migration.zh.md) for component and JSX APIs. After upgrading the package, run the PWA type check, full coverage suite and both packaged browser smoke tests.
+After updating the archive, run the PWA type check, coverage suite and browser tests.

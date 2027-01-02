@@ -23,7 +23,7 @@ const createAgent = (): AgentProfile => ({
 })
 
 const Note = ({ children }: { children: string }) => (
-  <Txt muted fontSize={12}>
+  <Txt muted fontSize="xs">
     {children}
   </Txt>
 )
@@ -46,7 +46,7 @@ function AgentList({
       {agents.length === 0 ? (
         <Card>
           <Txt fontWeight={600}>还没有 Being</Txt>
-          <Txt fontSize={13}>创建 Being 时只需填写名字。资料创建后只读。</Txt>
+          <Txt fontSize="sm">创建 Being 时只需填写名字。资料创建后只读。</Txt>
         </Card>
       ) : (
         <Note>与本机 Friday Being 共用身份和记忆。</Note>
@@ -57,7 +57,7 @@ function AgentList({
             <Avatar seed={agentSeed(agent.id)} size={36} shape="square" />
             <Column className="flex-1">
               <Line weight={600}>{agent.name}</Line>
-              <Line size={12} color={palette.value.muted}>
+              <Line size="xs" color={palette.value.muted}>
                 {agent.persona || '未填写角色设定'}
               </Line>
             </Column>
@@ -117,7 +117,7 @@ function AgentEditor({
         onChange={(gender) => edit({ ...draft, gender })}
       />
       <Column className="gap-[5px]">
-        <Txt fontSize={13} semantics={{ private: true }}>
+        <Txt fontSize="sm" semantics={{ private: true }}>
           角色设定
         </Txt>
         <Textarea
@@ -131,7 +131,7 @@ function AgentEditor({
           value={draft.persona}
           onChange={(persona) => edit({ ...draft, persona })}
         />
-        <Txt muted fontSize={11} alignSelf="end">
+        <Txt muted fontSize="xs" alignSelf="end">
           {draft.persona.length} / 2000
         </Txt>
       </Column>

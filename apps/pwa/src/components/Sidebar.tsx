@@ -1,4 +1,4 @@
-import { Column, component, Row, ScrollView, Text, View, Input, type Node } from '@kinyo/ui'
+import { Column, component, Row, ScrollView, Text, View, Input, UnreadBadge, type Node } from '@kinyo/ui'
 import { Network, Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
@@ -23,6 +23,7 @@ type Row = {
   badge: string
   preview: string
   second: string
+  unread?: number
   text: string
   label?: string
   open: () => void
@@ -78,7 +79,8 @@ function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
     title: item.title || names || '会话',
     seed: local ? agentSeed(local.agentId) : item.id,
     time: '',
-    badge: item.unread ? `${item.unread} 未读` : '',
+    badge: '',
+    unread: item.unread,
     preview: item.lastMessage || item.goal || '',
     second: summarySecond(item, names, status, now),
     text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
@@ -102,7 +104,8 @@ function subRow(item: SessionSummary, chat: Chat, now: Date): Row {
     title: item.title.trim() || '未命名会话',
     seed: item.id,
     time: '',
-    badge: item.unread ? `${item.unread} 未读` : '',
+    badge: '',
+    unread: item.unread,
     preview: item.lastMessage || item.goal || '',
     second: summarySecond(item, names, status, now),
     text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
@@ -122,7 +125,8 @@ function groupRow(item: SessionSummary, chat: Chat, now: Date): Row {
     title: item.title || names || '群聊',
     seed: item.id,
     time: '',
-    badge: item.unread ? `${item.unread} 未读` : '',
+    badge: '',
+    unread: item.unread,
     preview: item.lastMessage || item.goal || '',
     second: summarySecond(item, names, status, now),
     text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
@@ -272,7 +276,7 @@ function Badge({ label }: { label: string }) {
   return (
     <View backgroundColor={c.lineStrong} className="p-[1px] rounded-[5px] shrink-0">
       <View backgroundColor={c.bg} className="rounded px-[5px]">
-        <Text fontSize={10.5} lineHeight={15} fontFamily={SANS} color={color}>
+        <Text fontSize="xs" fontFamily={SANS} color={color}>
           {label}
         </Text>
       </View>
@@ -346,23 +350,23 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
           <Tap
             key={parentId ? `${parentId}:${item.id}` : item.id}
             testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
-            label={[item.title, item.badge, item.time].filter(Boolean).join('，')}
+            label={[item.title, item.unread ? `${item.unread} 未读` : '', item.time].filter(Boolean).join('，')}
             onClick={item.open}
             height={28}
             borderRadius={6}
             backgroundColor={item.active ? c.hover : undefined}
           >
             <Row className="h-7 pl-[9px] pr-[9px] gap-2 items-center">
-              <Line key="name" weight={600} size={12} minWidth={0} flexShrink={1}>
+              <Line key="name" weight={600} size="xs" minWidth={0} flexShrink={1}>
                 {item.title}
               </Line>
               <View key="space" className="flex-1" />
               {item.time && (
-                <Txt key="time" muted fontSize={11} flexShrink={0}>
+                <Txt key="time" muted fontSize="xs" flexShrink={0}>
                   {item.time}
                 </Txt>
               )}
-              {item.badge && <Badge label={item.badge} />}
+              {item.unread ? <UnreadBadge count={item.unread} size="sm" /> : item.badge && <Badge label={item.badge} />}
             </Row>
           </Tap>,
         ]
@@ -395,16 +399,16 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                   )}
                   <View key="space" className="flex-1" />
                   {item.time && (
-                    <Txt key="time" muted fontSize={11} flexShrink={0}>
+                    <Txt key="time" muted fontSize="xs" flexShrink={0}>
                       {item.time}
                     </Txt>
                   )}
                 </Row>
                 <Row className="gap-2 items-center">
-                  <Line flex={1} size={12} color={c.muted}>
+                  <Line flex={1} size="xs" color={c.muted}>
                     {item.second}
                   </Line>
-                  {item.badge && <Badge label={item.badge} />}
+                  {item.unread ? <UnreadBadge count={item.unread} size="sm" /> : item.badge && <Badge label={item.badge} />}
                 </Row>
               </Column>
             </Row>
@@ -431,7 +435,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                 paddingBottom={open ? 2 : 5}
               >
                 {open ? (
-                  <Txt fontSize={12} color={hovered.value === item.id ? c.fg : c.muted}>
+                  <Txt fontSize="xs" color={hovered.value === item.id ? c.fg : c.muted}>
                     收起
                   </Txt>
                 ) : (
@@ -442,8 +446,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                     paddingRight={6}
                   >
                     <Text
-                      fontSize={12}
-                      lineHeight={16}
+                      fontSize="xs"
                       fontFamily={SANS}
                       color={hovered.value === item.id ? c.fg : c.subtle}
                     >
@@ -498,7 +501,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
         </View>
         <ScrollView className="p-2 flex-1 pt-0 gap-0.5" semantics={{ name: '会话列表' }}>
           {!list.length && (
-            <Txt muted fontSize={13} margin={12}>
+            <Txt muted fontSize="sm" margin={12}>
               没有匹配的会话
             </Txt>
           )}

@@ -45,7 +45,7 @@ export const MessageImage = component<{ part: ImagePart }>(({ onMount }) => {
         />
       )
     return (
-      <Txt muted fontSize={12}>
+      <Txt muted fontSize="xs">
         {failed.value ? '[图片]' : '图片加载中…'}
       </Txt>
     )

@@ -10,7 +10,7 @@ export type Connection = {
 }
 
 const Hint = ({ children }: { children: string; key?: string }) => (
-  <Txt muted fontSize={12}>
+  <Txt muted fontSize="xs">
     {children}
   </Txt>
 )
@@ -28,7 +28,7 @@ export const Connect = component<{ link?: Connection; onChange: (v?: Connection)
         return (
           <Column className="gap-2.5">
             <Txt fontWeight={600}>{link.info.name}</Txt>
-            <Txt mono selectable fontSize={12}>
+            <Txt mono selectable fontSize="xs">
               {link.config.url}
             </Txt>
             <Txt>模型 · {link.info.model ?? '未配置'}</Txt>
@@ -118,7 +118,7 @@ export const Invite = component<{ link: string }>(({ signal, onMount }) => {
             alignSelf="center"
           />
         )}
-        <Txt key="link" mono selectable fontSize={12} testId="invite-link">
+        <Txt key="link" mono selectable fontSize="xs" testId="invite-link">
           {link}
         </Txt>
         <CopyButton key="copy" value={link} label="复制邀请链接" />
@@ -249,7 +249,7 @@ export const Profile = component<{ direct: Direct; close: () => void; reload: ()
         <Column className="gap-3">
           <Row className="gap-2.5 items-center">
             <Avatar seed={direct.identity.pubkey} />
-            <Txt mono selectable fontSize={12} flex={1}>
+            <Txt mono selectable fontSize="xs" flex={1}>
               {direct.identity.npub}
             </Txt>
             <CopyButton value={direct.identity.npub} />
@@ -276,7 +276,7 @@ export const Profile = component<{ direct: Direct; close: () => void; reload: ()
           {shown.value && (
             // The recovery key is painted only. It never enters the page or its semantics.
             <View key="secret" semantics={{ private: true }}>
-              <Txt mono selectable fontSize={12}>
+              <Txt mono selectable fontSize="xs">
                 {direct.backup()}
               </Txt>
             </View>

@@ -76,7 +76,7 @@ export const OptionsForm = component<{
             {status.value === 'pending' ? '提交中…' : '提交'}
           </Button>
           {options.multiple && (
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               可多选
             </Txt>
           )}

@@ -86,10 +86,10 @@ export const ComposerStatus = component<Props>(({ signal, onMount }) => {
         semantics={{ role: 'group', name: '会话状态' }}
       >
         <Row className="flex-1 min-w-0 items-center gap-3">
-          <Line size={11} color={c.muted} minWidth={0} flexShrink={1}>
+          <Line size="xs" color={c.muted} minWidth={0} flexShrink={1}>
             {model}
           </Line>
-          <Line size={11} color={c.muted} flexShrink={0}>{`思考 ${effort}`}</Line>
+          <Line size="xs" color={c.muted} flexShrink={0}>{`思考 ${effort}`}</Line>
         </Row>
         <TextTap
           label={`Body 权限，${body}`}
@@ -98,7 +98,7 @@ export const ComposerStatus = component<Props>(({ signal, onMount }) => {
           flexShrink={0}
           renderLabel={(color) => (
             <Row className="h-8 items-center gap-1 min-w-0">
-              <Line size={11} color={color} minWidth={0} flexShrink={1}>
+              <Line size="xs" color={color} minWidth={0} flexShrink={1}>
                 {body}
               </Line>
               <Icon icon={ChevronRight} size={10} />

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   absent,
   click,
+  count,
   fill,
   gone,
   holds,
@@ -98,10 +99,14 @@ function dispatchPaste(dataTransfer: DataTransfer) {
   window.dispatchEvent(event)
 }
 const payloads = () => http.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
-async function bootPersonal(items: unknown[] = [summary], history: Record<string, unknown> = {}) {
+async function bootPersonal(
+  items: unknown[] = [summary],
+  history: Record<string, unknown> = {},
+  agents: unknown[] = [friday],
+) {
   personalMode()
   http.mockResolvedValueOnce(
-    Response.json({ sessions: true, agents: [friday], history }),
+    Response.json({ sessions: true, agents, history }),
   )
   http.mockResolvedValueOnce(Response.json({ items }))
   const shell = app(direct)
@@ -400,5 +405,72 @@ it('refreshes sessions after personal updates and sends', async () => {
   await press('{Enter}')
   await vi.waitFor(() =>
     expect(http.mock.calls.filter(([url]) => url === '/local/v1/sessions')).toHaveLength(3),
+  )
+})
+
+
+it('collapses A2A child sessions by default and targets the parent actor for owner messages', async () => {
+  const other = { id: crypto.randomUUID(), name: 'Other', gender: '', persona: '', model: 'm' }
+  const a2a = {
+    id: 'a2a:Friday:sub1',
+    kind: 'a2a',
+    title: '子会话',
+    participants: [
+      { kind: 'agent', id: 'default', name: 'Friday', principalId: 'owner' },
+      { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'other' },
+    ],
+    members: [],
+    lastMessage: '子消息',
+    unread: 0,
+    status: 'idle',
+  }
+  const shell = await bootPersonal([a2a], {}, [friday, other])
+  const chat = shell.chat.value!
+  await shown('button', 'Ivy，Being')
+  await count('button', '子会话', 0)
+  await count('button', '展开子会话', 2)
+  await click('展开子会话', 0)
+  await shown('button', '子会话')
+  const thread = [
+    { id: 'a1', senderId: 'owner', senderName: 'Owner', senderKind: 'human', role: 'user', text: '问 Friday', to: 'default', at: now },
+    { id: 'a2', senderId: 'default', senderName: 'Friday', senderKind: 'agent', role: 'assistant', text: '回复 owner', to: 'self', at: now + 1 },
+    { id: 'a3', senderId: 'ivy', senderName: 'Ivy', senderKind: 'agent', role: 'assistant', text: '正常消息', at: now + 2 },
+  ]
+  http.mockResolvedValueOnce(Response.json({ messages: thread }))
+  await click('子会话')
+  await see('你 → Friday')
+  await see('Friday → 你')
+  await see('Ivy')
+  expect(chat.selectedUnified.value?.target).toEqual({ id: 'default', name: 'Friday' })
+  http.mockResolvedValueOnce(Response.json({ ok: true }))
+  http.mockResolvedValueOnce(Response.json({ messages: thread }))
+  await fill('消息', 'hello Friday')
+  await press('{Enter}')
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({
+      op: 'interject',
+      session: a2a.id,
+      text: 'hello Friday',
+      to: 'default',
+    }),
+  )
+  await click('返回')
+  await click('展开子会话', 0)
+  await count('button', '子会话', 2)
+  http.mockResolvedValueOnce(Response.json({ messages: [] }))
+  await click('子会话', 1)
+  await see('暂无消息')
+  expect(chat.selectedUnified.value?.target).toEqual({ id: 'ivy', name: 'Ivy' })
+  http.mockResolvedValueOnce(Response.json({ ok: true }))
+  http.mockResolvedValueOnce(Response.json({ messages: [] }))
+  await fill('消息', 'hello Ivy')
+  await press('{Enter}')
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({
+      op: 'interject',
+      session: a2a.id,
+      text: 'hello Ivy',
+      to: 'ivy',
+    }),
   )
 })

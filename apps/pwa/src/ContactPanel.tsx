@@ -27,7 +27,7 @@ type Submit = (change: ContactChange) => Promise<ContactBook | undefined>
 type Enabled = Extract<ContactBook, { enabled: true }>
 
 const Note = ({ children }: { children: string; key?: string }) => (
-  <Txt muted fontSize={12}>
+  <Txt muted fontSize="xs">
     {children}
   </Txt>
 )
@@ -258,10 +258,10 @@ const Open = ({
       <Note>对方添加它之后，你还需要在这里添加对方，双方才能交流。</Note>
       {book.uncertain.map((task) => (
         <Card key={'task:' + task.task} color={c.warn}>
-          <Txt fontSize={13}>
+          <Txt fontSize="sm">
             这项工作中断了，可能已经修改了文件。请检查后选择结果，它不会自动重做。
           </Txt>
-          <Txt selectable fontSize={13}>
+          <Txt selectable fontSize="sm">
             {task.text}
           </Txt>
           <Row className="gap-2 justify-end">
@@ -278,7 +278,7 @@ const Open = ({
         <Row key={'contact:' + contact.id} className="gap-2 items-center">
           <Column className="flex-1">
             <Txt fontWeight={500}>{contact.name}</Txt>
-            <Txt fontSize={12} color={contact.channel === 'web' ? c.warn : c.muted}>
+            <Txt fontSize="xs" color={contact.channel === 'web' ? c.warn : c.muted}>
               {security(contact)}
             </Txt>
             {!!contact.lastDelivery && (

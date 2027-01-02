@@ -41,13 +41,13 @@ const Waiting = component<{ stop?: () => void }>(({ signal, onMount }) => {
     <Column className="gap-1.5">
       <Row className="gap-2 items-center">
         <Spinner theme={themeOf('outline')} className="w-[18px] h-[18px] shrink-0" />
-        <Txt muted fontSize={13}>
+        <Txt muted fontSize="sm">
           等待模型响应…
         </Txt>
       </Row>
       {seconds.value >= 10 && (
         <Row className="gap-2 items-center">
-          <Txt muted fontSize={12}>
+          <Txt muted fontSize="xs">
             已等待 {seconds.value} 秒
           </Txt>
           {stop && <TextButton label="停止等待" onClick={stop} />}
@@ -92,7 +92,7 @@ export function Answer({
         <Column key="failure" className="gap-1.5 items-start">
           <Row className="gap-2">
             <Icon icon={CircleAlert} color={c.err} />
-            <Txt fontSize={13} color={c.err} flexShrink={1}>
+            <Txt fontSize="sm" color={c.err} flexShrink={1}>
               {errorText ?? errors.get(error) ?? '连接中断，请检查 Being'}
             </Txt>
           </Row>

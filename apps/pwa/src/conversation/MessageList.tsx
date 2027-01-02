@@ -190,7 +190,7 @@ export const MessageList = component<{ items: Item[]; list: Ref<Handle> }>(
               borderWidth={1}
               borderRadius={10}
             >
-              <Txt fontSize={13}>{hover.value.text.trim() || '[图片]'}</Txt>
+              <Txt fontSize="sm">{hover.value.text.trim() || '[图片]'}</Txt>
             </View>
           )}
           <Control

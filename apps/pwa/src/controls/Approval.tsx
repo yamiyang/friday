@@ -32,7 +32,7 @@ export const ApprovalControl = component<{ request: Approval; vote: Vote }>(({ s
           status={choice.value === undefined ? '需要授权' : choice.value ? '已允许' : '已拒绝'}
         >
           <Column className="gap-1.5">
-            <Txt selectable mono fontSize={12}>
+            <Txt selectable mono fontSize="xs">
               {visible(JSON.stringify(args, null, 2))}
             </Txt>
             {note && <Txt>{visible(note)}</Txt>}

@@ -75,7 +75,7 @@ function summary({ policy }: BodySettings) {
 }
 
 const Note = ({ children }: { children: string }) => (
-  <Txt muted fontSize={12}>
+  <Txt muted fontSize="xs">
     {children}
   </Txt>
 )
@@ -84,7 +84,7 @@ function Warning({ children, icon }: { children: string; icon?: IconNode }) {
   return (
     <Row className="gap-1.5">
       {icon && <Icon icon={icon} size={18} color={color} />}
-      <Txt flex={1} fontSize={13} color={color}>
+      <Txt flex={1} fontSize="sm" color={color}>
         {children}
       </Txt>
     </Row>
@@ -142,7 +142,7 @@ const BodyItem = component<{
                 </Note>
               )}
               {!local && <Note>这里的文件是临时的，重启后可能清空。</Note>}
-              <Txt key="legend" fontSize={13} fontWeight={500}>
+              <Txt key="legend" fontSize="sm" fontWeight={500}>
                 {agent.name} 可以怎样使用 {body.name}
               </Txt>
               <Column key="modes" className="gap-0.5">
@@ -251,7 +251,7 @@ export const BodyPanel = component<{ agent: AgentProfile }>(({ signal, onMount }
             <Note key="add">在终端运行 friday body add 可以添加更多 Body。</Note>
             <Row key="scope" className="gap-1.5">
               <Icon icon={LockKeyhole} size={18} />
-              <Txt flex={1} muted fontSize={12}>
+              <Txt flex={1} muted fontSize="xs">
                 只对 {agent.name} 生效，终端中的同名 Being
                 也使用这些权限。从下一条消息开始生效，并重新开始对话上下文，长期记忆不变。
               </Txt>

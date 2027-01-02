@@ -1,14 +1,13 @@
+import { standardColor, type StandardScheme } from '@kinyo/ui'
 import type { Actor, SessionMember } from '@friday/schema'
 
-type StandardScheme = 'light' | 'dark'
-
-const LIGHT = ['#E4F3EB', '#E8F0FE', '#FEF3C7', '#FCE7F3', '#EDE9FE', '#E0F2FE', '#FEE2E2', '#F3F4F6']
-const DARK = ['#1E3A30', '#1E2A44', '#3A2E18', '#3A1E30', '#2A2140', '#163247', '#3D1F1F', '#2E2E2E']
+const LIGHT = ['accentSoft','selected','code','inlineCode','subtle','hover','neutral.100','neutral.200'] as const
+const DARK = ['accentSoft','selected','code','inlineCode','surface','hover','neutral.800','neutral.700'] as const
 
 export const SENDER_COLOR_COUNT = 8
 
 export function senderPalette(scheme: StandardScheme): string[] {
-  return [...(scheme === 'dark' ? DARK : LIGHT)]
+  return (scheme === 'dark' ? DARK : LIGHT).map((token) => standardColor(token, scheme))
 }
 
 export function hashActor(actorId: string): number {

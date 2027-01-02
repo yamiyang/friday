@@ -74,7 +74,7 @@ export function MessageItem({
       {message.replyTo && (
         <Row key="quote" className="gap-2">
           <View className="w-0.5 shrink-0" backgroundColor={c.lineStrong} />
-          <Txt muted fontSize={12} flexShrink={1}>
+          <Txt muted fontSize="xs" flexShrink={1}>
             {replied ? `${replied.name} ${previewText(replied.text, 60)}` : '回复了一条较早的消息'}
           </Txt>
         </Row>
@@ -105,7 +105,7 @@ export function MessageItem({
     <Txt
       key="time"
       muted
-      fontSize={11}
+      fontSize="xs"
       marginLeft={4}
       marginRight={4}
     >

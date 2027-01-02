@@ -42,7 +42,7 @@ function Day({ label }: { label: string }) {
   return (
     <Row className="gap-3 items-center mt-2">
       <View className="flex-1 h-[1px]" backgroundColor={line} />
-      <Txt muted fontSize={11.5}>
+      <Txt muted fontSize="xs">
         {label}
       </Txt>
       <View className="flex-1 h-[1px]" backgroundColor={line} />
@@ -57,10 +57,10 @@ const Request = component<{ add: (name?: string) => void }>(({ signal }) => {
     return (
       <Column className="shrink-0">
         <Column className="p-3 px-5 gap-2" backgroundColor={c.warnSoft}>
-          <Txt fontSize={13} fontWeight={600}>
+          <Txt fontSize="sm" fontWeight={600}>
             对方不在你的联系人中。
           </Txt>
-          <Txt fontSize={13}>确认认识对方后再添加；不要打开可疑链接，也不要透露密钥或助记词。</Txt>
+          <Txt fontSize="sm">确认认识对方后再添加；不要打开可疑链接，也不要透露密钥或助记词。</Txt>
           <Row className="gap-2 items-center">
             <Input
               label="备注名"
@@ -190,7 +190,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
       items.push(
         // As tall as the button it replaces, so the text below does not move.
         row('loading', () => (
-          <Txt muted lineHeight={32} alignSelf="center">
+          <Txt muted alignSelf="center">
             正在读取历史消息…
           </Txt>
         )),
@@ -324,7 +324,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
                     multi
                       ? ([
                           slot('header'),
-                          <Txt key="sender" muted fontSize={11}>
+                          <Txt key="sender" muted fontSize="xs">
                             {senderId === 'self' ? '我' : (profile?.name ?? senderId)}
                           </Txt>,
                         ].filter(Boolean) as never)
@@ -376,7 +376,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
           <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} shape={peer ? 'circle' : 'square'} />
           <Column key="title" className="flex-1">
             <Row className="gap-2 items-center">
-              <Line key="name" size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
+              <Line key="name" size="md" weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {title}
               </Line>
               <Cards key="cards" boards={boards} slot="name.right" />
@@ -396,7 +396,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
               )}
               <Line
                 key="status"
-                size={12}
+                size="xs"
                 color={stop ? c.ok : c.muted}
                 minWidth={0}
                 flexShrink={1}

@@ -72,7 +72,7 @@ function draw(node: CardView, key: number): Node {
     case 'badge':
       return (
         <View key={key} backgroundColor={c.code} className="rounded-[5px] px-1.5">
-          <Txt fontSize={11} lineHeight={18} color={colorOf(node.tone)}>
+          <Txt fontSize="xs" color={colorOf(node.tone)}>
             {node.text}
           </Txt>
         </View>
@@ -81,7 +81,7 @@ function draw(node: CardView, key: number): Node {
       return (
         <Column key={key} className="gap-[3px] min-w-12">
           {node.label && (
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               {node.label}
             </Txt>
           )}
@@ -92,10 +92,10 @@ function draw(node: CardView, key: number): Node {
       return (
         <Column key={key} className="p-[9px] gap-[5px] rounded-lg" backgroundColor={c.bg}>
           <Row className="justify-between">
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               {node.label}
             </Txt>
-            <Txt fontSize={12} fontWeight={600}>
+            <Txt fontSize="xs" fontWeight={600}>
               {node.text}
             </Txt>
           </Row>
@@ -163,7 +163,7 @@ function draw(node: CardView, key: number): Node {
         <Txt
           key={key}
           selectable
-          fontSize={node.tone === 'neutral' ? 12 : 13}
+          fontSize={node.tone === 'neutral' ? 'xs' : 'sm'}
           fontWeight={node.strong ? 600 : 400}
           color={colorOf(node.tone)}
         >

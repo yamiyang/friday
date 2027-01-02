@@ -56,10 +56,13 @@ it('renders one A2A session under each participant without duplicate ids and ope
   expect(subs).toHaveLength(2)
   const canvas = (await import('./canvas')).canvasOf('stage')
   const cb = canvas.getBoundingClientRect()
-  for (const el of subs) {
+  for (const [index, el] of subs.entries()) {
     const box = el.getBoundingClientRect()
     await page.elementLocator(canvas).click({ force: true, position: { x: box.left + box.width / 2 - cb.left, y: box.top + box.height / 2 - cb.top } })
     await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:s1')
+    await expect.poll(() => chat.value!.selectedUnified.value?.target).toEqual(
+      index === 0 ? { id: 'default', name: 'Friday' } : { id: 'ivy', name: 'Ivy' },
+    )
   }
   await click('收起子会话', 0)
   await click('收起子会话', 0)

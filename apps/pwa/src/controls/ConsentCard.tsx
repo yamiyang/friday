@@ -13,10 +13,10 @@ export const visible = (text: string) =>
 
 const Detail = ({ label, value }: { key?: string; label: string; value: string }) => (
   <Column className="gap-0.5">
-    <Txt muted fontSize={12}>
+    <Txt muted fontSize="xs">
       {label}
     </Txt>
-    <Txt mono selectable fontSize={12}>
+    <Txt mono selectable fontSize="xs">
       {visible(value)}
     </Txt>
   </Column>
@@ -63,7 +63,7 @@ export const ConsentCard = component<{
           <Txt fontWeight={600}>{visible(from) + ' 请求你授权'}</Txt>
         </Row>
         {path.length > 1 && (
-          <Txt key="path" fontSize={12} color={c.warn}>
+          <Txt key="path" fontSize="xs" color={c.warn}>
             这个请求来自另一个 Being，由 {visible(from)} 转达。不确定时请拒绝。
           </Txt>
         )}
@@ -74,7 +74,7 @@ export const ConsentCard = component<{
         <Detail label="Body" value={details.bodyId} />
         <Detail label="使用者" value={details.principal} />
         {status ? (
-          <Txt key="status" muted fontSize={13}>
+          <Txt key="status" muted fontSize="sm">
             {status}
           </Txt>
         ) : (

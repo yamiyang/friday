@@ -73,10 +73,10 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
     return (
       <Card padding={10} paddingTop={6} gap={4} height={182} flexShrink={0}>
         <Row className="justify-between items-center shrink-0">
-          <Txt fontSize={12} lineHeight={17} fontWeight={500}>
+          <Txt fontSize="xs" fontWeight={500}>
             执行中
           </Txt>
-          <Txt muted fontSize={12} lineHeight={17}>
+          <Txt muted fontSize="xs">
             工具调用 {live.calls} 次
           </Txt>
         </Row>
@@ -92,20 +92,20 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
           {rows.value.map((row) =>
             'call' in row ? (
               <Row key={row.key} className="gap-2 items-center justify-between">
-                <Txt fontSize={13} fontWeight={600} maxWidth="48%">
+                <Txt fontSize="sm" fontWeight={600} maxWidth="48%">
                   {row.call.name}
                 </Txt>
                 {!!row.call.preview && (
-                  <Line flex={1} minWidth={0} size={13} color={palette.value.muted}>
+                  <Line flex={1} minWidth={0} size="sm" color={palette.value.muted}>
                     {row.call.preview}
                   </Line>
                 )}
-                <Txt muted fontSize={12} flexShrink={0}>
+                <Txt muted fontSize="xs" flexShrink={0}>
                   {row.call.status}
                 </Txt>
               </Row>
             ) : (
-              <Txt key={row.key} muted selectable fontSize={13}>
+              <Txt key={row.key} muted selectable fontSize="sm">
                 {row.text}
               </Txt>
             ),

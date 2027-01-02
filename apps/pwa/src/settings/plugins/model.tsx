@@ -68,7 +68,7 @@ function ProviderCard({
     <Card>
       <Column className="gap-2">
         <Txt fontWeight={600}>{provider.title}</Txt>
-        <Txt muted fontSize={12}>
+        <Txt muted fontSize="xs">
           {provider.description}
         </Txt>
         <Row className="gap-2">
@@ -136,7 +136,7 @@ const ModelAgent = component<{
             <Card key={provider.id}>
               <Column className="gap-2">
                 <Txt fontWeight={600}>{provider.title}</Txt>
-                <Txt muted fontSize={12}>
+                <Txt muted fontSize="xs">
                   {selected?.provider === provider.id
                     ? '当前模型 · ' + selected.model
                     : provider.description}
@@ -366,7 +366,7 @@ const ModelScreen = component<{ onChange: (state: PersonalState) => void }>(
             }}
             onSubmit={submit}
           />
-          <Txt muted fontSize={12}>
+          <Txt muted fontSize="xs">
             密钥保存在本机 Friday Being 的私有文件中，不会回显。
           </Txt>
           <Button tone="primary" testId="save-model" disabled={busy.value} onClick={submit}>

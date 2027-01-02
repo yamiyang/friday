@@ -58,14 +58,14 @@ const History = component<{ context: MessageContext }>(({ signal, onMount }) => 
         {data?.incomplete && <Txt muted>部分记录未保存或已截断。</Txt>}
         {data?.items.map((item) => (
           <Column key={item.seq} className="gap-1">
-            <Txt muted fontSize={12}>
+            <Txt muted fontSize="xs">
               {clock(item.at)} · 第 {item.run} 次执行
             </Txt>
             {item.detail ? (
               <Disclosure title={item.title} status={item.failed ? '失败' : undefined}>
                 <Column className="gap-1">
                   {item.detail.match(/[\s\S]{1,1600}/gu)!.map((piece, index) => (
-                    <Txt key={index} selectable mono fontSize={12}>
+                    <Txt key={index} selectable mono fontSize="xs">
                       {piece}
                     </Txt>
                   ))}
@@ -116,7 +116,7 @@ export default {
         paddingLeft={4}
         paddingRight={4}
         renderLabel={(color) => (
-          <Txt fontSize={11} lineHeight={24} color={color}>
+          <Txt fontSize="xs" color={color}>
             {label}
           </Txt>
         )}

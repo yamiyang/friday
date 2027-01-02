@@ -104,5 +104,5 @@ it('frames the sidebar avatars with the default line colour', async () => {
   // The 28px profile avatar sits inside the row's 6px padding.
   const x = profile.left + 6
   const y = profile.top + profile.height / 2
-  expect(pixel(x + 0.5, y)).toEqual([0xe6, 0xe2, 0xd8])
+  expect(pixel(x + 0.5, y)).toEqual([0xe5, 0xe5, 0xe5])
 })

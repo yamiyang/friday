@@ -27,7 +27,7 @@ function Paragraph({ runs, heading }: { runs: Run[]; heading?: number }) {
   const plain = runs.every((run) =>
     Object.keys(run).every((key) => key === 'text' || !run[key as keyof Run]),
   )
-  const size = heading === 1 ? 16 : heading === 2 ? 15 : 14
+  const size = heading === 1 ? 'md' : heading === 2 ? 'md' : 'sm'
   const weight = heading ? 600 : 400
   const role = heading ? 'heading' : 'text'
   const targets = links(runs)
@@ -75,7 +75,7 @@ export const Markdown = component<{
             />
           ) : (
             <View key={i} backgroundColor={c.code} className="p-2.5 rounded-lg">
-              <Txt selectable mono fontSize={12.5} semantics={{ role: 'code' }}>
+              <Txt selectable mono fontSize="sm" semantics={{ role: 'code' }}>
                 {block.text}
               </Txt>
             </View>

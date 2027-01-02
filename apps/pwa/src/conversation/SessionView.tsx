@@ -122,10 +122,10 @@ export const SessionView = component<{
               shape={session.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle'}
             />
             <Column className="flex-1 min-w-0">
-              <Line size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
+              <Line size="md" weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {title.value || session.title}
               </Line>
-              <Line size={12} color={c.muted} minWidth={0} flexShrink={1}>
+              <Line size="xs" color={c.muted} minWidth={0} flexShrink={1}>
                 {[names, session.goal, status, session.unread ? `${session.unread} 未读` : '']
                   .filter(Boolean)
                   .join(' · ')}
@@ -214,7 +214,7 @@ export const SessionView = component<{
                 header={
                   multi
                     ? [
-                        <Txt key="sender" muted fontSize={11}>
+                        <Txt key="sender" muted fontSize="xs">
                           {message.to
                             ? (() => {
                                 const target =

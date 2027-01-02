@@ -144,7 +144,7 @@ export const TreeDiagram = component<{
                 gap={6 * scale}
               >
                 {renderMarker?.(member.id, 24 * scale)}
-                <Line size={14 * scale} flex={1}>
+                <Line size="sm" flex={1}>
                   {member.label}
                 </Line>
               </Row>

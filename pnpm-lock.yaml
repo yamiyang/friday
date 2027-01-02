@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@kinyo/ui@2.0.0-dev.11': 121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27
-
 importers:
 
   .:
@@ -69,8 +66,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/store-idb
       '@kinyo/ui':
-        specifier: 2.0.0-dev.11
-        version: 2.0.0-dev.11(patch_hash=121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27)(react@19.3.1)
+        specifier: file:../../vendor/kinyo-ui-2.0.0-dev.13.tgz
+        version: file:vendor/kinyo-ui-2.0.0-dev.13.tgz(react@19.3.1)
       dexie:
         specifier: ^4.4.7
         version: 4.4.7
@@ -953,8 +950,10 @@ packages:
     bundledDependencies:
       - '@kinyo/harness'
 
-  '@kinyo/ui@2.0.0-dev.11':
-    resolution: {integrity: sha512-walb0JlCmLpO28CSfR4oiS1lmOa1eA4PsNuNN2gF9SmwqTvV656RiHKCauNfhmphCjOu9byEwznD/xsgx0HyWA==}
+  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.13.tgz':
+    resolution: {integrity: sha512-WNWOPQGkXBgWEurymlUzbQGG5mVgzWp+MpARHLL4QTdxZ3zDXzLhUcSc5+uiUDdid/ShUt+NrZg47d0NzBLJrA==, tarball: file:vendor/kinyo-ui-2.0.0-dev.13.tgz}
+    version: 2.0.0-dev.13
+    engines: {node: '>=22.12.0'}
     peerDependencies:
       react: ^19.3.0
       react-reconciler: 0.34.0
@@ -2828,6 +2827,9 @@ packages:
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
 
+  unified@11.0.6:
+    resolution: {integrity: sha512-lOd0yuWW8+Z9XBZBARv6Oy2ShiE6vno8aGMpDHZpoaTaaWlX1DvtkaE8y3bgxmeZQ4RBPMpN5vLNFvyO60MaaQ==}
+
   unique-string@2.0.0:
     resolution: {integrity: sha512-uNaeirEPvpZWSgzwsPGtU2zVSTrn/8L5q/IexZmH0eH6SA73CmAA5U4GwORTxQAZs95TAXLNqeLoPPNO5gZfWg==}
     engines: {node: '>=8'}
@@ -3933,9 +3935,15 @@ snapshots:
 
   '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.14.tgz': {}
 
-  '@kinyo/ui@2.0.0-dev.11(patch_hash=121dd76fb3f97bfcdd0bafc708935c93efaee4a49c5545edc1360ad709f21a27)(react@19.3.1)':
+  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.13.tgz(react@19.3.1)':
+    dependencies:
+      remark-gfm: 4.0.1
+      remark-parse: 11.0.0
+      unified: 11.0.6
     optionalDependencies:
       react: 19.3.1
+    transitivePeerDependencies:
+      - supports-color
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
@@ -6003,6 +6011,16 @@ snapshots:
   unicode-property-aliases-ecmascript@2.2.0: {}
 
   unified@11.0.5:
+    dependencies:
+      '@types/unist': 3.0.3
+      bail: 2.0.2
+      devlop: 1.1.0
+      extend: 3.0.2
+      is-plain-obj: 4.1.0
+      trough: 2.2.0
+      vfile: 6.0.3
+
+  unified@11.0.6:
     dependencies:
       '@types/unist': 3.0.3
       bail: 2.0.2
