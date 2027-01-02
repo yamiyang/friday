@@ -443,9 +443,9 @@ it('collapses A2A child sessions by default and targets the parent actor for own
   }
   const shell = await bootPersonal([a2a], {}, [friday, other])
   const chat = shell.chat.value!
-  await shown('button', 'Ivy，Being')
+  await count('button', 'Ivy，Being', 0)
   await count('button', '子会话', 0)
-  await count('button', '展开子会话', 2)
+  await count('button', '展开子会话', 1)
   await click('展开子会话', 0)
   await shown('button', '子会话')
   const thread = [
@@ -472,24 +472,8 @@ it('collapses A2A child sessions by default and targets the parent actor for own
     }),
   )
   await click('返回')
-  await click('展开子会话', 0)
-  await count('button', '子会话', 2)
-  http.mockResolvedValueOnce(Response.json({ messages: [] }))
-  await click('子会话', 1)
-  await see('暂无消息')
-  expect(chat.selectedUnified.value?.target).toEqual({ id: 'ivy', name: 'Ivy' })
-  http.mockResolvedValueOnce(Response.json({ ok: true }))
-  http.mockResolvedValueOnce(Response.json({ messages: [] }))
-  await fill('消息', 'hello Ivy')
-  await press('{Enter}')
-  await vi.waitFor(() =>
-    expect(payloads()).toContainEqual({
-      op: 'interject',
-      session: a2a.id,
-      text: 'hello Ivy',
-      to: 'ivy',
-    }),
-  )
+  await count('button', 'Ivy，Being', 0)
+  await count('button', '子会话', 1)
 })
 
 it('paints deterministic pastel bubbles for each sender in a group session', async () => {

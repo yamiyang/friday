@@ -147,11 +147,14 @@ function groupRow(item: SessionSummary, chat: Chat, now: Date): Row {
   }
 }
 
+function normalizeActor(value: string) {
+  return value.startsWith('being:') ? value.slice(6) : value
+}
+
 function matches(actor: { id: string; name: string }, row: Row) {
-  return (
-    row.type === 'agent' &&
-    (actor.id === row.id || actor.name === row.title || actor.id === row.title)
-  )
+  const actorKeys = [actor.id, actor.name].filter(Boolean).map(normalizeActor)
+  const rowKeys = [row.actorId!, row.id, row.title].map(normalizeActor)
+  return actorKeys.some((key) => rowKeys.includes(key))
 }
 
 function rows(chat: Chat, now: Date): Row[] {
@@ -242,31 +245,18 @@ function rows(chat: Chat, now: Date): Row[] {
   const attached = new Set<string>()
   for (const item of a2a) {
     const observers = new Set(
-      item.members.filter((member) => member.role === 'observer').map((member) => member.actorId),
+      item.members
+        .filter((member) => member.role === 'observer')
+        .map((member) => normalizeActor(member.actorId)),
     )
     const actors = new Map<string, (typeof item.participants)[number]>()
-    for (const actor of item.participants)
-      if (!observers.has(actor.id) && !actors.has(actor.id)) actors.set(actor.id, actor)
+    for (const actor of item.participants) {
+      const id = normalizeActor(actor.id)
+      if (!observers.has(id) && !actors.has(id)) actors.set(id, actor)
+    }
     for (const actor of actors.values()) {
-      let parent = top.find((row) => matches(actor, row))
-      if (!parent) {
-        parent = {
-          type: 'agent',
-          id: `actor:${actor.id}`,
-          title: actor.name || actor.id,
-          seed: agentSeed(actor.id),
-          time: '',
-          badge: '',
-          preview: '',
-          second: actor.kind === 'human' ? '人员' : 'Being',
-          text: '',
-          open: () => chat.openUnified(item),
-          active: false,
-          actorId: actor.id,
-          shape: 'square',
-        }
-        top.push(parent)
-      }
+      const parent =
+        top.find((row) => matches(actor, row)) ?? top.find((row) => row.type === 'agent')!
       const key = `${parent.actorId}:${item.id}`
       if (attached.has(key)) continue
       attached.add(key)

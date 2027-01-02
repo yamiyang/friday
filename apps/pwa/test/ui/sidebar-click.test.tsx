@@ -210,16 +210,18 @@ it('renders fallback actors, empty titles, unread child rows and larger groups',
       status: 'idle',
     },
   ]
-  await shown('button', /^ghost，Being/)
-  await shown('button', /^Guest，人员/)
+  await expect.poll(() => all('button', /^ghost，/).length).toBe(0)
+  await expect.poll(() => all('button', /^Guest，/).length).toBe(0)
+  await expect.poll(() => all('button', /being:/).length).toBe(0)
   await shown('button', /^五人房，/)
   while (all('button', '展开子会话').length) await click('展开子会话', 0)
   await shown('button', /^未命名会话，2 未读/)
+  await shown('button', /^空会话/)
   await click(/^未命名会话，2 未读/)
   await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:fallback')
   await click('返回')
-  await click(/^ghost，Being/)
-  await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:fallback')
+  await click(/^Friday，/)
+  await expect.poll(() => chat.value!.selected.value).toBe('default')
 })
 
 it('cancels hover animation frames when unmounted', async () => {
@@ -286,4 +288,76 @@ it('deduplicates A2A child sessions and skips observers', async () => {
   await absent('button', /^Owner，/)
   await click('展开子会话', 0)
   await expect.poll(() => all('button', '房间').length).toBe(1)
+})
+
+
+it('matches being: prefixed actors to existing Being and peer rows without synthetic contacts', async () => {
+  const { chat } = app(direct)
+  publish(direct, [peer])
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [{ id: 'default', name: 'Friday', gender: '', persona: '' }],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:prefix',
+      kind: 'a2a',
+      title: '前缀会话',
+      participants: [
+        { kind: 'agent', id: 'being:default', name: 'being:Friday', principalId: 'self' },
+        { kind: 'agent', id: 'being:' + peer.pubkey, name: 'being:Alice', principalId: 'peer' },
+        { kind: 'agent', id: 'Friday', name: 'Friday', principalId: 'self' },
+        { kind: 'human', id: 'being:owner', name: 'being:Owner', principalId: 'owner' },
+      ],
+      members: [{ actorId: 'being:owner', role: 'observer' }],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+    {
+      id: 'a2a:Friday:unknown',
+      kind: 'a2a',
+      title: '陌生会话',
+      participants: [
+        { kind: 'agent', id: 'being:ghost', name: 'being:Ghost', principalId: 'ghost' },
+      ],
+      members: [],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await expect.poll(() => all('button', '展开子会话').length).toBe(2)
+  expect(all('button', /being:/)).toHaveLength(0)
+  expect(all('button', /^Ghost，/)).toHaveLength(0)
+  expect(all('button', /^Owner，/)).toHaveLength(0)
+  while (all('button', '展开子会话').length) await click('展开子会话', 0)
+  const prefixed = all('button', '前缀会话')
+  expect(prefixed).toHaveLength(2)
+  expect(all('button', '陌生会话')).toHaveLength(1)
+  const canvas = canvasOf('stage')
+  const cb = canvas.getBoundingClientRect()
+  for (const [index, element] of prefixed.entries()) {
+    const box = element.getBoundingClientRect()
+    await page.elementLocator(canvas).click({
+      force: true,
+      position: { x: box.left + box.width / 2 - cb.left, y: box.top + box.height / 2 - cb.top },
+    })
+    await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:prefix')
+    await expect.poll(() => chat.value!.selectedUnified.value?.target).toEqual(
+      index === 0 ? { id: 'default', name: 'Friday' } : { id: peer.pubkey, name: 'Alice' },
+    )
+  }
+  const unknown = all('button', '陌生会话')[0]!
+  const ub = unknown.getBoundingClientRect()
+  await page.elementLocator(canvas).click({
+    force: true,
+    position: { x: ub.left + ub.width / 2 - cb.left, y: ub.top + ub.height / 2 - cb.top },
+  })
+  await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:unknown')
+  await expect.poll(() => chat.value!.selectedUnified.value?.target).toEqual({
+    id: 'default',
+    name: 'Friday',
+  })
 })
