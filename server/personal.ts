@@ -1007,6 +1007,18 @@ export function createPersonal(
     return entry.bridge.run(turn.session, turn.message, res, turn.requestId, turn.parts)
   }
 
+  function bridgeBeingFor(req: IncomingMessage, url: URL, profile: Profile) {
+    const header = req.headers['x-friday-being']
+    const requested = typeof header === 'string' ? header : url.searchParams.get('being')
+    if (requested) {
+      const agent = profile.agents.find(
+        (item) => item.name === requested || item.id === requested,
+      )
+      return agent?.name
+    }
+    return env.FRIDAY_BEING_GROUP_BRIDGE_BEING || profile.agents[0]!.name
+  }
+
   async function groupBridgeRoute(req: IncomingMessage, res: ServerResponse) {
     if (req.headers.authorization !== 'Bearer ' + groupSecret)
       return reply(res, 401, { error: 'UNAUTHORIZED' })
@@ -1015,6 +1027,8 @@ export function createPersonal(
     const path = url.pathname.slice('/local/v1/group-bridge'.length)
     const store = database.browser(browserToken)
     const profile = store.load()
+    const being = bridgeBeingFor(req, url, profile)
+    if (!being) return reply(res, 403, { error: 'UNKNOWN_BEING' })
     const service = createGroups({
       db: database.db,
       store,
@@ -1022,7 +1036,7 @@ export function createPersonal(
       origin: launch.origin,
       isLocalBeing: isLocalBeing.bind(null, profile),
       ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
-      bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || profile.agents[0]!.name,
+      bridgeBeing: being,
       ...(groupBridge && { bridge: groupBridge }),
     })
     try {

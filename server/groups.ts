@@ -513,6 +513,9 @@ export function createGroups({
     },
     async add(groupId: string, memberId: string): Promise<BridgeGroupInfo> {
       const group = mustLoad(bridgeGroupId(groupId))
+      const self = findBeing(group)
+      if (!self) fail(404, 'NOT_FOUND')
+      if (self.role === 'observer') fail(403, 'OBSERVER_READONLY')
       if (
         memberId !== 'owner' &&
         !group.members.some((item) => item.id === memberId || item.name === memberId)
@@ -531,7 +534,9 @@ export function createGroups({
       return bridgeInfo(group)
     },
     async members(groupId: string): Promise<BridgeGroupInfo> {
-      return bridgeInfo(mustLoad(bridgeGroupId(groupId)))
+      const group = mustLoad(bridgeGroupId(groupId))
+      if (!findBeing(group)) fail(404, 'NOT_FOUND')
+      return bridgeInfo(group)
     },
     async pending(): Promise<BridgePending[]> {
       const rows = db

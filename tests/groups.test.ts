@@ -582,12 +582,8 @@ test('serves the Being HTTP group bridge with the 0600 secret and compatible fie
   expect(await bridge.pending()).toEqual([])
   await expect(bridge.read(noBeing.group.id)).rejects.toThrow('UNAVAILABLE')
   await expect(bridge.send(noBeing.group.id, 'hi')).rejects.toThrow('UNAVAILABLE')
-  expect((await bridge.add(noBeing.group.id, 'Friday')).members).toContainEqual({
-    id: 'Friday',
-    name: 'Friday',
-    kind: 'agent',
-    role: 'participant',
-  })
+  await expect(bridge.members(noBeing.group.id)).rejects.toThrow('UNAVAILABLE')
+  await expect(bridge.add(noBeing.group.id, 'Friday')).rejects.toThrow('UNAVAILABLE')
   await expect(bridge.members('a'.repeat(64))).rejects.toThrow('UNAVAILABLE')
 
   expect((await bridgeFetch('/groups', { method: 'POST', body: JSON.stringify({ title: 1, members: [] }) })).status).toBe(400)
@@ -715,4 +711,131 @@ test('sessions list hides Being internal group sessions and keeps only the Chat 
     session: 'a2a:Friday:' + encodeURIComponent(internal),
   })
   expect(read.status).toBe(404)
+})
+
+test('routes group bridge requests per local Being with X-Friday-Being and being query', async () => {
+  const host = await start({ FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday' })
+  const api = (path: string, body: unknown) =>
+    fetch(host.base + path, {
+      method: 'POST',
+      headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const addBeing = async (name: string) => {
+    const agent = { id: randomUUID(), name, gender: '', persona: '' }
+    expect((await api('/local/v1/agents', { op: 'create', agent })).status).toBe(200)
+    return agent
+  }
+  const ivy = await addBeing('Ivy')
+  const leo = await addBeing('Leo')
+  const mia = await addBeing('Mia')
+  const watcher = await addBeing('Watcher')
+  const nova = await addBeing('Nova')
+  const created = await host.ask({
+    op: 'create',
+    title: '多 Being 群',
+    members: [
+      { id: 'default', name: 'Friday', kind: 'being' },
+      { id: ivy.id, name: 'Ivy', kind: 'being' },
+      { id: leo.id, name: 'Leo', kind: 'being' },
+      { id: mia.id, name: 'Mia', kind: 'being' },
+      { id: watcher.id, name: 'Watcher', kind: 'being', role: 'observer' },
+      { id: 'ann', name: 'Ann', kind: 'human' },
+    ],
+  })
+  const groupId = created.group.id
+  await host.ask({ op: 'send', group: groupId, text: '大家好' })
+  const secret = readFileSync(join(host.root, 'data', 'group-bridge.secret'), 'utf8')
+  const bridgeURL = host.base + '/local/v1/group-bridge'
+  const bridgeFor = (being?: string) =>
+    httpGroupBridge({
+      baseURL: bridgeURL,
+      token: secret,
+      transport: async (url, init) => {
+        const response = await fetch(url, {
+          ...init,
+          headers: { ...init.headers, ...(being ? { 'X-Friday-Being': being } : {}) },
+        })
+        return { ok: response.ok, json: () => response.json() }
+      },
+    })
+  const bridges = [
+    ['Friday', bridgeFor()],
+    ['Ivy', bridgeFor('Ivy')],
+    ['Leo', bridgeFor('Leo')],
+    ['Mia', bridgeFor('Mia')],
+  ] as const
+  for (const [name, bridge] of bridges) {
+    const pending = await bridge.pending()
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({ unread: 1, mentionsSelf: false })
+    expect(pending[0]!.group.members.map((member) => member.id)).toContain(name)
+    expect(pending[0]!.messages.map((message) => message.text)).toEqual(['大家好'])
+  }
+  for (const [name, bridge] of bridges) {
+    const sent = await bridge.send(groupId, '我是' + name)
+    expect(sent).toMatchObject({
+      group: groupId,
+      senderId: name,
+      senderName: name,
+      senderKind: 'agent',
+      text: '我是' + name,
+    })
+  }
+  const chatMessages = (await host.ask({ op: 'read', group: groupId })).messages
+  expect(chatMessages.find((message: { text: string }) => message.text === '我是Friday')).toMatchObject({
+    senderId: 'default',
+    senderName: 'Friday',
+  })
+  for (const agent of [ivy, leo, mia]) {
+    expect(
+      chatMessages.find((message: { text: string }) => message.text === '我是' + agent.name),
+    ).toMatchObject({ senderId: agent.id, senderName: agent.name })
+  }
+  const ivyBridge = bridgeFor('Ivy')
+  await ivyBridge.read(groupId)
+  expect(await ivyBridge.pending()).toEqual([])
+  expect((await bridgeFor('Friday').pending())[0]!.messages.map((m) => m.text)).not.toContain('我是Friday')
+  const query = await fetch(bridgeURL + '/pending?being=Ivy', {
+    headers: { authorization: 'Bearer ' + secret },
+  })
+  expect(query.status).toBe(200)
+  const byId = await fetch(bridgeURL + '/pending', {
+    headers: { authorization: 'Bearer ' + secret, 'X-Friday-Being': ivy.id },
+  })
+  expect(byId.status).toBe(200)
+  for (const request of [
+    fetch(bridgeURL + '/pending', {
+      headers: { authorization: 'Bearer ' + secret, 'X-Friday-Being': 'Ghost' },
+    }),
+    fetch(bridgeURL + '/pending?being=Ghost', {
+      headers: { authorization: 'Bearer ' + secret },
+    }),
+  ]) {
+    expect((await request).status).toBe(403)
+  }
+  const watcherBridge = bridgeFor('Watcher')
+  expect(await watcherBridge.pending()).toEqual([])
+  await expect(watcherBridge.send(groupId, '不能发')).rejects.toThrow('UNAVAILABLE')
+  await expect(watcherBridge.add(groupId, 'bob')).rejects.toThrow('UNAVAILABLE')
+  const novaBridge = bridgeFor('Nova')
+  expect(await novaBridge.pending()).toEqual([])
+  await expect(novaBridge.members(groupId)).rejects.toThrow('UNAVAILABLE')
+  await expect(novaBridge.read(groupId)).rejects.toThrow('UNAVAILABLE')
+  await expect(novaBridge.send(groupId, '不在群')).rejects.toThrow('UNAVAILABLE')
+  const made = await bridgeFor('Ivy').create('Ivy 新群', ['bob'])
+  expect(made.members.map((member) => [member.id, member.kind])).toEqual([
+    ['owner', 'human'],
+    ['Ivy', 'agent'],
+    ['bob', 'human'],
+  ])
+  expect((await bridgeFor('Ivy').send(made.id, 'Ivy 建群')).senderId).toBe('Ivy')
+  const added = await bridgeFor('Ivy').add(made.id, 'carol')
+  expect(added.members.map((m) => m.id)).toContain('carol')
+  expect((await bridgeFor('Ivy').add(made.id, 'Leo')).members).toContainEqual({
+    id: 'Leo',
+    name: 'Leo',
+    kind: 'agent',
+    role: 'participant',
+  })
 })
