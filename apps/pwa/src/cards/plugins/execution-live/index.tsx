@@ -37,6 +37,7 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
   let following = true
   let moving = false
   let trimming = false
+  let target = 0
   let lastFrame = 0
 
   function animate(now: number) {
@@ -52,9 +53,8 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
     if (following && gap > 0) {
       const dt = Math.max(1, Math.min(now - lastFrame, 48))
       moving = true
-      scroller.current!.scrollTo(
-        scrollTop + (reduced || gap < 1 ? gap : gap * (1 - Math.exp(-dt / 65))),
-      )
+      target = scrollTop + (reduced || gap < 1 ? gap : gap * (1 - Math.exp(-dt / 65)))
+      scroller.current!.scrollTo(target)
       moving = false
     }
     lastFrame = now
@@ -86,7 +86,9 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
           semantics={{ name: '实时执行过程' }}
           maintainVisibleContentPosition
           onScroll={({ scrollTop, scrollHeight, clientHeight }) => {
-            if (!moving && !trimming) following = scrollHeight - clientHeight - scrollTop < 4
+            if (moving || trimming) return
+            if (following && Math.abs(scrollTop - target) < 1) return
+            following = scrollHeight - clientHeight - scrollTop < 4
           }}
         >
           {rows.value.map((row) =>
