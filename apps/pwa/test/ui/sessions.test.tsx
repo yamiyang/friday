@@ -231,7 +231,11 @@ it('lists additional personal Being sessions and opens their own transcript', as
   await bootPersonal([local], {
     default: { session: latest, preview: '最新话题', updatedAt: 1700000010 },
   })
-  await shown('button', /^旧话题，我、Friday，回顾，旧消息，空闲$/)
+  await shown('button', /^Friday，/)
+  await absent('button', /^旧话题，/)
+  await shown('button', '展开子会话')
+  await click('展开子会话', 0)
+  await shown('button', '旧话题')
   http.mockResolvedValueOnce(
     Response.json({
       messages: [
@@ -256,7 +260,7 @@ it('lists additional personal Being sessions and opens their own transcript', as
       ],
     }),
   )
-  await click(/^旧话题，/)
+  await click('旧话题')
   await see('旧回答')
   expect(payloads()).toContainEqual({ agent: 'default', op: 'read', session: extra })
   http.mockResolvedValueOnce(

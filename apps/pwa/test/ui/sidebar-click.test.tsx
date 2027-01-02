@@ -361,3 +361,101 @@ it('matches being: prefixed actors to existing Being and peer rows without synth
     name: 'Friday',
   })
 })
+
+
+it('keeps local sessions off the top level and nests extras under their Being', async () => {
+  const { chat } = app(direct)
+  publish(direct, [peer])
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [
+      { id: 'default', name: 'Friday', gender: '', persona: '' },
+      { id: 'xing', name: '星期五', gender: '', persona: '' },
+    ],
+    history: {},
+  } as never
+  chat.value!.selected.value = 'xing'
+  chat.value!.selectedSession.value = 's1'
+  const local = (agent: string, name: string, session: string, title: string, text: string) => ({
+    id: `local:${agent}:${session}`,
+    kind: 'human',
+    title,
+    goal: '',
+    participants: [
+      { kind: 'human', id: 'self', principalId: 'self', name: '我' },
+      { kind: 'agent', id: agent, principalId: 'self', name },
+    ],
+    lastMessage: text,
+    unread: 0,
+    status: 'idle',
+  })
+  chat.value!.unified.items.value = [
+    local('xing', '星期五', 's1', '你好', '你好'),
+    local('xing', '星期五', 's2', '第二段', '第二段'),
+    local('xing', '星期五', 's4', '', '只有预览'),
+    { ...local('xing', '星期五', 's5', '', ''), goal: '目标' },
+    local('xing', '星期五', 's6', '空预览', ''),
+    local('default', 'Friday', 's3', '旧话题', '旧消息'),
+    {
+      id: 'session:remote',
+      kind: 'human',
+      title: '远端会话',
+      goal: '',
+      participants: [{ kind: 'human', id: 'remote', principalId: 'remote', name: '远端' }],
+      members: [],
+      lastMessage: '远端消息',
+      unread: 0,
+      status: 'idle',
+    },
+    {
+      id: 'session:remote-agent',
+      kind: 'human',
+      title: '远端 Being 会话',
+      goal: '',
+      participants: [{ kind: 'agent', id: 'remote-agent', principalId: 'remote', name: '远端 Being' }],
+      members: [],
+      lastMessage: '远端消息',
+      unread: 0,
+      status: 'idle',
+    },
+    {
+      id: 'group:abc',
+      kind: 'group',
+      title: '读书会',
+      goal: '',
+      participants: [
+        { kind: 'human', id: 'self', principalId: 'self', name: '我' },
+        { kind: 'agent', id: 'default', principalId: 'self', name: 'Friday' },
+      ],
+      members: [],
+      lastMessage: '群消息',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await expect.poll(() => all('button', '展开子会话').length).toBe(2)
+  // Top-level: one Alice (contact), two Beings, one group. No local session rows.
+  expect(all('button', /^Alice，/)).toHaveLength(1)
+  expect(all('button', /^Friday，/)).toHaveLength(1)
+  expect(all('button', /^星期五，/)).toHaveLength(1)
+  expect(all('button', /^读书会，/)).toHaveLength(1)
+  expect(all('button', /^远端会话，/)).toHaveLength(1)
+  expect(all('button', /^远端 Being 会话，/)).toHaveLength(1)
+  for (const title of ['你好', '第二段', '旧话题', '只有预览', '未命名会话']) {
+    expect(all('button', new RegExp('^' + title + '，'))).toHaveLength(0)
+    if (title !== '空预览') expect(all('button', title)).toHaveLength(0)
+  }
+  await click('展开子会话', 0)
+  await shown('button', '旧话题')
+  await click('展开子会话', 0)
+  await shown('button', '第二段')
+  await shown('button', '只有预览')
+  await shown('button', '未命名会话')
+  await shown('button', '空预览')
+  // The currently selected local session is represented by its Being row, not as a child.
+  expect(all('button', '你好')).toHaveLength(0)
+  await click('第二段')
+  await expect.poll(() => chat.value!.selected.value).toBe('xing')
+  await expect.poll(() => chat.value!.selectedSession.value).toBe('s2')
+  expect(all('button', /^第二段，/)).toHaveLength(0)
+})

@@ -618,10 +618,26 @@ try {
       assert(traceTypes.includes('memo.add'))
       assert(traceTypes.includes('memo.done'))
       console.log('PASS  Real Chat page memo flow: policy/active prompt, memo.add/list/done, memo.sqlite and trace')
+      // New Being: the sidebar shows one Being row and never promotes its local session to top level.
+      await button(page, '新建聊天').first().click()
+      await button(page, '新建 Being').click()
+      await fill(page, '名字', '星期五')
+      await stateAfter(page, 'agents', () => button(page, '保存并聊天').click())
+      const helloCall = calls.length + 1
+      await submit(page, '消息', '你好')
+      await message(page, 'Local answer ' + helloCall).waitFor()
+      assert.equal(await page.getByRole('button', { name: /^星期五，/ }).count(), 1)
+      assert.equal(await page.getByRole('button', { name: /^你好，/ }).count(), 0)
+      await page.reload()
+      assert.equal(await page.getByRole('button', { name: /^星期五，/ }).count(), 1)
+      assert.equal(await page.getByRole('button', { name: /^你好，/ }).count(), 0)
+      await row(page, '星期五').click()
+      await message(page, '你好').waitFor()
       await row(page, 'Friday · 私信').click()
       await stopHTTP()
       await submit(page, '消息', 'Still online?')
-      await message(page, 'Local answer 28').waitFor()
+      await message(page, 'Local answer 29').waitFor()
+      console.log('PASS  New Being local session stays nested under its Being after send and reload')
       console.log('PASS  Encrypted round trip after the Chat process exited')
 
     },
@@ -635,8 +651,8 @@ try {
     })
     const [code] = await once(cli, 'exit', { signal: AbortSignal.timeout(12000) })
     assert.equal(code, 0)
-    assert.equal(calls.length, 29)
-    assert.deepEqual(calls[28], calls[5])
+    assert.equal(calls.length, 30)
+    assert.deepEqual(calls[29], calls[5])
     console.log('PASS  Identical Chat and CLI requests to the mock provider')
   }
   assert.deepEqual(

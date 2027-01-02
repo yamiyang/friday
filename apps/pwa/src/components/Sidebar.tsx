@@ -81,12 +81,11 @@ function summaryLabel(item: SessionSummary, names: string, status: string) {
 function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
   const names = item.participants.map((actor) => actor.name).join('、')
   const status = statusLabel[item.status]!
-  const local = parseLocalSession(item.id)
   return {
     type: 'session',
     id: item.id,
     title: item.title || names || '会话',
-    seed: local ? agentSeed(local.agentId) : item.id,
+    seed: item.id,
     time: '',
     badge: '',
     unread: item.unread,
@@ -94,13 +93,36 @@ function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
     second: summarySecond(item, names, status, now),
     text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
     label: summaryLabel(item, names, status),
-    open: () =>
-      local ? chat.openSession(local.agentId, local.session) : chat.openUnified(item),
-    active: local
-      ? chat.selected.value === local.agentId && chat.selectedSession.value === local.session
-      : chat.selectedUnified.value?.id === item.id,
-    shape:
-      local || item.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle',
+    open: () => chat.openUnified(item),
+    active: chat.selectedUnified.value?.id === item.id,
+    shape: item.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle',
+  }
+}
+
+function localRow(
+  item: SessionSummary,
+  chat: Chat,
+  now: Date,
+  agentId: string,
+  session: string,
+): Row {
+  const names = item.participants.map((actor) => actor.name).join('、')
+  const status = statusLabel[item.status]!
+  return {
+    type: 'local-session',
+    id: item.id,
+    title: item.title.trim() || item.lastMessage || '未命名会话',
+    seed: agentSeed(agentId),
+    time: '',
+    badge: '',
+    unread: item.unread,
+    preview: item.lastMessage || item.goal || '',
+    second: summarySecond(item, names, status, now),
+    text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
+    label: summaryLabel(item, names, status),
+    open: () => chat.openSession(agentId, session),
+    active: false,
+    sub: true,
   }
 }
 
@@ -159,12 +181,14 @@ function matches(actor: { id: string; name: string }, row: Row) {
 
 function rows(chat: Chat, now: Date): Row[] {
   const { threads } = chat.conversations
-  const latestLocal = new Set(
-    (chat.personal.value?.agents ?? []).flatMap(({ id }) => {
-      const head = chat.personal.value?.history?.[id]
-      return head ? [`local:${id}:${head.session}`] : []
-    }),
-  )
+  const localByAgent = new Map<string, { item: SessionSummary; session: string }[]>()
+  for (const item of chat.unified.items.value) {
+    const local = parseLocalSession(item.id)
+    if (!local) continue
+    const list = localByAgent.get(local.agentId) ?? []
+    list.push({ item, session: local.session })
+    localByAgent.set(local.agentId, list)
+  }
   const top: Row[] = [
     ...chat.agents().map(({ id, name, connected }) => {
       const thread = threads.value[id]
@@ -239,9 +263,21 @@ function rows(chat: Chat, now: Date): Row[] {
       return [base, ...extra]
     }),
   ]
-  const a2a = chat.unified.items.value.filter(
-    (item) => item.kind === 'a2a' && !latestLocal.has(item.id),
-  )
+  for (const row of top) {
+    if (row.type !== 'agent') continue
+    const id = row.actorId!
+    const head = chat.personal.value?.history?.[id]?.session
+    const selected = chat.selected.value === id ? chat.selectedSession.value : undefined
+    const extra = (localByAgent.get(id) ?? []).filter(
+      ({ session }) => session !== head && session !== selected,
+    )
+    if (extra.length)
+      row.children = [
+        ...(row.children ?? []),
+        ...extra.map(({ item, session }) => localRow(item, chat, now, id, session)),
+      ]
+  }
+  const a2a = chat.unified.items.value.filter((item) => item.kind === 'a2a')
   const attached = new Set<string>()
   for (const item of a2a) {
     const observers = new Set(
@@ -271,7 +307,7 @@ function rows(chat: Chat, now: Date): Row[] {
     }
   }
   for (const item of chat.unified.items.value) {
-    if (latestLocal.has(item.id) || item.kind === 'a2a') continue
+    if (parseLocalSession(item.id) || item.kind === 'a2a') continue
     if (item.kind === 'group') top.push(groupRow(item, chat, now))
     else top.push(sessionRow(item, chat, now))
   }
