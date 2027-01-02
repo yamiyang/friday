@@ -1,5 +1,5 @@
 import { createApp, type Child } from '@kinyo/ui'
-import { dark, viewport } from './theme'
+import { dark, syncChatTheme, viewport } from './theme'
 
 const element = (id: string) => document.getElementById(id)!
 let opener: Element | null = null
@@ -34,6 +34,7 @@ export function mountCanvases(main: Child, layer: Child) {
   const view = window.visualViewport!
   function measure() {
     dark.value = scheme.matches
+    syncChatTheme()
     const width = Math.round(view.width)
     const height = Math.round(view.height)
     const old = viewport.value

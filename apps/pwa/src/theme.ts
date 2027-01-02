@@ -1,4 +1,4 @@
-import { computed, signal, themeFont, type Theme } from '@kinyo/ui'
+import { applyThemeCssVariables, computed, signal, themeFont, type Theme } from '@kinyo/ui'
 
 /** Friday Chat's warm app palette. Kinyo standards supply controls and typography;
  * these tokens keep the warm paper look in both schemes. */
@@ -73,6 +73,8 @@ const themes = computed(() => {
     danger: c.err,
     info: c.muted,
     onAccent: '#ffffff',
+    focusRing: c.fg,
+    overlay: c.backdrop,
     // Kinyo resolves pr against the canvas pixel ratio; px would stay device pixels.
     font: themeFont(500, SANS),
   }
@@ -87,3 +89,6 @@ const themes = computed(() => {
   }
 })
 export const themeOf = (tone: Tone | 'field' | 'composer') => themes.value[tone]
+export function syncChatTheme() {
+  applyThemeCssVariables(document.documentElement, themeOf('outline'))
+}

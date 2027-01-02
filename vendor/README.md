@@ -12,6 +12,6 @@ Build the distribution with `pnpm pack:npm` in Friday Being. Update the archive,
 
 ## Kinyo UI
 
-The PWA vendors `@kinyo/ui` 2.0.0-dev.17 from `vendor/kinyo-ui-2.0.0-dev.17.tgz` (SHA-256 `41730c7791439d0f97861eb8478d1a08023527347b32e53b7c5f7764119fc2ed`). The upstream release includes the P0/P1/P2/P3 fixes plus P4-A text/cursor, P4-B theme CSS variables and P4-C ScrollMetrics.source/onUserScroll capabilities, so the former dev.11 patch is removed.
+The PWA vendors `@kinyo/ui` 2.0.0-dev.18 from `vendor/kinyo-ui-2.0.0-dev.18.tgz` (SHA-256 `e7e672f083c0193c038688f4192ac8b7a32c2ae0d9844fcccd99d58f870bab2d`). The upstream release includes the P0/P1/P2/P3/P4 fixes plus P5-A transform/transition and P5-B virtual-list guidance, so the former dev.11 patch is removed.
 
 After updating the archive, run the PWA type check, coverage suite and browser tests.
