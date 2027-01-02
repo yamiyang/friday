@@ -35,9 +35,6 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
   let previous: Snapshot | undefined
   let frame = 0
   let following = true
-  let moving = false
-  let trimming = false
-  let target = 0
   let lastFrame = 0
 
   function animate(now: number) {
@@ -45,17 +42,14 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
     if (pending) feed.update(pending, now)
     const changed = feed.advance(reduced ? Infinity : now) || !!pending
     pending = undefined
-    // Evicting a row moves the scroll anchor; it is not a manual scroll.
-    trimming = rows.value.length > 0 && rows.value[0] !== feed.rows[0]
     if (changed) rows.value = feed.rows.slice()
     const { scrollTop, scrollHeight, clientHeight } = scroller.current!.scrollMetrics()!
     const gap = scrollHeight - clientHeight - scrollTop
     if (following && gap > 0) {
       const dt = Math.max(1, Math.min(now - lastFrame, 48))
-      moving = true
-      target = scrollTop + (reduced || gap < 1 ? gap : gap * (1 - Math.exp(-dt / 65)))
-      scroller.current!.scrollTo(target)
-      moving = false
+      scroller.current!.scrollTo(
+        scrollTop + (reduced || gap < 1 ? gap : gap * (1 - Math.exp(-dt / 65))),
+      )
     }
     lastFrame = now
     // Measure once after the last text commit, then sleep until another snapshot arrives.
@@ -85,9 +79,7 @@ const Execution = component<{ live: Snapshot }>(({ signal, ref, onCleanup }) => 
           className="flex-1 gap-1.5"
           semantics={{ name: '实时执行过程' }}
           maintainVisibleContentPosition
-          onScroll={({ scrollTop, scrollHeight, clientHeight }) => {
-            if (moving || trimming) return
-            if (following && Math.abs(scrollTop - target) < 1) return
+          onUserScroll={({ scrollTop, scrollHeight, clientHeight }) => {
             following = scrollHeight - clientHeight - scrollTop < 4
           }}
         >
