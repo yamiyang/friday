@@ -142,3 +142,26 @@ it('routes group sessions through the group endpoint', async () => {
     { url: '/local/v1/groups', body: { op: 'markRead', group } },
   ])
 })
+
+
+it('polls the unified list while enabled and stops cleanly', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    let calls = 0
+    setup(async () => {
+      calls++
+      return Response.json({ items: [summary] })
+    })
+    const sessions = createUnifiedSessions()
+    sessions.startPolling()
+    sessions.startPolling()
+    await vi.advanceTimersByTimeAsync(2000)
+    await vi.waitFor(() => expect(calls).toBe(1))
+    sessions.stopPolling()
+    sessions.stopPolling()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(calls).toBe(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})

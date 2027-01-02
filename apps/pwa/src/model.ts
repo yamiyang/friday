@@ -207,7 +207,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
         conversations.reset(previous.id)
     }
     personal.value = next
-    if (next.sessions) void unified.refresh()
+    if (next.sessions) {
+      unified.startPolling()
+      void unified.refresh()
+    }
     open(has(changedId) ? changedId : has(selected.value) ? selected.value : next.agents[0]?.id)
   }
   function connect(value?: Connection) {
@@ -230,7 +233,10 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     show('新建聊天')
   }
   function start() {
-    if (personal.value?.sessions) void unified.refresh()
+    if (personal.value?.sessions) {
+      unified.startPolling()
+      void unified.refresh()
+    }
     if (initial) beings.start()
     void direct
       .start((next) => {
@@ -249,6 +255,7 @@ export function createChat(direct: Direct, reload: () => void, initial?: Persona
     return () => {
       window.removeEventListener('hashchange', hash)
       clearTimeout(timer)
+      unified.stopPolling()
       direct.stop()
       beings.stop()
       conversations.dispose()

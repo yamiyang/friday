@@ -37,7 +37,7 @@ export const SessionView = component<{
     let session!: SessionSummary & { target?: { id: string; name: string } }
     let control: AbortController | undefined
 
-    async function load() {
+    async function load(mark = false) {
       control?.abort()
       const current = new AbortController()
       control = current
@@ -45,7 +45,7 @@ export const SessionView = component<{
       failed.value = false
       try {
         messages.value = await chat.unified.read(session.id, current.signal)
-        if (parseGroupSession(session.id)) {
+        if (mark && parseGroupSession(session.id)) {
           await chat.unified.markRead(session.id)
           void chat.unified.refresh()
         }
@@ -56,8 +56,20 @@ export const SessionView = component<{
       }
     }
     onMount(() => {
-      void load()
-      return () => control?.abort()
+      void load(true)
+      let timer: ReturnType<typeof setInterval> | undefined
+      const refresh = () => {
+        void load(true)
+      }
+      if (parseGroupSession(session.id)) {
+        timer = setInterval(refresh, 2000)
+        window.addEventListener('focus', refresh)
+      }
+      return () => {
+        control?.abort()
+        if (timer) clearInterval(timer)
+        window.removeEventListener('focus', refresh)
+      }
     })
     async function stop() {
       working.value = true
@@ -202,7 +214,7 @@ export const SessionView = component<{
             {failed.value && (
               <Row className="gap-2 items-center" alignSelf="center">
                 <Txt muted>无法读取会话。</Txt>
-                <Button small onClick={() => void load()}>
+                <Button small onClick={() => void load(true)}>
                   重试
                 </Button>
               </Row>
@@ -240,7 +252,7 @@ export const SessionView = component<{
                                 : message.senderName
                           })()
                         : message.senderName +
-                          (message.senderId === 'owner' ? '（owner）' : '') +
+                          (message.senderId === 'owner' && !group ? '（owner）' : '') +
                           (group && (message as GroupMessage).urgent ? ' · 紧急' : '')}
                     </Txt>
                   ) : undefined

@@ -382,3 +382,75 @@ test('notifies the GroupBridge for stored messages including urgent mentions', a
     { title: '桥接群', text: '@Friday 外部', urgent: true },
   ])
 })
+
+
+test('uses the current owner name for new and existing groups and messages', async () => {
+  const host = await start()
+  const old = await host.ask({
+    op: 'create',
+    title: '旧群',
+    members: [{ id: 'ann', name: 'Ann', kind: 'human' }],
+  })
+  expect(old.group.members[0]).toMatchObject({ id: 'owner', name: 'Owner' })
+  expect((await host.ask({ op: 'send', group: old.group.id, text: '旧消息' })).message.senderName).toBe('Owner')
+  const response = await fetch(host.base + '/local/v1/organization', {
+    method: 'POST',
+    headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ op: 'list', owner: { key: 'a'.repeat(64), name: 'YAMI' } }),
+  })
+  expect(response.status).toBe(200)
+  expect((await host.ask({ op: 'list' })).groups[0].members[0]).toMatchObject({
+    id: 'owner',
+    name: 'YAMI',
+  })
+  expect((await host.ask({ op: 'read', group: old.group.id })).messages[0]).toMatchObject({
+    senderId: 'owner',
+    senderName: 'YAMI',
+  })
+  expect((await host.ask({ op: 'send', group: old.group.id, text: '新消息' })).message.senderName).toBe('YAMI')
+  expect((await host.ask({ op: 'create', title: '新群', members: [] })).group.members[0]).toMatchObject({
+    id: 'owner',
+    name: 'YAMI',
+  })
+  const external = createGroup()
+  const joined = await host.ask({
+    op: 'join',
+    link: groupInviteLink(host.base, external, '外部群', [host.relay]),
+  })
+  expect(joined.group.members[0]).toMatchObject({ id: 'owner', name: 'YAMI' })
+})
+
+
+test('serializes concurrent relay syncs for the same group', async () => {
+  const notices: string[] = []
+  const host = await start(
+    {},
+    {
+      groupBridge: {
+        notify(_group, message) {
+          if (message) notices.push(message.id)
+        },
+      },
+    },
+  )
+  const created = await host.ask({
+    op: 'create',
+    title: '并发群',
+    members: [{ id: 'default', name: 'Friday', kind: 'being' }],
+  })
+  await sendExternal(
+    host.relay,
+    parseGroupInvite(created.invite)!.group,
+    'Ann',
+    '并发消息',
+    Math.floor(Date.now() / 1000) + 10,
+  )
+  const [read, list] = await Promise.all([
+    host.ask({ op: 'read', group: created.group.id }),
+    host.ask({ op: 'list' }),
+  ])
+  expect(read.messages).toHaveLength(1)
+  expect(read.messages[0]).toMatchObject({ text: '并发消息', senderName: 'Ann' })
+  expect(list.groups[0]).toMatchObject({ lastMessage: '并发消息', unread: 1 })
+  expect(notices).toHaveLength(1)
+})

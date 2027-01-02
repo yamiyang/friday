@@ -41,7 +41,7 @@ beforeEach(() => {
           id: groupId,
           title: body.title,
           members: [
-            { id: 'owner', name: 'Owner', kind: 'human', role: 'owner' },
+            { id: 'owner', name: 'YAMI', kind: 'human', role: 'owner' },
             ...body.members.map((member: { id: string; name: string; kind: string }) => ({
               ...member,
               role: 'participant',
@@ -58,7 +58,7 @@ beforeEach(() => {
             id: 'm1',
             groupId,
             senderId: 'owner',
-            senderName: 'Owner',
+            senderName: 'YAMI',
             senderKind: 'human',
             role: 'user',
             text: '@Friday 你好',
@@ -107,7 +107,7 @@ beforeEach(() => {
           id: 'sent' + messages.length,
           groupId: body.group,
           senderId: 'owner',
-          senderName: 'Owner',
+          senderName: 'YAMI',
           senderKind: 'human',
           role: 'user',
           text: body.text,
@@ -166,12 +166,27 @@ it('creates a group, opens the group view, sends messages and renames it', async
   await see('http://localhost/#/join?k=nsec1test')
   await click('进入群聊')
   await vi.waitFor(() => expect(shell.chat.value?.selectedUnified.value?.id).toBe('group:' + groupId))
-  await see(/成员：Owner、Friday、Alice/)
+  await see(/成员：YAMI、Friday、Alice/)
   await see('@Friday 你好')
   await see('收到')
   await see('大家好')
-  await see('Owner（owner） · 紧急')
+  await see('YAMI · 紧急')
   await absent('button', '停止')
+  messages = [
+    ...messages,
+    {
+      id: 'm4',
+      groupId,
+      senderId: alice,
+      senderName: 'Alice',
+      senderKind: 'human',
+      role: 'user',
+      text: '另一窗口的消息',
+      at: now + 3000,
+    },
+  ]
+  window.dispatchEvent(new Event('focus'))
+  await see('另一窗口的消息')
   sendFails = true
   await fill('消息', '失败的消息')
   await press('{Enter}')

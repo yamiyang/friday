@@ -167,7 +167,7 @@ test('an actual organization dialog supports dragging and selecting nodes', asyn
   await see('直属上级 无')
 })
 
-test('wide charts can pan and a drag highlights the destination before snapping', async () => {
+test('wide charts pan without bounds and a drag highlights the destination before snapping', async () => {
   const members = Array.from({ length: 5 }, (_, i) => ({
     id: String(i),
     label: 'Member ' + i,
@@ -177,16 +177,9 @@ test('wide charts can pan and a drag highlights the destination before snapping'
   mount(<TreeDiagram members={members} width={350} onMove={onMove} onSelect={vi.fn()} />, null)
   await see('Member 0')
   await see('Member 4')
+  await absent('button', '向左查看')
   await absent('button', '向右查看')
   await click('原始大小')
-  await click('向右查看')
-  await click('向右查看')
-  await click('向右查看')
-  await see('Member 4')
-  await click('向左查看')
-  await click('向左查看')
-  await click('向左查看')
-  await see('Member 1')
   function pointer(type: string, text: string) {
     const rect = page.getByText(text, { exact: true }).element().getBoundingClientRect()
     canvasOf('stage').dispatchEvent(
@@ -198,6 +191,42 @@ test('wide charts can pan and a drag highlights the destination before snapping'
       }),
     )
   }
+  const canvas = canvasOf('stage')
+  const card = () => page.getByText('Member 0', { exact: true }).element().getBoundingClientRect()
+  const origin = card()
+  const blankX = origin.left - 4
+  const blankY = origin.top - 20
+  const blank = (type: string, x: number, y: number) =>
+    canvas.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: x,
+        clientY: y,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    )
+  const source = () =>
+    page.getByText('Member 0', { exact: true }).element().getBoundingClientRect().left
+  const start = source()
+  blank('pointerdown', blankX, blankY)
+  blank('pointermove', blankX, blankY + 40)
+  blank('pointerup', blankX, blankY + 40)
+  await expect.poll(() => card().top).toBeCloseTo(origin.top + 40, 0)
+  blank('pointerdown', blankX, blankY + 40)
+  blank('pointermove', blankX, blankY)
+  blank('pointerup', blankX, blankY)
+  await expect.poll(() => card().top).toBeCloseTo(origin.top, 0)
+  blank('pointerdown', blankX, blankY)
+  blank('pointermove', blankX - 600, blankY)
+  blank('pointerup', blankX - 600, blankY)
+  await see('Member 4')
+  const moved = page.getByText('Member 4', { exact: true }).element().getBoundingClientRect().left
+  expect(moved).toBeLessThan(origin.left + 120)
+  expect(onMove).not.toHaveBeenCalled()
+  blank('pointerdown', blankX, blankY)
+  blank('pointermove', blankX + 600, blankY)
+  blank('pointerup', blankX + 600, blankY)
+  await expect.poll(source).toBeCloseTo(start, 0)
   pointer('pointermove', 'Member 0')
   pointer('pointerdown', 'Member 0')
   pointer('pointermove', 'Member 1')
@@ -206,21 +235,18 @@ test('wide charts can pan and a drag highlights the destination before snapping'
   await click('适配全图')
   await see('Member 0')
   await see('Member 4')
-  const source = () =>
-    page.getByText('Member 0', { exact: true }).element().getBoundingClientRect().left
-  const start = source()
+  const fitStart = source()
   const target = page.getByText('Member 4', { exact: true }).element().getBoundingClientRect().left
   pointer('pointerdown', 'Member 0')
   pointer('pointermove', 'Member 4')
   await expect.poll(source).toBeCloseTo(target, 0)
   expect(onMove).toHaveBeenCalledTimes(1)
   pointer('pointercancel', 'Member 4')
-  await expect.poll(source).toBeCloseTo(start, 0)
+  await expect.poll(source).toBeCloseTo(fitStart, 0)
   pointer('pointerdown', 'Member 0')
   pointer('pointermove', 'Member 4')
   pointer('pointerup', 'Member 4')
   expect(onMove).toHaveBeenLastCalledWith('0', '4')
-  const canvas = canvasOf('stage')
   const y = page.getByText('Member 0', { exact: true }).element().getBoundingClientRect().top + 8
   const outside = (event: string, clientX: number) =>
     canvas.dispatchEvent(

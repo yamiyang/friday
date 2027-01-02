@@ -365,6 +365,7 @@ export function createPersonal(
         relay,
         origin: launch.origin,
         isLocalBeing: isLocalBeing.bind(null, profile),
+        ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
         ...(groupBridge && { bridge: groupBridge }),
       })
       const { groups } = (await groupHandle({ op: 'list' })) as { groups: GroupSummary[] }
@@ -1177,6 +1178,7 @@ export function createPersonal(
           relay,
           origin: launch.origin,
           isLocalBeing: isLocalBeing.bind(null, previous),
+          ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
           ...(groupBridge && { bridge: groupBridge }),
         })
         return reply(res, 200, await handle(body))

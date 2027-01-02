@@ -69,5 +69,15 @@ export function createUnifiedSessions() {
     if (!group) return true
     return await markReadGroup(group)
   }
-  return { items, loading, failed, refresh, read, stop, interject, rename, markRead }
+  let polling: ReturnType<typeof setInterval> | undefined
+  function startPolling() {
+    if (!polling) polling = setInterval(() => void refresh(), 2000)
+  }
+  function stopPolling() {
+    if (polling) {
+      clearInterval(polling)
+      polling = undefined
+    }
+  }
+  return { items, loading, failed, refresh, read, stop, interject, rename, markRead, startPolling, stopPolling }
 }

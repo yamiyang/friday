@@ -14,12 +14,14 @@ export const TreeDiagram = component<{
   onSelect(id: string): void
 }>(() => {
   const original = signal(false)
-  const scroll = signal(0)
+  const pan = signal({ x: 0, y: 0 })
   const hover = signal<string | undefined>(undefined)
   const moving = signal<{ id: string; x: number; y: number } | undefined>(undefined)
   let grab: { id: string; dx: number; dy: number } | undefined
+  let panning: { x: number; y: number; panX: number; panY: number } | undefined
   function release() {
     grab = undefined
+    panning = undefined
     moving.value = undefined
     hover.value = undefined
   }
@@ -34,14 +36,13 @@ export const TreeDiagram = component<{
     const layout = treeLayout(members, width)
     const fit = Math.min(1, width / layout.width, maxHeight / layout.height)
     const scale = original.value ? 1 : fit
-    const horizontal = (width - layout.width * scale) / 2
-    const max = Math.max(0, -horizontal * 2)
-    const x0 = Math.max(0, horizontal)
+    const horizontal = original.value ? 0 : (width - layout.width * scale) / 2
+    const x0 = horizontal + pan.value.x
+    const y0 = pan.value.y
     const w = cardWidth * scale
     const h = cardHeight * scale
-    const offset = Math.min(max, scroll.value)
-    const left = (x: number) => x0 + x * scale - offset
-    const top = (y: number) => y * scale
+    const left = (x: number) => x0 + x * scale
+    const top = (y: number) => y0 + y * scale
     const hit = (x: number, y: number) => {
       if (x < 0 || x >= width) return
       return layout.nodes.find(
@@ -63,7 +64,7 @@ export const TreeDiagram = component<{
               disabled={!original.value}
               onClick={() => {
                 original.value = false
-                scroll.value = 0
+                pan.value = { x: 0, y: 0 }
               }}
             >
               适配全图
@@ -75,26 +76,6 @@ export const TreeDiagram = component<{
               }}
             >
               原始大小
-            </Button>
-          </Row>
-        )}
-        {max > 0 && (
-          <Row className="gap-2">
-            <Button
-              disabled={offset === 0}
-              onClick={() => {
-                scroll.value = Math.max(0, offset - width / 2)
-              }}
-            >
-              向左查看
-            </Button>
-            <Button
-              disabled={offset === max}
-              onClick={() => {
-                scroll.value = Math.min(max, offset + width / 2)
-              }}
-            >
-              向右查看
             </Button>
           </Row>
         )}
@@ -155,12 +136,23 @@ export const TreeDiagram = component<{
             render={() => {}}
             onPointerDown={({ x, y }) => {
               const node = hit(x, y)
-              grab = node && { id: node.member.id, dx: x - left(node.x), dy: y - top(node.y) }
+              if (node) {
+                grab = { id: node.member.id, dx: x - left(node.x), dy: y - top(node.y) }
+                panning = undefined
+              } else {
+                grab = undefined
+                panning = { x, y, panX: pan.value.x, panY: pan.value.y }
+              }
               pointer.down(node?.member.id)
             }}
             onPointerMove={({ x, y }) => {
               hover.value = hit(x, y)?.member.id
               if (grab) moving.value = { id: grab.id, x: x - grab.dx, y: y - grab.dy }
+              else if (panning)
+                pan.value = {
+                  x: panning.panX + x - panning.x,
+                  y: panning.panY + y - panning.y,
+                }
             }}
             onPointerUp={({ x, y }) => {
               const target = hit(x, y)?.member.id

@@ -98,6 +98,14 @@ function fail(status: number, code: string): never {
   throw new GroupError(status, code)
 }
 
+const syncQueues = new Map<string, Promise<void>>()
+function enqueueSync(key: string, work: () => Promise<void>) {
+  const previous = syncQueues.get(key) ?? Promise.resolve()
+  const next = previous.then(work, work)
+  syncQueues.set(key, next)
+  return next
+}
+
 const hex = z.string().regex(HEX64)
 const memberInput = z
   .object({
@@ -165,6 +173,7 @@ type GroupsOptions = {
   relay: string
   origin: string
   isLocalBeing(id: string, name: string): boolean
+  ownerName?: string
   bridge?: GroupBridge
   now?: () => number
   syncTimeoutMs?: number
@@ -176,6 +185,7 @@ export function createGroups({
   relay,
   origin,
   isLocalBeing,
+  ownerName = 'Owner',
   bridge,
   now = Date.now,
   syncTimeoutMs = 400,
@@ -183,11 +193,17 @@ export function createGroups({
   const groupLabel = (id: string) => `group:${id}`
   const messageLabel = (id: string) => `group-message:${id}`
 
+  function normalize(group: StoredGroup) {
+    for (const member of group.members) {
+      if (member.id === 'owner') member.name = ownerName
+    }
+    return group
+  }
   function load(id: string): StoredGroup | undefined {
     const row = db
       .prepare('SELECT payload FROM groups WHERE owner=? AND id=?')
       .get(store.owner, id) as { payload: Uint8Array } | undefined
-    return row && store.codec.open<StoredGroup>(groupLabel(id), row.payload)
+    return row && normalize(store.codec.open<StoredGroup>(groupLabel(id), row.payload))
   }
   function mustLoad(id: string): StoredGroup {
     const group = load(id)
@@ -205,7 +221,10 @@ export function createGroups({
         'SELECT payload FROM group_messages WHERE owner=? AND group_id=? ORDER BY at,id',
       )
       .all(store.owner, id) as { payload: Uint8Array }[]
-    return rows.map((row) => store.codec.open<GroupMessage>(messageLabel(id), row.payload))
+    return rows.map((row) => {
+      const message = store.codec.open<GroupMessage>(messageLabel(id), row.payload)
+      return message.senderId === 'owner' ? { ...message, senderName: ownerName } : message
+    })
   }
   function insert(message: GroupMessage) {
     const result = db
@@ -299,7 +318,7 @@ export function createGroups({
     await client.publish(event)
     client.close()
   }
-  async function sync(group: StoredGroup) {
+  async function syncOnce(group: StoredGroup) {
     const secretKey = groupKey(group).secretKey
     await new Promise<void>((resolve) => {
       const client = new RelayClient(relay, {
@@ -325,6 +344,12 @@ export function createGroups({
       })
       timer = setTimeout(finish, syncTimeoutMs)
       client.connect()
+    })
+  }
+  function sync(id: string) {
+    return enqueueSync(store.owner + ':' + id, async () => {
+      const group = load(id)!
+      await syncOnce(group)
     })
   }
   function invite(group: StoredGroup) {
@@ -354,9 +379,8 @@ export function createGroups({
           .all(store.owner) as { id: string; payload: Uint8Array }[]
         const groups: GroupSummary[] = []
         for (const row of rows) {
-          const group = store.codec.open<StoredGroup>(groupLabel(row.id), row.payload)
-          await sync(group)
-          groups.push(summary(group))
+          await sync(row.id)
+          groups.push(summary(load(row.id)!))
         }
         return { groups }
       }
@@ -376,7 +400,7 @@ export function createGroups({
           updatedAt: now(),
           lastAt: 0,
           members: [
-            { id: 'owner', name: 'Owner', kind: 'human', role: 'owner' },
+            { id: 'owner', name: ownerName, kind: 'human', role: 'owner' },
             ...request.members.map((member) => memberInputValue(member)),
           ],
           identities: { owner: createIdentity().identity.nsec },
@@ -397,16 +421,16 @@ export function createGroups({
           createdAt: now(),
           updatedAt: now(),
           lastAt: 0,
-          members: [{ id: 'owner', name: 'Owner', kind: 'human', role: 'owner' }],
+          members: [{ id: 'owner', name: ownerName, kind: 'human', role: 'owner' }],
           identities: { owner: createIdentity().identity.nsec },
         }
         save(group)
-        await sync(group)
-        return { group: summary(group) }
+        await sync(group.id)
+        return { group: summary(mustLoad(group.id)) }
       }
       case 'read': {
         const group = mustLoad(request.group)
-        await sync(group)
+        await sync(group.id)
         return { messages: messages(group.id) }
       }
       case 'markRead': {
