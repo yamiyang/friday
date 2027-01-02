@@ -338,8 +338,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
     const start = progress.value[id] ?? 0
     const started = performance.now()
     const step = (now: number) => {
-      const t = Math.min(1, Math.max(0, (now - started) / 180))
-      const value = start + (target - start) * t
+      const t = Math.min(1, Math.max(0, (now - started) / 220))
+      const eased = 1 - Math.pow(1 - t, 3)
+      const value = start + (target - start) * eased
       progress.value = { ...progress.value, [id]: value }
       if (t < 1) frames.set(id, requestAnimationFrame(step))
       else {
@@ -393,7 +394,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                   {item.time}
                 </Txt>
               )}
-              {item.unread ? <UnreadBadge count={item.unread} size="sm" /> : item.badge && <Badge label={item.badge} />}
+              {item.unread ? <View flexShrink={0}><UnreadBadge count={item.unread} size="sm" /></View> : item.badge && <Badge label={item.badge} />}
             </Row>
           </Tap>,
         ]
@@ -409,7 +410,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
             borderRadius={8}
             backgroundColor={item.active ? c.hover : undefined}
           >
-            <Row className="p-[9px] gap-2.5 items-center">
+            <Row className="p-[7px] gap-2.5 items-center">
               {!item.sub &&
                 (item.group ? (
                   <GroupAvatar participants={item.groupParticipants ?? []} size={36} />
@@ -435,7 +436,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                   <Line flex={1} size="xs" color={c.muted}>
                     {item.second}
                   </Line>
-                  {item.unread ? <UnreadBadge count={item.unread} size="sm" /> : item.badge && <Badge label={item.badge} />}
+                  {item.unread ? <View flexShrink={0}><UnreadBadge count={item.unread} size="sm" /></View> : item.badge && <Badge label={item.badge} />}
                 </Row>
               </Column>
             </Row>
@@ -464,20 +465,29 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                 className="items-center justify-center"
                 height={open ? 20 : 22}
                 paddingTop={1}
-                paddingBottom={open ? 2 : 5}
+                paddingBottom={open ? 2 : 4}
               >
                 {open ? (
                   <Txt fontSize="xs" color={hovered.value === item.id ? c.fg : c.muted}>
                     收起
                   </Txt>
                 ) : (
-                  <Row gap={3} items-center>
+                  <Row
+                    gap={2}
+                    items-center
+                    borderRadius={6}
+                    backgroundColor={hovered.value === item.id ? c.line : c.hover}
+                    paddingLeft={4}
+                    paddingRight={4}
+                    paddingTop={2}
+                    paddingBottom={2}
+                  >
                     {[0, 1, 2].map((dot) => (
                       <View
                         key={dot}
-                        width={hovered.value === item.id ? 4 : 3}
-                        height={hovered.value === item.id ? 4 : 3}
-                        borderRadius={2}
+                        width={2}
+                        height={2}
+                        borderRadius={1}
                         backgroundColor={hovered.value === item.id ? c.fg : c.subtle}
                       />
                     ))}
