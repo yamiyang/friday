@@ -629,6 +629,7 @@ try {
       assert.equal(await page.getByRole('button', { name: /^星期五，/ }).count(), 1)
       assert.equal(await page.getByRole('button', { name: /^你好，/ }).count(), 0)
       await page.reload()
+      await row(page, '星期五').waitFor()
       assert.equal(await page.getByRole('button', { name: /^星期五，/ }).count(), 1)
       assert.equal(await page.getByRole('button', { name: /^你好，/ }).count(), 0)
       await row(page, '星期五').click()
