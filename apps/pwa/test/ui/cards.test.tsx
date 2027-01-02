@@ -629,7 +629,7 @@ it('draws the state, memories and dreams from the data and cards of the Being pl
   await click('记忆')
   await see('长期记忆 · 1')
   await see('夜跑')
-  await see('手头备忘（RAM）· 0')
+  await see('手头备忘 · 0')
   await see('暂无手头备忘')
   const activeMemos = [
     {
@@ -667,7 +667,7 @@ it('draws the state, memories and dreams from the data and cards of the Being pl
     },
   ]
   for (const item of update('default', session, native({ memos: activeMemos }))) stream.push(JSON.stringify(item) + '\n')
-  await see('手头备忘（RAM）· 1')
+  await see('手头备忘 · 1')
   await see('准备周会')
   await see('todo · P1')
   await see('截止 2027-01-03')

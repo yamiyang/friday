@@ -10,7 +10,7 @@ export default {
     type: 'column',
     children: [
       title('长期记忆 · ' + own('memory', 'count')),
-      note('长期记忆是硬盘：保存长期事实和偏好，最多 12 条。终端和 Chat 共用同一份记忆。'),
+      note('这里展示 Being 当前返回的记忆目录，最多 12 条。终端和 Chat 共用同一份记忆。'),
       note('暂无可见记忆', '!session.being.memory'),
       {
         type: 'each',
@@ -20,8 +20,8 @@ export default {
           children: [title('{{item.title}}'), { type: 'text', text: '{{item.text}}' }],
         },
       },
-      title('手头备忘（RAM）· ' + own('memos', 'count')),
-      note('手头备忘是 RAM：记录 Being 当前任务和承诺，完成或归档后不再显示。'),
+      title('手头备忘 · ' + own('memos', 'count')),
+      note('这里展示 Being 当前手头任务的备忘，完成或归档后不再显示。'),
       note('暂无手头备忘', '!session.being.memos'),
       {
         type: 'each',

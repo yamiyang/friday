@@ -325,7 +325,7 @@ test('maps native events and states to short labels', () => {
   }
 })
 
-test('the memory card shows active RAM memos from memo.sqlite and hides done, archived and other Beings', async () => {
+test('the memory card shows active memos from memo.sqlite and hides done, archived and other Beings', async () => {
   const f = await start()
   const memoryCard = cards.find((card) => card.id === 'being.memory')!
   const fetchBoards = async () => {
@@ -373,7 +373,7 @@ test('the memory card shows active RAM memos from memo.sqlite and hides done, ar
     },
   ])
   const view = JSON.stringify(renderCard(memoryCard, { public: filled.open.data, session: filled.own.data }))
-  expect(view).toContain('手头备忘（RAM）· 1')
+  expect(view).toContain('手头备忘 · 1')
   expect(view).toContain('手头任务')
   expect(view).toContain('todo · P1')
   expect(view).toContain('截止 2027-01-03')

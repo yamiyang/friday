@@ -585,7 +585,7 @@ try {
       assert.equal(rows()[0].status, 'todo')
       await button(page, '主页').click()
       await button(page, '记忆').click()
-      await page.getByText('手头备忘（RAM）· 1', { exact: true }).waitFor()
+      await page.getByText('手头备忘 · 1', { exact: true }).waitFor()
       await page.getByText('Plan weekend trip', { exact: true }).waitFor()
       await page.getByText('todo · P4', { exact: true }).waitFor()
       await button(page, '关闭').click()
