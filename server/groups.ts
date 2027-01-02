@@ -639,7 +639,7 @@ export function createGroups({
           .all(store.owner) as { id: string; payload: Uint8Array }[]
         const groups: GroupSummary[] = []
         for (const row of rows) {
-          await sync(row.id, { force: true })
+          void sync(row.id, { background: true })
           groups.push(summary(load(row.id)!))
         }
         return { groups }
@@ -678,7 +678,7 @@ export function createGroups({
       }
       case 'read': {
         const group = mustLoad(request.group)
-        await sync(group.id, { force: true })
+        void sync(group.id, { background: true })
         return { messages: messages(group.id) }
       }
       case 'markRead': {

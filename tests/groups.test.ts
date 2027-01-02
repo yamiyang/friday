@@ -51,7 +51,7 @@ async function start(extraEnv: Record<string, string> = {}, options: PersonalOpt
       ...extraEnv,
     },
     join(root, 'web'),
-    { beingHome: root, binding: { owner: digest(token) }, ...options },
+    { beingHome: root, binding: { owner: digest(token) }, groupsSyncTtlMs: 0, ...options },
   )
   clean.push(() => host.close())
   const post = async (body: unknown) =>
@@ -66,6 +66,14 @@ async function start(extraEnv: Record<string, string> = {}, options: PersonalOpt
     return response.json()
   }
   return { root, base, relay, post, ask }
+}
+async function waitFor(check: () => Promise<boolean>, timeout = 3000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    if (await check()) return
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  }
+  throw Error('TIMEOUT')
 }
 async function publish(relay: string, event: Parameters<RelayClient['publish']>[0]) {
   const client = new RelayClient(relay, { publishTimeoutMs: 1000 })
@@ -202,6 +210,10 @@ test('sends owner and local Being messages, marks urgent mentions and tracks unr
   const later = Math.floor(Date.now() / 1000) + 10
   const announce = await sendExternal(host.relay, parseGroupInvite(created.invite)!.group, 'Ann', '@Friday 外部消息', later)
   const unnamed = await sendExternal(host.relay, parseGroupInvite(created.invite)!.group, '', '无名', later + 1)
+  await waitFor(async () => {
+    const current = (await host.ask({ op: 'read', group })).messages as { text: string }[]
+    return current.some((message) => message.text === '@Friday 外部消息') && current.some((message) => message.text === '无名')
+  })
   const messages = (await host.ask({ op: 'read', group })).messages
   expect(messages).toEqual(
     expect.arrayContaining([
@@ -237,6 +249,7 @@ test('sends owner and local Being messages, marks urgent mentions and tracks unr
     ),
   )
   expect((await host.ask({ op: 'read', group })).messages).toHaveLength(messages.length)
+  await new Promise((resolve) => setTimeout(resolve, 200))
 })
 
 test('validates send permissions and requests', async () => {
@@ -372,6 +385,7 @@ test('notifies the GroupBridge for stored messages including urgent mentions', a
     Math.floor(Date.now() / 1000) + 10,
   )
   await host.ask({ op: 'read', group: created.group.id })
+  await waitFor(async () => notices.some((notice) => notice.text === '@Friday 外部'))
   const sessionsResponse = await fetch(host.base + '/local/v1/sessions', {
     method: 'POST',
     headers: { origin: host.base, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -447,10 +461,13 @@ test('serializes concurrent relay syncs for the same group', async () => {
     '并发消息',
     Math.floor(Date.now() / 1000) + 10,
   )
-  const [read, list] = await Promise.all([
+  await Promise.all([
     host.ask({ op: 'read', group: created.group.id }),
     host.ask({ op: 'list' }),
   ])
+  await waitFor(async () => (await host.ask({ op: 'read', group: created.group.id })).messages.length === 1)
+  const read = await host.ask({ op: 'read', group: created.group.id })
+  const list = await host.ask({ op: 'list' })
   expect(read.messages).toHaveLength(1)
   expect(read.messages[0]).toMatchObject({ text: '并发消息', senderName: 'Ann' })
   expect(list.groups[0]).toMatchObject({ lastMessage: '并发消息', unread: 1 })
@@ -888,10 +905,13 @@ test('accepts non-ASCII Being names through query and latin1 header bytes', asyn
 
 
 test('group bridge pending returns local unread without waiting for relay syncs', async () => {
-  const host = await start({
-    FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday',
-    FRIDAY_RELAY: 'ws://127.0.0.1:1/relay',
-  })
+  const host = await start(
+    {
+      FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday',
+      FRIDAY_RELAY: 'ws://127.0.0.1:1/relay',
+    },
+    { groupsSyncTtlMs: 5000 },
+  )
   const members = [{ id: 'default', name: 'Friday', kind: 'being' }]
   const created: { group: { id: string } }[] = []
   for (const title of ['慢中继一', '慢中继二', '慢中继三']) {

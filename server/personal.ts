@@ -68,6 +68,7 @@ export type PersonalOptions = {
   beingHome?: string
   env?: NodeJS.ProcessEnv
   groupBridge?: GroupBridge
+  groupsSyncTtlMs?: number
 }
 const maxBody = 256 * 1024
 
@@ -160,6 +161,7 @@ export function createPersonal(
     beingHome = homedir(),
     env = process.env,
     groupBridge,
+    groupsSyncTtlMs,
   }: PersonalOptions,
 ) {
   const address = new URL(launch.origin)
@@ -371,6 +373,7 @@ export function createPersonal(
         isLocalBeing: isLocalBeing.bind(null, profile),
         ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
         bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || profile.agents[0]!.name,
+        ...(groupsSyncTtlMs !== undefined && { syncTtlMs: groupsSyncTtlMs }),
         ...(groupBridge && { bridge: groupBridge }),
       })
       const { groups } = (await groupHandle.handle({ op: 'list' })) as { groups: GroupSummary[] }
@@ -1044,6 +1047,7 @@ export function createPersonal(
       isLocalBeing: isLocalBeing.bind(null, profile),
       ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
       bridgeBeing: being,
+      ...(groupsSyncTtlMs !== undefined && { syncTtlMs: groupsSyncTtlMs }),
       ...(groupBridge && { bridge: groupBridge }),
     })
     try {
@@ -1277,6 +1281,7 @@ export function createPersonal(
           isLocalBeing: isLocalBeing.bind(null, previous),
           ownerName: organization(database.db, store.owner).lookup('owner')?.name ?? 'Owner',
           bridgeBeing: env.FRIDAY_BEING_GROUP_BRIDGE_BEING || previous.agents[0]!.name,
+          ...(groupsSyncTtlMs !== undefined && { syncTtlMs: groupsSyncTtlMs }),
           ...(groupBridge && { bridge: groupBridge }),
         })
         return reply(res, 200, await service.handle(body))
