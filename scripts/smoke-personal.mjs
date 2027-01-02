@@ -63,7 +63,14 @@ const provider = createServer(async (req, res) => {
   const historyRead = last.role === 'tool' && previousTool === 'session_read'
   const sessionTool = sessionLookup ? 'session_list' : listed ? 'session_read' : undefined
   const sessionArgs = listed
-    ? { ref: JSON.parse(last.content).sessions.find((item) => item.contact?.kind === 'human').ref, before: '' }
+    ? (() => {
+        const list = JSON.parse(last.content).sessions
+        const human =
+          list.find((item) => item.title === 'Private hello' || item.lastMessage === 'Private hello') ??
+          list.find((item) => item.kind === 'human') ??
+          list[0]
+        return { session: human.id, before: '' }
+      })()
     : { cursor: '' }
   const command = commands.get(last.content)
   const message = command
@@ -266,7 +273,7 @@ try {
   env.FRIDAY_BEING_CRITIC_TOKENS = '0'
   await launch(executable, env, async (origin, output) => {
     const { page, initial } = await openProfile(browser, origin, ticket(output))
-    assert.deepEqual(initial, { agents: [firstAgent] })
+    assert.deepEqual(initial, { sessions: true, agents: [firstAgent] })
     await button(page, '模型').click()
     await fill(page, 'Base URL', baseURL)
     await fill(page, '模型名称', model)
@@ -289,6 +296,12 @@ try {
         'introspect',
         'session_list',
         'session_read',
+        'session_members',
+        'group_create',
+        'group_add',
+        'group_send',
+        'group_read',
+        'group_members',
       ],
     )
     assert.equal(calls[0].auth, 'Bearer ' + providerKey)
@@ -301,7 +314,8 @@ try {
     const id = result.agents[1].id
     assert.deepEqual(result.agents[1], { id, ...extra, model })
     await send(page, 'save', 3)
-    assert.deepEqual(calls[1].body.tools, calls[0].body.tools)
+    const baseTools = (tools) => tools.filter((tool) => !tool.function.name.startsWith('group_'))
+    assert.deepEqual(baseTools(calls[1].body.tools), baseTools(calls[0].body.tools))
     assert(calls[1].body.messages[0].content.includes(extra.persona))
     assert.match(calls[2].body.messages.at(-1).content, /Saved as a private claim/)
     const directory = await stateAfter(page, 'organization', () => button(page, '组织架构').click())

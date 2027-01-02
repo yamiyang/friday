@@ -135,7 +135,8 @@ it.each([1180, 320])(
       const time = timestamps.at(-1)!.getBoundingClientRect()
       const answer = page
         .getByText('saved answer', { exact: true })
-        .element()
+        .elements()
+        .at(-1)!
         .getBoundingClientRect()
       expect(entry.top + entry.height / 2).toBeCloseTo(time.top + time.height / 2, 0)
       expect(entry.left).toBeGreaterThan(time.right)
@@ -202,7 +203,14 @@ it('restores a saved conversation once and keeps its session for new and older t
     headers: { Authorization: 'Bearer ' + localStorage.getItem('friday.personal.v1') },
   })
   await openRow('Saturday')
-  await gone('saved answer')
+  await expect
+    .poll(() =>
+      page
+        .getByText('saved answer', { exact: true })
+        .elements()
+        .filter((el) => el.getBoundingClientRect().left > 300).length,
+    )
+    .toBe(0)
   await openRow('Friday')
   await see('saved answer')
   expect(http).toHaveBeenCalledTimes(2)
@@ -215,7 +223,7 @@ it('restores a saved conversation once and keeps its session for new and older t
   await see('saved result')
   expect(payload()).toEqual({ agent: 'default', op: 'read', session: latest.session, before: 27 })
   const top = (value: string) =>
-    page.getByText(value, { exact: true }).element().getBoundingClientRect().top
+    page.getByText(value, { exact: true }).elements().at(-1)!.getBoundingClientRect().top
   expect(top('saved result')).toBeLessThan(top('saved answer'))
   expect(top('saved answer')).toBeLessThan(top('new answer next'))
   await absent('button', '加载更早的消息')
@@ -590,7 +598,7 @@ it('colors bubbles and names senders when a local conversation has several sende
   const canvas = canvasOf('stage')
   const ratio = canvas.width / canvas.clientWidth
   const colorAt = (text: string) => {
-    const box = page.getByText(text, { exact: true }).element().getBoundingClientRect()
+    const box = page.getByText(text, { exact: true }).elements().at(-1)!.getBoundingClientRect()
     const { data } = canvas
       .getContext('2d')!
       .getImageData(

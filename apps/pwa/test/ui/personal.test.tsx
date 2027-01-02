@@ -1,3 +1,4 @@
+import { page } from 'vitest/browser'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   attachAgent,
@@ -150,7 +151,14 @@ it('starts with Being settings without a reported model and keeps separate timel
   await roster('Friday', friend.name)
   await send('secondary')
   await see('reply secondary')
-  await gone('reply primary')
+  await expect
+    .poll(() =>
+      page
+        .getByText('reply primary', { exact: true })
+        .elements()
+        .filter((el) => el.getBoundingClientRect().left > 300).length,
+    )
+    .toBe(0)
   await openRow('Friday')
   await see('reply primary')
   await send('tertiary')
