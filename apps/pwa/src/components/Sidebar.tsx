@@ -1,4 +1,4 @@
-import { Column, component, Row, ScrollView, Text, View, Input } from '@kinyo/ui'
+import { Column, component, Row, ScrollView, Text, View, Input, type Node } from '@kinyo/ui'
 import { Network, Plus } from 'lucide'
 import { listTime, previewText, shortNpub } from '../lib/format'
 import type { Chat } from '../model'
@@ -325,13 +325,13 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
           .toLowerCase()
           .includes(q),
     )
-    const renderRow = (item: Row, depth = 0) => {
+    const renderRow = (item: Row, depth = 0): Node[] => {
       const children = item.children ?? []
       const open = expanded.value[item.id] === true
       const visible = open ? children : children.slice(0, 5)
-      return (
-        <Column key={item.id} className="gap-0.5">
-          <Tap
+      return [
+        <Tap
+            key={item.id}
             testId={item.type + ':' + item.id}
             label={
               item.label ??
@@ -371,9 +371,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                 </Row>
               </Column>
             </Row>
-          </Tap>
-          {visible.map((child) => renderRow(child, depth + 1))}
-          {children.length > 5 && (
+          </Tap>,
+          ...visible.flatMap((child) => renderRow(child, depth + 1)),
+          ...(children.length > 5 ? [
             <Tap
               key={item.id + ':more'}
               testId={'more:' + item.id}
@@ -388,10 +388,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
                   {open ? '收起' : `展开 ${children.length - 5} 个`}
                 </Txt>
               </Row>
-            </Tap>
-          )}
-        </Column>
-      )
+            </Tap>,
+          ] : []),
+      ]
     }
     return (
       <Column className="flex-1" backgroundColor={c.bg}>
