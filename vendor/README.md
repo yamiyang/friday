@@ -12,6 +12,6 @@ Build the distribution with `pnpm pack:npm` in Friday Being. Update the archive,
 
 ## Kinyo UI
 
-The PWA vendors `@kinyo/ui` 2.0.0-dev.14 from `vendor/kinyo-ui-2.0.0-dev.14.tgz` (SHA-256 `6187157c1c20f70e4ddd3849305c4da4b6216d483292a6dfce9f46e6583d45a9`). The upstream release includes the P0 interaction/input/theme fixes and the P1 file-picker, bounds, lifecycle and semantics APIs, so the former dev.11 patch is removed.
+The PWA vendors `@kinyo/ui` 2.0.0-dev.15 from `vendor/kinyo-ui-2.0.0-dev.15.tgz` (SHA-256 `928294e6fa04ab2da0560dbbd7771692851518b220395b07381f60571e8b0885`). The upstream release includes the P0 interaction/input/theme fixes, P1 file-picker/bounds/lifecycle/semantics APIs and P2-A/P2-B style capabilities, so the former dev.11 patch is removed.
 
 After updating the archive, run the PWA type check, coverage suite and browser tests.

@@ -69,8 +69,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/store-idb
       '@kinyo/ui':
-        specifier: file:../../vendor/kinyo-ui-2.0.0-dev.14.tgz
-        version: file:vendor/kinyo-ui-2.0.0-dev.14.tgz(react@19.3.1)
+        specifier: file:../../vendor/kinyo-ui-2.0.0-dev.15.tgz
+        version: file:vendor/kinyo-ui-2.0.0-dev.15.tgz(react@19.3.1)
       dexie:
         specifier: ^4.4.7
         version: 4.4.7
@@ -953,9 +953,9 @@ packages:
     bundledDependencies:
       - '@kinyo/harness'
 
-  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.14.tgz':
-    resolution: {integrity: sha512-I4jf9p9ctHmjHvvGzgezhgvYJe3ZjFFegxxBF7cY/UvowY6gMmnsPP2QcRE26fSyZCarEb3wvZYq4JnJr7lk4g==, tarball: file:vendor/kinyo-ui-2.0.0-dev.14.tgz}
-    version: 2.0.0-dev.14
+  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.15.tgz':
+    resolution: {integrity: sha512-uQjFcdgZKxuvsbaETRenPBQhtDNAbfGwh6zCxxzo0+REVB9L/rMGHcZKtOQkKYO4xLNz043g3Eur2+eCLwqmhA==, tarball: file:vendor/kinyo-ui-2.0.0-dev.15.tgz}
+    version: 2.0.0-dev.15
     engines: {node: '>=22.12.0'}
     peerDependencies:
       react: ^19.3.0
@@ -3939,7 +3939,7 @@ snapshots:
 
   '@kinyo/being@file:vendor/kinyo-being-0.10.0-alpha.21.tgz': {}
 
-  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.14.tgz(react@19.3.1)':
+  '@kinyo/ui@file:vendor/kinyo-ui-2.0.0-dev.15.tgz(react@19.3.1)':
     dependencies:
       remark-gfm: 4.0.1
       remark-parse: 11.0.0
