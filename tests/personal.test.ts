@@ -294,6 +294,7 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
       'introspect',
       'session.list',
       'session.read',
+      'session.members',
     ],
   })
 })
@@ -537,6 +538,7 @@ test('a Being without a model reports none and fails a turn without a provider r
       'introspect',
       'session.list',
       'session.read',
+      'session.members',
     ],
   })
   const res = await f.run()
@@ -1105,6 +1107,8 @@ test('new and default Beings expose the original owner memory tools and retain e
     'introspect',
     'session.list',
     'session.read',
+
+    'session.members',
   ]
   for (const id of [friend.id, 'default']) {
     expect((await (await a.info(id)).json()).tools).toEqual(tools)
@@ -1443,6 +1447,8 @@ test('the paired owner transfers each Body to one Being and it survives a restar
     'introspect',
     'session.list',
     'session.read',
+
+    'session.members',
   ])
   await writeFile(file, 'broken')
   expect(await read(friend.id)).toEqual({ ...initial, policy: null, active: false })
