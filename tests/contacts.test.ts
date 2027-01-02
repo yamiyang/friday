@@ -361,7 +361,7 @@ test('two Beings talk to each other while their desktop owner watches', async ()
   await host.contacts(friend({ pubkey: b.self } as Identity, 'Ivy', 'agent'))
   await host.contacts(friend({ pubkey: a.self } as Identity, 'River', 'agent'), ivy.id)
   host.transport
-    .mockResolvedValueOnce(use('contact_send', { to: b.self, text: 'ping' }))
+    .mockResolvedValueOnce(use('contact_send', { to: b.self, text: 'ping', title: 'Ping Ivy' }))
     .mockResolvedValueOnce(say('pong'))
     .mockResolvedValueOnce(say('Ivy says pong'))
   await boss.box.send(a.self, { text: 'ask Ivy' }).sent
@@ -431,7 +431,7 @@ test('a third-party agent works over the web only after the user accepted plaint
   // Renaming keeps the saved credential.
   await host.contacts({ op: 'save', contact: { ...contact, name: 'Helper' } })
   host.transport
-    .mockResolvedValueOnce(use('contact_send', { to: third.url, text: 'hello web' }))
+    .mockResolvedValueOnce(use('contact_send', { to: third.url, text: 'hello web', title: 'Hello web' }))
     .mockResolvedValueOnce(say('answered'))
   await boss.box.send(self, { text: 'ask the agent' }).sent
   await soon(() => expect(boss.texts()).toEqual(['answered']))
@@ -614,7 +614,7 @@ test('two runtime mailboxes exchange encrypted A2A after both Chat hosts have ex
   await a.host.stop()
   await b.host.stop()
   a.transport
-    .mockResolvedValueOnce(use('contact_send', { to: b.self, text: 'private ping' }))
+    .mockResolvedValueOnce(use('contact_send', { to: b.self, text: 'private ping', title: 'Private ping' }))
     .mockResolvedValueOnce(say('done'))
   b.transport.mockResolvedValueOnce(say('private pong'))
   await boss.box.send(a.self, { text: 'ask the other Being' }).sent
@@ -843,15 +843,14 @@ test('local Beings in the same paired profile exchange A2A without contact setup
   expect(a.contacts).toHaveLength(1)
   expect(b.contacts).toHaveLength(1)
   transport
-    .mockResolvedValueOnce(use('contact_send', { to: 'being:' + b.self, text: 'local report' }))
+    .mockResolvedValueOnce(use('contact_send', { to: 'being:' + b.self, text: 'local report', title: 'Local report' }))
     .mockResolvedValueOnce(say('report received'))
     .mockResolvedValueOnce(say('complete'))
   await boss.box.send(a.self, { text: 'Send the report' }).sent
   await soon(() => expect(boss.texts()).toEqual(['complete']))
   expect(String(transport.mock.calls[1]![1]!.body)).toContain('local report')
-  expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(
-    /memory_read|sandbox_exec|contact_send/,
-  )
+  expect(String(transport.mock.calls[1]![1]!.body)).toContain('contact_send')
+  expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(/sandbox_exec|fs_write|fs_read/)
   expect(String(transport.mock.calls[2]![1]!.body)).toContain('report received')
 })
 
@@ -876,7 +875,7 @@ test.each([true, false])(
     const report = await host.contacts({ op: 'read' }, ivy.id)
     transport
       .mockResolvedValueOnce(
-        use('contact_send', { to: 'being:' + report.self, text: 'hello report' }),
+        use('contact_send', { to: 'being:' + report.self, text: 'hello report', title: 'Greet report' }),
       )
       .mockResolvedValueOnce(say('hello manager'))
       .mockResolvedValueOnce(say('finished'))
@@ -896,9 +895,8 @@ test.each([true, false])(
       }
       expect(lines).toContain('finished')
       expect(String(transport.mock.calls[1]![1]!.body)).toContain('hello report')
-      expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(
-        /memory_read|sandbox_exec|contact_send/,
-      )
+      expect(String(transport.mock.calls[1]![1]!.body)).toContain('contact_send')
+      expect(String(transport.mock.calls[1]![1]!.body)).not.toMatch(/sandbox_exec|fs_write|fs_read/)
       expect(String(transport.mock.calls[2]![1]!.body)).toContain('hello manager')
     } finally {
       await reader.cancel()
@@ -906,7 +904,7 @@ test.each([true, false])(
     await host.ask('organization', { op: 'move', id: ivy.id, parent: 'owner' })
     const nextSession = randomUUID()
     transport.mockResolvedValueOnce(
-      use('contact_send', { to: 'being:' + report.self, text: 'now a peer' }),
+      use('contact_send', { to: 'being:' + report.self, text: 'now a peer', title: 'Greet peer' }),
     )
     const next = await host.post('/local/' + river.id + '/v1/run', {
       session: nextSession,
