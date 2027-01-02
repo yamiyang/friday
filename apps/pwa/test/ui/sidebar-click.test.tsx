@@ -378,16 +378,17 @@ it('keeps local sessions off the top level and nests extras under their Being', 
   chat.value!.selectedSession.value = 's1'
   const local = (agent: string, name: string, session: string, title: string, text: string) => ({
     id: `local:${agent}:${session}`,
-    kind: 'human',
+    kind: 'human' as const,
     title,
     goal: '',
     participants: [
-      { kind: 'human', id: 'self', principalId: 'self', name: '我' },
-      { kind: 'agent', id: agent, principalId: 'self', name },
+      { kind: 'human' as const, id: 'self', principalId: 'self', name: '我' },
+      { kind: 'agent' as const, id: agent, principalId: 'self', name },
     ],
+    members: [],
     lastMessage: text,
     unread: 0,
-    status: 'idle',
+    status: 'idle' as const,
   })
   chat.value!.unified.items.value = [
     local('xing', '星期五', 's1', '你好', '你好'),

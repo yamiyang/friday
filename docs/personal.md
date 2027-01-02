@@ -103,6 +103,16 @@ Open **组织架构** from the sidebar to add people and Beings and edit their r
 
 The paired profile prepares each Being’s messaging address automatically. Open **Being 联系人** to manage invitations and contacts. After a runtime restart, reopen the paired profile unless the Being has enrolled for unattended restoration. [Being contacts](contacts.md)
 
+## Delete a Being
+
+Open **Being 设置** (the gear icon) on a Being, select **删除 Being**, and confirm the warning. Deletion is owner-only and irreversible. The last remaining local Being cannot be deleted.
+
+The same operation is available to the paired browser as `DELETE /local/v1/being/:name` (also `/local/v1/agents/:id`). Chat first stops and evicts that Being's local bridge, then calls Being's delete API (`library().delete(name)` in Friday Being alpha.27 or newer, which forwards to the online runtime or cleans the Being databases when it is offline). Chat then removes the Being's rows from `agent.db`: the agent profile, contact book, deliveries, answered records and references in other contact books, organization member entry, group memberships, archived A2A markers, boards, transcripts, images and execution traces. The Being side removes its identity, sessions, memories, memos, lifecycle and runtime records.
+
+Deleting a Being keeps its groups and group history; it is only removed from the member list. Its direct reports in the organization chart move to the deleted Being's manager (or the owner root), never to a deleted parent. Other Beings and their data stay intact.
+
+Errors are explicit: `FORBIDDEN` when the caller is not the paired owner, `NOT_FOUND` for an unknown Being, `LAST_BEING` when only one local Being remains, `BEING_DELETE_FAILED` when Being could not be deleted (Chat data is left untouched), and `CLEANUP_FAILED` when Being was deleted but Chat cleanup failed. Retrying after a native `NOT_FOUND` is safe: Chat treats the Being as already deleted and finishes cleanup. A successful response includes the Being deletion summary and the Chat cleanup counts.
+
 ## Data and upgrades
 
 | Location                        | Contents                                                                 |
