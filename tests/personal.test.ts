@@ -296,6 +296,15 @@ test('browser secrets stay out of responses, filenames, raw storage and other pr
       'session.list',
       'session.read',
       'session.members',
+      'memo.add',
+      'memo.list',
+      'memo.get',
+      'memo.update',
+      'memo.done',
+      'memo.archive',
+      'memo.restore',
+      'memo.remove',
+      'memo.search',
     ],
   })
 })
@@ -540,6 +549,15 @@ test('a Being without a model reports none and fails a turn without a provider r
       'session.list',
       'session.read',
       'session.members',
+      'memo.add',
+      'memo.list',
+      'memo.get',
+      'memo.update',
+      'memo.done',
+      'memo.archive',
+      'memo.restore',
+      'memo.remove',
+      'memo.search',
     ],
   })
   const res = await f.run()
@@ -787,7 +805,10 @@ test('a long conversation is condensed in the background without a blocking noti
   const notes: string[] = []
   const main = (init?: RequestInit) => {
     const { messages } = JSON.parse(String(init!.body))
-    return !messages[0].content.startsWith('Condense the supplied messages')
+    const system = String(
+      messages.find((message: { role?: string }) => message.role === 'system')?.content ?? '',
+    )
+    return !system.startsWith('Condense the supplied messages') && !system.startsWith('Shorten this note.')
   }
   f.transport.mockImplementation(async (_url, init) => {
     const { messages } = JSON.parse(String(init!.body))
@@ -1110,6 +1131,15 @@ test('new and default Beings expose the original owner memory tools and retain e
     'session.read',
 
     'session.members',
+    'memo.add',
+    'memo.list',
+    'memo.get',
+    'memo.update',
+    'memo.done',
+    'memo.archive',
+    'memo.restore',
+    'memo.remove',
+    'memo.search',
   ]
   for (const id of [friend.id, 'default']) {
     expect((await (await a.info(id)).json()).tools).toEqual(tools)
@@ -1450,6 +1480,15 @@ test('the paired owner transfers each Body to one Being and it survives a restar
     'session.read',
 
     'session.members',
+    'memo.add',
+    'memo.list',
+    'memo.get',
+    'memo.update',
+    'memo.done',
+    'memo.archive',
+    'memo.restore',
+    'memo.remove',
+    'memo.search',
   ])
   await writeFile(file, 'broken')
   expect(await read(friend.id)).toEqual({ ...initial, policy: null, active: false })
