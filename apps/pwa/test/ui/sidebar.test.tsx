@@ -28,7 +28,7 @@ it('lists Beings before private conversations with a plain preview, badge and ti
   await shown('button', '我的资料与设置，离线')
   publish(direct, [peer])
   await shown('button', '我的资料与设置，已连接')
-  await shown('button', /^Alice，我：Second line，\d\d:\d\d$/)
+  await shown('button', /^Alice，我：Second line · \d\d:\d\d$/)
   const rows = all('button', /^(Friday|Alice)，/)
   expect(rows.map((el) => el.textContent!.split('，')[0])).toEqual(['Friday', 'Alice'])
   expect(rows[0]!.textContent).toBe('Friday，未连接')

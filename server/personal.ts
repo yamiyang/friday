@@ -287,7 +287,12 @@ export function createPersonal(
     token: string,
   ) {
     const op = body.op
-    let parsed: { op: 'list' | 'read' | 'stop' | 'interject'; session?: string; text?: string }
+    let parsed: {
+      op: 'list' | 'read' | 'stop' | 'interject' | 'rename'
+      session?: string
+      text?: string
+      title?: string
+    }
     try {
       if (op === 'list') {
         fields(body, ['op'])
@@ -304,6 +309,15 @@ export function createPersonal(
           text: typeof body.text === 'string' ? body.text : '',
         }
         if (!parsed.session || !parsed.text!.trim() || parsed.text!.length > 4096) throw Error()
+      } else if (op === 'rename') {
+        fields(body, ['op', 'session', 'title'])
+        const title = typeof body.title === 'string' ? body.title.trim() : ''
+        parsed = {
+          op,
+          session: typeof body.session === 'string' ? body.session : '',
+          title,
+        }
+        if (!parsed.session || !title || title.length > 80) throw Error()
       } else throw Error()
     } catch {
       return reply(res, 400, { error: 'BAD_REQUEST' })
@@ -335,6 +349,19 @@ export function createPersonal(
     }
     const target = parseSessionId(parsed.session!)
     if (!target) return reply(res, 400, { error: 'BAD_REQUEST' })
+    if (parsed.op === 'rename') {
+      if (target.source !== 'a2a')
+        return reply(res, 400, { error: 'RENAME_UNSUPPORTED' })
+      const selected = profile.agents.find((agent) => agent.name === target.beingName)
+      if (!selected || !sessionSource) return reply(res, 404, { error: 'NOT_FOUND' })
+      if (!sessionSource.rename) return reply(res, 503, { error: 'RENAME_UNAVAILABLE' })
+      try {
+        const result = await sessionSource.rename(target.beingName, target.session, parsed.title!)
+        return reply(res, 200, { ok: result !== false })
+      } catch {
+        return reply(res, 503, { error: 'SESSION_UNAVAILABLE' })
+      }
+    }
     if (target.source === 'local') {
       const selected = lookup(profile, target.agentId)
       if (!selected) return reply(res, 404, { error: 'NOT_FOUND' })

@@ -13,22 +13,40 @@ export type SessionRuntime = {
   read(name: string, session: string): Promise<unknown>
   stop(name: string, session: string): Promise<unknown>
   interject(name: string, session: string, text: string): Promise<unknown>
+  rename?(name: string, session: string, title: string): Promise<unknown> | unknown
 }
 
 type RuntimeLike = {
   call?: (...args: any[]) => Promise<unknown>
-  sessions?: SessionRuntime
+  sessions?: SessionRuntime & {
+    rename?: (name: string, session: string, title: string) => unknown
+  }
 }
 
 /** Prefer a Being client namespace when present; otherwise use the runtime IPC operations. */
 export function runtimeSessionSource(runtime: RuntimeLike): SessionRuntime {
-  if (runtime.sessions) return runtime.sessions
-  const call = runtime.call!.bind(runtime)
+  const sessions = runtime.sessions
+  const call = runtime.call?.bind(runtime)
+  const rename = sessions?.rename
+    ? (name: string, session: string, title: string) => sessions.rename!(name, session, title)
+    : call
+      ? (name: string, session: string, title: string) =>
+          call({ op: 'sessions.rename', name, session, title })
+      : undefined
+  if (sessions)
+    return {
+      list: (name) => Promise.resolve(sessions.list(name)),
+      read: (name, session) => Promise.resolve(sessions.read(name, session)),
+      stop: (name, session) => Promise.resolve(sessions.stop(name, session)),
+      interject: (name, session, text) => Promise.resolve(sessions.interject(name, session, text)),
+      ...(rename && { rename }),
+    }
   return {
-    list: (name) => call({ op: 'sessions.list', name }),
-    read: (name, session) => call({ op: 'sessions.read', name, session }),
-    stop: (name, session) => call({ op: 'sessions.stop', name, session }),
-    interject: (name, session, text) => call({ op: 'sessions.interject', name, session, text }),
+    list: (name) => call!({ op: 'sessions.list', name }),
+    read: (name, session) => call!({ op: 'sessions.read', name, session }),
+    stop: (name, session) => call!({ op: 'sessions.stop', name, session }),
+    interject: (name, session, text) => call!({ op: 'sessions.interject', name, session, text }),
+    ...(rename && { rename }),
   }
 }
 

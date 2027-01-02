@@ -50,5 +50,8 @@ export function createUnifiedSessions() {
   async function interject(session: string, text: string): Promise<boolean> {
     return (await request({ op: 'interject', session, text }, okSchema)).ok
   }
-  return { items, loading, failed, refresh, read, stop, interject }
+  async function rename(session: string, title: string): Promise<boolean> {
+    return (await request({ op: 'rename', session, title }, okSchema)).ok
+  }
+  return { items, loading, failed, refresh, read, stop, interject, rename }
 }
