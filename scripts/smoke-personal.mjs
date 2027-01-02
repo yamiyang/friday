@@ -569,9 +569,15 @@ try {
       const memoTaskCall = calls.slice(memoStart).find((call) =>
         call.body.messages.some((item) => item.role === 'user' && item.content === 'memo task'),
       )
-      assert(memoTaskCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('MEMO POLICY')))
+      const taskSystem = memoTaskCall.body.messages[0]
+      assert.equal(taskSystem.role, 'system')
+      assert(taskSystem.content.includes('MEMO POLICY'))
+      assert(taskSystem.content.includes('RAM'))
+      assert(taskSystem.content.includes('硬盘'))
+      assert(memoTaskCall.body.messages.slice(1).every((item) => !String(item.content ?? '').includes('MEMO POLICY')))
       assert(memoTaskCall.body.tools.some((tool) => tool.function.name === 'memo_add'))
       assert(calls.slice(memoStart).some((call) => call.body.messages.some((item) => item.role === 'assistant' && item.tool_calls?.some((tool) => tool.function.name === 'memo_add'))))
+      assert(calls.slice(memoStart).some((call) => call.body.messages[0].role === 'system' && call.body.messages[0].content.includes('memo:')))
       const memoFile = join(scratch, '.friday', 'being', 'memo.sqlite')
       const memoDb = new DatabaseSync(memoFile)
       const rows = () => memoDb.prepare("SELECT id,being,status,title FROM memos WHERE title='Plan weekend trip'").all()
@@ -584,8 +590,13 @@ try {
       const resumeCall = calls.slice(resumeStart).find((call) =>
         call.body.messages.some((item) => item.role === 'user' && item.content === 'memo resume'),
       )
-      assert(resumeCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('MEMO POLICY')))
-      assert(resumeCall.body.messages.some((item) => typeof item.content === 'string' && item.content.includes('memo:')))
+      const resumeSystem = resumeCall.body.messages[0]
+      assert.equal(resumeSystem.role, 'system')
+      assert(resumeSystem.content.includes('MEMO POLICY'))
+      assert(resumeSystem.content.includes('RAM'))
+      assert(resumeSystem.content.includes('硬盘'))
+      assert(resumeSystem.content.includes('memo:'))
+      assert(resumeCall.body.messages.slice(1).every((item) => !String(item.content ?? '').includes('MEMO POLICY') && !String(item.content ?? '').includes('memo:')))
       assert(calls.slice(resumeStart).some((call) => call.body.messages.some((item) => item.role === 'assistant' && item.tool_calls?.some((tool) => tool.function.name === 'memo_list'))))
 
       const finishStart = calls.length

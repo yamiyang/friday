@@ -835,6 +835,67 @@ test('a long conversation is condensed in the background without a blocking noti
   // The summary is model context, never a message shown to the reader.
   expect(String(lastMain[1]!.body)).not.toContain(notice)
 })
+test('memo policy is a real system instruction and memo titles enforce 200 code points', async () => {
+  const f = await fixture()
+  const memoArgs = (title: string) => ({
+    title,
+    notes: '',
+    status: '',
+    priority: '',
+    due: '',
+    tags: '',
+    links: '',
+    session_id: '',
+  })
+  const title200 = '中'.repeat(100) + '😀'.repeat(100)
+  expect([...title200]).toHaveLength(200)
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_add', memoArgs(title200)))
+    .mockResolvedValueOnce(answer('saved 200'))
+  await f.send('default', 'memo 200')
+  const calls = f.transport.mock.calls.map(([, init]) => JSON.parse(String(init!.body)))
+  const first = calls.find((call) =>
+    call.messages.some((m: { role?: string; content?: string }) => m.role === 'user' && m.content === 'memo 200'),
+  )!
+  expect(first.messages[0].role).toBe('system')
+  expect(first.messages[0].content).toContain('MEMO POLICY')
+  expect(first.messages[0].content).toContain('RAM')
+  expect(first.messages[0].content).toContain('硬盘')
+  expect(
+    first.messages
+      .slice(1)
+      .every((m: { content?: unknown }) => !String(m.content ?? '').includes('MEMO POLICY')),
+  ).toBe(true)
+  const memoDb = new DatabaseSync(join(f.files.root, '.friday', 'being', 'memo.sqlite'))
+  expect(memoDb.prepare("SELECT title FROM memos WHERE being='Friday'").all()).toEqual([
+    { title: title200 },
+  ])
+  const follow = calls[calls.indexOf(first) + 1]!
+  expect(follow.messages[0].role).toBe('system')
+  expect(follow.messages[0].content).toContain('MEMO POLICY')
+  const activeLine = String(follow.messages[0].content)
+    .split('\n')
+    .find((line: string) => line.startsWith('memo:'))
+  expect(activeLine).toBeDefined()
+  expect([...activeLine!].length).toBeLessThanOrEqual(200)
+
+  const title201 = title200 + 'x'
+  f.transport
+    .mockResolvedValueOnce(toolResponse('memo_add', memoArgs(title201)))
+    .mockResolvedValueOnce(answer('rejected 201'))
+  await f.send('default', 'memo 201')
+  const rejected = f.transport.mock.calls
+    .slice(-2)
+    .map(([, init]) => JSON.parse(String(init!.body)))
+    .flatMap((call) => call.messages)
+    .find((m: { role?: string }) => m.role === 'tool')
+  expect(String(rejected?.content)).toContain('INVALID_ARGUMENTS')
+  expect(memoDb.prepare("SELECT title FROM memos WHERE being='Friday'").all()).toEqual([
+    { title: title200 },
+  ])
+  memoDb.close()
+})
+
 test('trace queries are scoped, paged and removed with a session', async () => {
   const f = await fixture()
   await f.send()
