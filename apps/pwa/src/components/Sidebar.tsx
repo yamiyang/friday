@@ -27,6 +27,7 @@ type Row = {
   meta?: string
   open: () => void
   active: boolean
+  shape?: 'circle' | 'square'
 }
 
 const statusLabel: Record<string, string> = {
@@ -69,6 +70,8 @@ function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
     active: local
       ? chat.selected.value === local.agentId && chat.selectedSession.value === local.session
       : chat.selectedUnified.value?.id === item.id,
+    shape:
+      local || item.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle',
   }
 }
 
@@ -94,7 +97,7 @@ function rows(chat: Chat, now: Date): Row[] {
         title: name,
         seed: agentSeed(id),
         time: '',
-        badge: 'Being',
+        badge: '',
         preview: thread?.busy
           ? '正在处理…'
           : lastPrompt
@@ -105,6 +108,7 @@ function rows(chat: Chat, now: Date): Row[] {
         text: lastPrompt ?? '',
         open: () => chat.open(id),
         active: chat.selected.value === id,
+        shape: 'square' as const,
       }
     }),
     ...chat.snapshot.value.peers.flatMap((peer) => {
@@ -238,7 +242,7 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               backgroundColor={item.active ? c.hover : undefined}
             >
               <Row className="p-[9px] gap-2.5 items-center">
-                <Avatar seed={item.seed} size={36} />
+                <Avatar seed={item.seed} size={36} shape={item.shape} />
                 <Column className="flex-1 gap-0.5">
                   <Row className="gap-2 items-center">
                     <Line key="name" weight={500} minWidth={0} flexShrink={1}>

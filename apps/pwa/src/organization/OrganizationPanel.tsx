@@ -81,7 +81,7 @@ export const OrganizationPanel = component<{ owner: Owner; beings: readonly Bein
               const member = roster.find((item) => item.id === id)!
               const seed =
                 member.kind === 'being' ? agentSeed(id) : (member.address ?? 'human:' + id).slice('human:'.length)
-              return <Avatar seed={seed} size={size} />
+              return <Avatar seed={seed} size={size} shape={member.kind === 'being' ? 'square' : 'circle'} />
             }}
             members={roster.map((member) => ({
               ...member,

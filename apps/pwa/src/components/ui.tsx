@@ -105,12 +105,22 @@ export function Icon({
   )
 }
 
-export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?: number }) {
+export function Avatar({
+  seed,
+  size = 32,
+  shape = 'circle',
+}: {
+  key?: string
+  seed: string
+  size?: number
+  shape?: 'circle' | 'square'
+}) {
   const c = palette.value
+  const radius = shape === 'square' ? Math.round(size * 0.22) : size / 2
   const image = (
     <Image
       src={avatarUrl(seed)}
-      radius={size / 2}
+      radius={radius}
       alt=""
       theme={{ soft: c.hover, muted: 'transparent' }}
       width={size}
@@ -122,7 +132,7 @@ export function Avatar({ seed, size = 32 }: { key?: string; seed: string; size?:
     <View
       width={size}
       height={size}
-      borderRadius={size / 2}
+      borderRadius={radius}
       borderWidth={1}
       borderColor={c.line}
       overflow="hidden"

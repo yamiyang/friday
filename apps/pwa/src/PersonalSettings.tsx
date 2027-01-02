@@ -54,7 +54,7 @@ function AgentList({
       {agents.map((agent) => (
         <Tap key={agent.id} label={'查看 ' + agent.name} onClick={() => open(agent)}>
           <Row className="p-2 gap-2.5 items-center">
-            <Avatar seed={agentSeed(agent.id)} size={36} />
+            <Avatar seed={agentSeed(agent.id)} size={36} shape="square" />
             <Column className="flex-1">
               <Line weight={600}>{agent.name}</Line>
               <Line size={12} color={palette.value.muted}>
@@ -90,7 +90,7 @@ function AgentEditor({
   return (
     <Column className="gap-3">
       <Row className="gap-2.5 items-center">
-        <Avatar seed={agentSeed(draft.id)} size={44} />
+        <Avatar seed={agentSeed(draft.id)} size={44} shape="square" />
         <Txt flex={1} fontWeight={600}>
           {saved ? 'Being 资料' : '新建 Being'}
         </Txt>

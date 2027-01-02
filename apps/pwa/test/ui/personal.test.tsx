@@ -73,7 +73,10 @@ const send = async (value: string) => {
   await fill('消息', value)
   await press('{Enter}')
 }
-const beings = () => all('button', /，Being，/).map((el) => el.textContent!.split('，')[0])
+const beings = () =>
+  all('button', /，/)
+    .map((el) => el.textContent!.split('，')[0]!)
+    .filter((name) => !name.startsWith('我的资料') && !name.startsWith('Body 权限'))
 const roster = (...names: string[]) => expect.poll(beings).toEqual(names)
 async function configure(state: PersonalState, current = emptyOverview) {
   http.mockResolvedValueOnce(Response.json(current))

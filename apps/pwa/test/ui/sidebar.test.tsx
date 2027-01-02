@@ -31,7 +31,7 @@ it('lists Beings before private conversations with a plain preview, badge and ti
   await shown('button', /^Alice，我：Second line，\d\d:\d\d$/)
   const rows = all('button', /^(Friday|Alice)，/)
   expect(rows.map((el) => el.textContent!.split('，')[0])).toEqual(['Friday', 'Alice'])
-  expect(rows[0]!.textContent).toBe('Friday，Being，未连接')
+  expect(rows[0]!.textContent).toBe('Friday，未连接')
 })
 
 it('searches names and the latest message, and marks strangers', async () => {

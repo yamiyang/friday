@@ -84,7 +84,11 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
             className="gap-2 items-center shrink-0"
           >
             <IconButton icon={ArrowLeft} label="返回" onClick={() => chat.open()} />
-            <Avatar seed={session.id} size={36} />
+            <Avatar
+              seed={session.id}
+              size={36}
+              shape={session.participants.some((actor) => actor.kind === 'agent') ? 'square' : 'circle'}
+            />
             <Column className="flex-1 min-w-0">
               <Line size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
                 {session.title}

@@ -39,7 +39,7 @@ export const CardPanel = component<{ chat: Chat; onClose: () => void }>(({ signa
     return (
       <Dialog title="主页" wide onClose={props.onClose}>
         <Row className="gap-2.5 items-center">
-          <Avatar seed={profile ? agentSeed(id) : id} size={38} />
+          <Avatar seed={profile ? agentSeed(id) : id} size={38} shape={profile ? 'square' : 'circle'} />
           <Line flex={1} weight={600}>
             {(profile ?? chat.peerOf())!.name}
           </Line>

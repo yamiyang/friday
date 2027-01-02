@@ -354,7 +354,7 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
           {narrow.value && (
             <IconButton key="back" icon={ArrowLeft} label="返回" onClick={() => chat.open()} />
           )}
-          <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} />
+          <Avatar key="avatar" seed={peer ? id : agentSeed(id)} size={36} shape={peer ? 'circle' : 'square'} />
           <Column key="title" className="flex-1">
             <Row className="gap-2 items-center">
               <Line key="name" size={16} weight={600} role="heading" minWidth={0} flexShrink={1}>
