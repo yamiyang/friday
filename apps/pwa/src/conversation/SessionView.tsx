@@ -6,6 +6,8 @@ import { palette, themeOf } from '../theme'
 import { Avatar, Button, IconButton, Line, Rule, Txt } from '../components/ui'
 import { Input } from '@kinyo/ui'
 import { MessageItem } from './MessageItem'
+import { sessionColors, showSenderFor } from '../lib/message-style'
+import { dark } from '../theme'
 
 const statusLabel: Record<string, string> = {
   idle: '空闲',
@@ -93,6 +95,17 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
       session = currentSession
       const c = palette.value
       const names = session.participants.map((actor) => actor.name).join('、')
+      const multi = showSenderFor(session.participants, session.members)
+      const colors = multi
+        ? sessionColors(
+            [
+              ...session.participants.map((actor) => actor.id),
+              ...session.members.map((member) => member.actorId),
+              ...messages.value.map((message) => message.senderId),
+            ],
+            dark.value ? 'dark' : 'light',
+          )
+        : undefined
       const status = statusLabel[session.status]!
       return (
         <Column className="flex-1" backgroundColor={c.surface}>
@@ -197,12 +210,17 @@ export const SessionView = component<{ chat: Chat; session: SessionSummary }>(
                   parts: message.parts as Part[] | undefined,
                 }}
                 mine={message.senderId === 'self'}
-                header={[
-                  <Txt key="sender" muted fontSize={11}>
-                    {message.senderName}
-                    {message.senderId === 'owner' ? '（owner）' : ''}
-                  </Txt>,
-                ]}
+                senderColor={colors?.get(message.senderId)}
+                header={
+                  multi
+                    ? [
+                        <Txt key="sender" muted fontSize={11}>
+                          {message.senderName}
+                          {message.senderId === 'owner' ? '（owner）' : ''}
+                        </Txt>,
+                      ]
+                    : undefined
+                }
               />
             ))}
           </ScrollView>

@@ -16,13 +16,14 @@ import type { LocalDraft } from '../lib/drafts'
 import { claimImages, estimateImageHeight, imageParts } from '../lib/images'
 import type { Chat } from '../model'
 import { agentSeed } from '../personal'
-import { narrow, palette, themeOf } from '../theme'
+import { dark, narrow, palette, themeOf } from '../theme'
 import { Answer } from './Thread'
 import { Cards, pagesOf } from '../cards/host/Cards'
 import type { MessagePosition } from '../cards/host/message'
 import { Composer } from './Composer'
 import { ConsentCard } from '../controls/ConsentCard'
 import { MessageItem } from './MessageItem'
+import { sessionColors } from '../lib/message-style'
 import { MessageList, type Item } from './MessageList'
 import { Alert, Avatar, Button, IconButton, Line, Rule, Txt } from '../components/ui'
 
@@ -293,6 +294,14 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
           )
         }),
       )
+    const otherSenders = new Set(local.map((message) => message.senderId).filter((id) => id !== 'self' && id !== 'owner'))
+    const multi = otherSenders.size > 1
+    const colors = multi
+      ? sessionColors(
+          [...new Set([...local.map((message) => message.senderId), ...otherSenders])],
+          dark.value ? 'dark' : 'light',
+        )
+      : undefined
     local.forEach((message, i) => {
       const { id: key, createdAt, senderId, status, content } = message
       const day = dayLabel(createdAt, now)
@@ -311,7 +320,17 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
                 <MessageItem
                   mine={mine}
                   message={{ id: key, createdAt, text: content, parts: message.parts }}
-                  header={slot('header')}
+                  header={
+                    multi
+                      ? ([
+                          slot('header'),
+                          <Txt key="sender" muted fontSize={11}>
+                            {senderId === 'self' ? '我' : (profile?.name ?? senderId)}
+                          </Txt>,
+                        ].filter(Boolean) as never)
+                      : slot('header')
+                  }
+                  senderColor={colors?.get(senderId)}
                   onCopy={content ? () => copy(content) : undefined}
                   memory={memory}
                 >

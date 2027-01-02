@@ -21,6 +21,8 @@ export interface MessageItemProps {
   onReply?(): void
   onCopy?(): void
   memory?: Memory
+  /** Bubble color for multi-person sessions. */
+  senderColor?: string
   /** A long answer spans several rows. Together they look like one bubble. */
   first?: boolean
   last?: boolean
@@ -37,11 +39,12 @@ export function MessageItem({
   children,
   header,
   memory,
+  senderColor,
   first = true,
   last = true,
 }: MessageItemProps) {
   const c = palette.value
-  const fill = mine ? c.mine : c.bg
+  const fill = senderColor ?? (mine ? c.mine : c.bg)
   const images = imageParts(message.parts)
   const text = message.text === '[图片]' && images.length ? '' : message.text
   const whole = first && last
@@ -103,7 +106,6 @@ export function MessageItem({
       key="time"
       muted
       fontSize={11}
-      lineHeight={hasHeaderActions ? 24 : 17}
       marginLeft={4}
       marginRight={4}
     >
@@ -111,12 +113,12 @@ export function MessageItem({
       {pending && ' · 等待发送'}
     </Txt>
   )
+  const headerRow = <Row className="items-center gap-2 shrink-0">{header}</Row>
   const body =
     first && hasHeaderActions ? (
       <Column key="with-header" className="gap-[3px] min-w-0">
         <Row alignSelf="stretch" className="items-center justify-between gap-2">
-          {time}
-          <Row className="items-center gap-2 shrink-0">{header}</Row>
+          {mine ? [time, headerRow] : [headerRow, time]}
         </Row>
         {bubble}
       </Column>
