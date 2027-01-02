@@ -322,6 +322,6 @@ it('draws placeholder text at a readable 14px size', async () => {
     }
   expect(count).toBeGreaterThan(50)
   const glyphHeight = (maxY - minY + 1) / ratio
-  expect(glyphHeight).toBeGreaterThanOrEqual(8)
-  expect(glyphHeight).toBeLessThanOrEqual(18)
+  expect(glyphHeight).toBeGreaterThanOrEqual(10)
+  expect(glyphHeight).toBeLessThanOrEqual(15)
 })

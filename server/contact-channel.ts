@@ -59,6 +59,7 @@ function readImages(message: Pick<ChatMessage, 'parts'>): ImagePart[] | undefine
   return images
 }
 type Task = {
+  id?: string
   status: { state: string; message?: { parts: Part[] } }
   artifacts?: { parts: Part[] }[]
 }
@@ -244,10 +245,22 @@ export function contactChannel(options: ContactChannelOptions): Channel {
       parts: [{ text: text || '[图片]' }, ...images],
       ...(attachments.length && { attachments }),
     }
-    const body = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: content } }
-    const reply = await port.receive(author, JSON.stringify(body), '1.0', closing.signal)
+    let requestId = 1
+    async function request(method: string, params: object) {
+      const body = { jsonrpc: '2.0', id: requestId++, method, params }
+      const reply = await port.receive(author, JSON.stringify(body), '1.0', closing.signal)
+      return JSON.parse(reply as string).result
+    }
+    // alpha.16 runs contact turns detached: SendMessage returns WORKING and the
+    // answer is published later, so follow the task until it settles.
+    let task = (await request('SendMessage', { message: content }))?.task as Task | undefined
+    const pending = new Set(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'])
+    while (task && pending.has(task.status.state)) {
+      await until(new Promise<void>((resolve) => setTimeout(resolve, 25)), closing.signal)
+      task = await request('GetTask', { id: task.id })
+    }
     // Count code points here, so an emoji never splits between two messages.
-    for (const page of answerText(JSON.parse(reply as string).result?.task).match(/[^]{1,8000}/gu)!)
+    for (const page of answerText(task).match(/[^]{1,8000}/gu)!)
       if (page.trim()) await box.send(author, { text: page }, { replyTo: id }).sent
     state.add(id, author, createdAt)
   }

@@ -448,6 +448,35 @@ it.each([1180, 320])(
     const centers = positions.map(({ top, height }) => top + height / 2)
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
     expect(status.height).toBe(32)
+    const effortRect = effort.getBoundingClientRect()
+    const effortPixels = new Uint8ClampedArray(pixels(effort).buffer)
+    const effortRatio = canvasOf('stage').width / canvasOf('stage').clientWidth
+    const effortWidth = Math.max(1, Math.ceil(effortRect.width * effortRatio))
+    const effortHeight = Math.max(1, Math.ceil(effortRect.height * effortRatio))
+    const counts = new Map<number, number>()
+    for (let i = 0; i < effortPixels.length; i += 4) {
+      const key = (effortPixels[i]! << 16) | (effortPixels[i + 1]! << 8) | effortPixels[i + 2]!
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const background = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0]
+    let inkTop = Infinity
+    let inkBottom = -Infinity
+    for (let y = 0; y < effortHeight; y++)
+      for (let x = 0; x < effortWidth; x++) {
+        const i = (y * effortWidth + x) * 4
+        const key = (effortPixels[i]! << 16) | (effortPixels[i + 1]! << 8) | effortPixels[i + 2]!
+        if (key === background) continue
+        const dr = Math.abs((key >> 16) - (background >> 16))
+        const dg = Math.abs(((key >> 8) & 255) - ((background >> 8) & 255))
+        const db = Math.abs((key & 255) - (background & 255))
+        if (dr + dg + db > 40) {
+          inkTop = Math.min(inkTop, y)
+          inkBottom = Math.max(inkBottom, y)
+        }
+      }
+    const effortGlyphHeight = (inkBottom - inkTop + 1) / effortRatio
+    expect(effortGlyphHeight).toBeGreaterThanOrEqual(7)
+    expect(effortGlyphHeight).toBeLessThanOrEqual(14)
     const [modelBox, effortBox, ringBox, bodyBox] = positions
     const field = (await shown('textbox', '消息')).element().getBoundingClientRect()
     expect(modelBox!.left - field.left).toBeCloseTo(13, 0)
