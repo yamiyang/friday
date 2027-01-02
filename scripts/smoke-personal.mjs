@@ -291,6 +291,8 @@ try {
         'contact_send',
         'contact_check',
         'org_relations',
+        'chat_subsessions_archive',
+        'chat_subsessions_restore',
         'memory_read',
         'memory_remember',
         'introspect',
