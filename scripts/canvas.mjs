@@ -12,7 +12,7 @@ export const button = (page, name) => page.getByRole('button', exact(name))
 export const row = (page, title) => page.getByRole('button', { name: new RegExp(`^${title}，`) })
 /** Message text, without the preview in the sidebar. */
 export const message = (page, text) =>
-  page.locator('#stage p, #stage pre').filter({ hasText: text }).first()
+  page.locator('#stage p, #stage pre').filter({ hasText: text }).last()
 
 export async function focus(page, name) {
   const input = editor(page)

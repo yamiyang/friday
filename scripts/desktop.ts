@@ -95,8 +95,8 @@ async function main() {
     const bridgeEnv = {
       FRIDAY_BEING_GROUP_BRIDGE_URL: origin + '/local/v1/group-bridge',
       FRIDAY_BEING_GROUP_BRIDGE_TOKEN: groupBridgeSecret(home),
-      FRIDAY_BEING_GROUP_BRIDGE_BEING:
-        process.env.FRIDAY_BEING_GROUP_BRIDGE_BEING || 'Friday',
+      FRIDAY_BEING_GROUP_BRIDGE_BEINGS:
+        process.env.FRIDAY_BEING_GROUP_BRIDGE_BEINGS || '*',
       FRIDAY_BEING_GROUP_POLL_MS: '1000',
     }
     const runtime = await ensureRuntime(homedir(), () => {

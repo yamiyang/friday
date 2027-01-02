@@ -285,7 +285,7 @@ it('launches the bundled Being without forwarding command line inputs', async ()
           /^http:\/\/localhost:\d+\/local\/v1\/group-bridge$/,
         ),
         FRIDAY_BEING_GROUP_BRIDGE_TOKEN: expect.any(String),
-        FRIDAY_BEING_GROUP_BRIDGE_BEING: 'Friday',
+        FRIDAY_BEING_GROUP_BRIDGE_BEINGS: '*',
         FRIDAY_BEING_GROUP_POLL_MS: '1000',
       }),
     },
