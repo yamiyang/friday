@@ -336,11 +336,21 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
             testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
             label={[item.title, item.badge, item.time].filter(Boolean).join('，')}
             onClick={item.open}
-            borderRadius={8}
+            height={28}
+            borderRadius={6}
             backgroundColor={item.active ? c.hover : undefined}
           >
-            <Row className="p-[7px] gap-2 items-center">
-              <Line key="name" weight={400} size={12} minWidth={0} flexShrink={1}>
+            <Row className="relative h-7 pl-[26px] pr-[9px] gap-2 items-center">
+              <View
+                key="guide"
+                position="absolute"
+                left={14}
+                top={0}
+                bottom={0}
+                width={1}
+                backgroundColor={c.line}
+              />
+              <Line key="name" weight={600} size={12} minWidth={0} flexShrink={1}>
                 {item.title}
               </Line>
               <View key="space" className="flex-1" />
@@ -405,9 +415,19 @@ export const Sidebar = component<{ chat: Chat }>(({ signal }) => {
               onClick={() => {
                 expanded.value = { ...expanded.value, [item.id]: !open }
               }}
-              borderRadius={8}
+              height={24}
+              borderRadius={6}
             >
-              <Row className="p-[7px]" paddingLeft={52}>
+              <Row className="relative h-6 pl-[26px] pr-[9px] items-center">
+                <View
+                  key="guide"
+                  position="absolute"
+                  left={14}
+                  top={0}
+                  bottom={0}
+                  width={1}
+                  backgroundColor={c.line}
+                />
                 <Txt fontSize={12} color={c.muted}>
                   {open ? '收起' : `展开 ${children.length - 5} 个`}
                 </Txt>
