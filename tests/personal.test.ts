@@ -2347,6 +2347,9 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
   expect(await (await post({ op: 'stop', session: localId })).json()).toEqual({ ok: true })
   await held.text()
 
+  expect((await post({ op: 'rename', session: localId, title: 'x' })).status).toBe(400)
+  expect((await post({ op: 'rename', session: 'a2a:Friday:a2a-1', title: 'x' })).status).toBe(503)
+  expect((await post({ op: 'rename', session: 'a2a:Other:a2a-1', title: 'x' })).status).toBe(404)
   for (const invalid of [
     {},
     { op: 'list', extra: true },
@@ -2354,6 +2357,12 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
     { op: 'read' },
     { op: 'read', session: '' },
     { op: 'stop' },
+    { op: 'rename' },
+    { op: 'rename', session: '' },
+    { op: 'rename', session: 'a2a:Friday:a2a-1', title: '' },
+    { op: 'rename', session: 'a2a:Friday:a2a-1', title: 1 },
+    { op: 'rename', session: 1, title: 'x' },
+    { op: 'rename', session: 'a2a:Friday:a2a-1', title: 'x'.repeat(81) },
     { op: 'interject', session: 'a2a:Friday:a2a-1', text: '   ' },
     { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'x'.repeat(4097) },
     { op: 'interject', session: 1, text: 'x' },
@@ -2365,6 +2374,26 @@ test('unified sessions merge local Being transcripts with the Being runtime adap
     expect((await post(invalid)).status).toBe(400)
 })
 
+test('unified sessions rename runtime sessions and report availability', async () => {
+  const rename = vi.fn(async (_name: string, _session: string, _title: string): Promise<unknown> => true)
+  const f = await fixture(undefined, 64, {
+    sessionRuntime: {
+      list: vi.fn(async () => ({ items: [] })),
+      read: vi.fn(async () => ({ messages: [] })),
+      stop: vi.fn(async () => true),
+      interject: vi.fn(async () => true),
+      rename,
+    },
+  })
+  const post = (body: unknown) => f.post(home + 'sessions', body)
+  expect(await (await post({ op: 'rename', session: 'a2a:Friday:a2a-1', title: '  新名字  ' })).json()).toEqual({ ok: true })
+  expect(rename).toHaveBeenCalledWith('Friday', 'a2a-1', '新名字')
+  rename.mockResolvedValueOnce(false)
+  expect(await (await post({ op: 'rename', session: 'a2a:Friday:a2a-1', title: '另一个' })).json()).toEqual({ ok: false })
+  rename.mockRejectedValueOnce(Error('unavailable'))
+  expect((await post({ op: 'rename', session: 'a2a:Friday:a2a-1', title: '失败' })).status).toBe(503)
+})
+
 test('unified sessions tolerate a missing or failing Being adapter', async () => {
   const local = await fixture()
   await local.send('default', 'local only')
@@ -2373,6 +2402,7 @@ test('unified sessions tolerate a missing or failing Being adapter', async () =>
   expect((await local.post(home + 'sessions', { op: 'read', session: 'a2a:Friday:a2a-1' })).status).toBe(404)
   expect((await local.post(home + 'sessions', { op: 'stop', session: 'a2a:Friday:a2a-1' })).status).toBe(404)
   expect((await local.post(home + 'sessions', { op: 'interject', session: 'a2a:Friday:a2a-1', text: 'hi' })).status).toBe(404)
+  expect((await local.post(home + 'sessions', { op: 'rename', session: 'a2a:Friday:a2a-1', title: 'x' })).status).toBe(404)
 
   const failing = {
     list: vi.fn(async () => {

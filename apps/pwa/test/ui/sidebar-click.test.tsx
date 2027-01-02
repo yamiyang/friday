@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { canvasOf, one } from './canvas'
+import { all, canvasOf, click, one, shown } from './canvas'
 import { app, fakeDirect, leave, publish, type FakeDirect } from './fixture'
 
 const now = Date.now()
@@ -69,4 +69,186 @@ it('renders one A2A session under each participant without duplicate ids and ope
   await expect.poll(() => all('button', '展开子会话')).toHaveLength(1)
   await click('收起子会话', 0)
   await expect.poll(() => all('button', '共同话题')).toHaveLength(0)
+})
+
+it('centers the compact toggle, keeps full-row clicks and indents child rows', async () => {
+  const { chat } = app(direct)
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [
+      { id: 'default', name: 'Friday', gender: '', persona: '' },
+      { id: 'ivy', name: 'Ivy', gender: '', persona: '' },
+    ],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:s2',
+      kind: 'a2a',
+      title: '共同话题',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' },
+        { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'self' },
+      ],
+      members: [],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await expect.poll(() => all('button', '展开子会话').length).toBe(2)
+  const more = await one('button', '展开子会话', 0)
+  const box = more.element().getBoundingClientRect()
+  expect(box.height).toBeLessThanOrEqual(18)
+  const canvas = canvasOf('stage')
+  const ratio = canvas.width / canvas.clientWidth
+  const ctx = canvas.getContext('2d')!
+  const pixel = (x: number, y: number) => {
+    const { data } = ctx.getImageData(Math.round(x * ratio), Math.round(y * ratio), 1, 1)
+    return [data[0], data[1], data[2]].join()
+  }
+  const darkest = () => {
+    const x0 = Math.round((box.left + box.width / 2 - 12) * ratio)
+    const y0 = Math.round((box.top + box.height / 2 - 6) * ratio)
+    const { data } = ctx.getImageData(x0, y0, Math.round(24 * ratio), Math.round(12 * ratio))
+    let min = Infinity
+    for (let i = 0; i < data.length; i += 4) min = Math.min(min, data[i]! + data[i + 1]! + data[i + 2]!)
+    return min
+  }
+  const rightBefore = pixel(box.right - 6, box.top + box.height / 2)
+  const before = darkest()
+  await more.hover()
+  await expect.poll(darkest).toBeLessThan(before)
+  expect(pixel(box.right - 6, box.top + box.height / 2)).toBe(rightBefore)
+  const cb = canvas.getBoundingClientRect()
+  await page.elementLocator(canvas).click({
+    force: true,
+    position: { x: box.left + 4 - cb.left, y: box.top + box.height / 2 - cb.top },
+  })
+  await expect.poll(() => all('button', '共同话题').length).toBe(1)
+  await expect
+    .poll(() => all('button', '共同话题')[0]?.getBoundingClientRect().height ?? 0)
+    .toBeGreaterThan(27)
+  const sub = all('button', '共同话题')[0]!
+  const subBox = sub.getBoundingClientRect()
+  expect(subBox.height).toBeCloseTo(28, 0)
+  const darkBounds = (box: DOMRect) => {
+    const x0 = Math.round(box.left * ratio)
+    const y0 = Math.round(box.top * ratio)
+    const w = Math.round(box.width * ratio)
+    const h = Math.round(box.height * ratio)
+    const { data } = ctx.getImageData(x0, y0, w, h)
+    let left = Infinity
+    let right = -Infinity
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        if (data[i]! + data[i + 1]! + data[i + 2]! < 450) {
+          left = Math.min(left, x)
+          right = Math.max(right, x)
+        }
+      }
+    return { left: left / ratio, right: right / ratio }
+  }
+  expect(darkBounds(subBox).left).toBeGreaterThanOrEqual(22)
+  expect(darkBounds(subBox).left).toBeLessThanOrEqual(25)
+  const close = await one('button', '收起子会话', 0)
+  const closeBox = close.element().getBoundingClientRect()
+  const closeInk = darkBounds(closeBox)
+  expect(Math.abs((closeInk.left + closeInk.right) / 2 - closeBox.width / 2)).toBeLessThanOrEqual(1)
+  const closeButton = (await one('button', '收起子会话', 0)).element() as HTMLElement
+  closeButton.click()
+  closeButton.click()
+})
+
+it('renders fallback actors, empty titles, unread child rows and larger groups', async () => {
+  const { chat } = app(direct)
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [{ id: 'default', name: 'Friday', gender: '', persona: '' }],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:fallback',
+      kind: 'a2a',
+      title: '',
+      goal: 'G',
+      participants: [
+        { kind: 'agent', id: 'ghost', name: '', principalId: 'x' },
+        { kind: 'human', id: 'guest', name: 'Guest', principalId: 'y' },
+      ],
+      members: [],
+      lastMessage: '',
+      unread: 2,
+      status: 'idle',
+    },
+    {
+      id: 'a2a:Friday:bare',
+      kind: 'a2a',
+      title: '空会话',
+      goal: '',
+      lastMessage: '',
+      participants: [{ kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' }],
+      members: [],
+      unread: 0,
+      status: 'idle',
+    },
+    {
+      id: 'group5',
+      kind: 'group',
+      title: '五人房',
+      participants: ['a', 'b', 'c', 'd', 'e'].map((id) => ({
+        kind: 'human',
+        id,
+        name: id,
+        principalId: id,
+      })),
+      members: [],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await shown('button', /^ghost，Being/)
+  await shown('button', /^Guest，人员/)
+  await shown('button', /^五人房，/)
+  while (all('button', '展开子会话').length) await click('展开子会话', 0)
+  await shown('button', /^未命名会话，2 未读/)
+  await click(/^未命名会话，2 未读/)
+  await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:fallback')
+  await click('返回')
+  await click(/^ghost，Being/)
+  await expect.poll(() => chat.value!.selectedUnified.value?.id).toBe('a2a:Friday:fallback')
+})
+
+it('cancels hover animation frames when unmounted', async () => {
+  const { chat } = app(direct)
+  chat.value!.personal.value = {
+    sessions: true,
+    agents: [
+      { id: 'default', name: 'Friday', gender: '', persona: '' },
+      { id: 'ivy', name: 'Ivy', gender: '', persona: '' },
+    ],
+    history: {},
+  } as never
+  chat.value!.unified.items.value = [
+    {
+      id: 'a2a:Friday:cleanup',
+      kind: 'a2a',
+      title: '话题',
+      participants: [
+        { kind: 'agent', id: 'default', name: 'Friday', principalId: 'self' },
+        { kind: 'agent', id: 'ivy', name: 'Ivy', principalId: 'self' },
+      ],
+      members: [],
+      lastMessage: 'hi',
+      unread: 0,
+      status: 'idle',
+    },
+  ]
+  await expect.poll(() => all('button', '展开子会话').length).toBe(2)
+  const more = await one('button', '展开子会话', 0)
+  await more.hover()
+  leave()
 })

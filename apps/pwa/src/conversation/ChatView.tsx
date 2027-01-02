@@ -326,7 +326,10 @@ export const ChatView = component<{ chat: Chat; id: string; session?: string }>(
                   sender={
                     multi ? (
                       <Txt key="sender" muted fontSize="xs">
-                        {senderId === 'self' ? '我' : (profile?.name ?? senderId)}
+                        {senderId === 'self'
+                          ? '我'
+                          : (chat.agents().find((agent) => agent.id === senderId)?.name ??
+                            senderId)}
                       </Txt>
                     ) : undefined
                   }

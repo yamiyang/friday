@@ -297,3 +297,31 @@ it('removes empty drafts and keeps the text when sent ciphertext cannot be remov
   expect(draft.read().text).toBe('please keep')
   expect(exposed()).not.toContain('storage denied')
 })
+
+it('draws placeholder text at a readable 14px size', async () => {
+  await setup()
+  const field = (await one('textbox', '消息')).element().getBoundingClientRect()
+  const canvas = canvasOf('stage')
+  const ratio = canvas.width / canvas.clientWidth
+  const x = Math.round(field.left * ratio)
+  const y = Math.round(field.top * ratio)
+  const width = Math.round(Math.min(field.width, 320) * ratio)
+  const height = Math.round(32 * ratio)
+  const { data } = canvas.getContext('2d')!.getImageData(x, y, width, height)
+  let minY = Infinity
+  let maxY = -Infinity
+  let count = 0
+  for (let row = 0; row < height; row++)
+    for (let col = 0; col < width; col++) {
+      const alpha = data[(row * width + col) * 4 + 3]!
+      if (alpha > 40) {
+        count++
+        minY = Math.min(minY, row)
+        maxY = Math.max(maxY, row)
+      }
+    }
+  expect(count).toBeGreaterThan(50)
+  const glyphHeight = (maxY - minY + 1) / ratio
+  expect(glyphHeight).toBeGreaterThanOrEqual(8)
+  expect(glyphHeight).toBeLessThanOrEqual(18)
+})

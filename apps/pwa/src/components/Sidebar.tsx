@@ -104,7 +104,7 @@ function sessionRow(item: SessionSummary, chat: Chat, now: Date): Row {
   }
 }
 
-function subRow(item: SessionSummary, chat: Chat, now: Date): Row {
+function subRow(item: SessionSummary, chat: Chat, now: Date, open: () => void): Row {
   const names = item.participants.map((actor) => actor.name).join('、')
   const status = statusLabel[item.status]!
   return {
@@ -119,7 +119,7 @@ function subRow(item: SessionSummary, chat: Chat, now: Date): Row {
     second: summarySecond(item, names, status, now),
     text: [names, item.goal, item.lastMessage].filter(Boolean).join(' '),
     label: summaryLabel(item, names, status),
-    open: () => chat.openUnified(item),
+    open,
     active: chat.selectedUnified.value?.id === item.id,
     sub: true,
   }
@@ -240,7 +240,6 @@ function rows(chat: Chat, now: Date): Row[] {
     (item) => item.kind === 'a2a' && !latestLocal.has(item.id),
   )
   for (const item of a2a) {
-    const child = subRow(item, chat, now)
     for (const actor of item.participants) {
       let parent = top.find((row) => matches(actor, row))
       if (!parent) {
@@ -261,14 +260,14 @@ function rows(chat: Chat, now: Date): Row[] {
         }
         top.push(parent)
       }
-      ;(parent.children ??= []).push({
-        ...child,
-        open: () =>
+      ;(parent.children ??= []).push(
+        subRow(item, chat, now, () =>
           chat.openUnified(item, {
-            id: parent.actorId ?? parent.id,
+            id: parent.actorId!,
             name: parent.title,
           }),
-      })
+        ),
+      )
     }
   }
   for (const item of chat.unified.items.value) {
@@ -399,9 +398,9 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
       if (item.sub)
         return [
           <Tap
-            key={parentId ? `${parentId}:${item.id}` : item.id}
-            testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
-            label={[item.title, item.unread ? `${item.unread} 未读` : '', item.time].filter(Boolean).join('，')}
+            key={`${parentId!}:${item.id}`}
+            testId={`${item.type}:${parentId!}:${item.id}`}
+            label={[item.title, item.unread ? `${item.unread} 未读` : ''].filter(Boolean).join('，')}
             onClick={item.open}
             height={Math.round(28 * reveal)}
             borderRadius={6}
@@ -416,19 +415,18 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
                 {item.title}
               </Line>
               <View key="space" className="flex-1" />
-              {item.time && (
-                <Txt key="time" muted fontSize="xs" flexShrink={0}>
-                  {item.time}
-                </Txt>
-              )}
-              {item.unread ? <View flexShrink={0}><UnreadBadge count={item.unread} size="sm" /></View> : item.badge && <Badge label={item.badge} />}
+              {item.unread ? (
+                <View flexShrink={0}>
+                  <UnreadBadge count={item.unread} size="sm" />
+                </View>
+              ) : null}
             </Row>
           </Tap>,
         ]
       return [
         <Tap
-            key={parentId ? `${parentId}:${item.id}` : item.id}
-            testId={parentId ? `${item.type}:${parentId}:${item.id}` : item.type + ':' + item.id}
+            key={item.id}
+            testId={item.type + ':' + item.id}
             label={
               item.label ??
               [item.title, item.badge, item.second].filter(Boolean).join('，')
@@ -438,18 +436,17 @@ export const Sidebar = component<{ chat: Chat }>(({ signal, onCleanup }) => {
             backgroundColor={item.active ? c.hover : undefined}
           >
             <Row className="p-[7px] gap-2.5 items-center">
-              {!item.sub &&
-                (item.group ? (
-                  <GroupAvatar participants={item.groupParticipants ?? []} size={36} />
-                ) : (
-                  <Avatar seed={item.seed} size={36} shape={item.shape} />
-                ))}
+              {item.group ? (
+                <GroupAvatar participants={item.groupParticipants!} size={36} />
+              ) : (
+                <Avatar seed={item.seed} size={36} shape={item.shape} />
+              )}
               <Column className="flex-1 gap-0.5 min-w-0">
                 <Row className="gap-2 items-center">
-                  <Line key="name" weight={item.sub ? 400 : 500} minWidth={0} flexShrink={1}>
+                  <Line key="name" weight={500} minWidth={0} flexShrink={1}>
                     {item.title}
                   </Line>
-                  {!item.sub && item.type !== 'session' && item.type !== 'direct-session' && (
+                  {item.type !== 'session' && item.type !== 'direct-session' && (
                     <Cards key="cards" boards={chat.boardsOf(item.id)} slot="name.right" />
                   )}
                   <View key="space" className="flex-1" />

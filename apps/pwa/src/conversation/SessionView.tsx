@@ -66,7 +66,6 @@ export const SessionView = component<{
     }
     async function saveTitle() {
       const value = draft.value.trim()
-      if (!value) return
       working.value = true
       try {
         await chat.unified.rename(session.id, value)
@@ -241,7 +240,6 @@ export const SessionView = component<{
             placeholder={session.target ? `发给 ${session.target.name}` : '以 owner 身份插话'}
             maxLength={4096}
             sendDisabled={loading.value}
-            onCancelReply={() => {}}
             onSend={(value) => interject(value)}
           />
         </Column>

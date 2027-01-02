@@ -30,10 +30,7 @@ export const Markdown = component<{
             size="sm"
             headings="same"
             theme={themeOf('field')}
-            onLink={(href) => {
-              const safe = safeLink(href)
-              if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
-            }}
+            onLink={(href) => window.open(safeLink(href)!, '_blank', 'noopener,noreferrer')}
           />
         )}
         {forms.map((form) => (

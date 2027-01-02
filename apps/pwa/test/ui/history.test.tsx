@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { approve, runAgent, type AgentEvent } from '../../src/conversation/agent'
 import { clock } from '../../src/lib/format'
+import { sessionColors } from '../../src/lib/message-style'
+import { dark } from '../../src/theme'
 import {
   absent,
   all,
@@ -117,6 +119,7 @@ beforeEach(() => {
 afterEach(() => {
   leave()
   leavePersonalMode()
+  dark.value = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -562,4 +565,48 @@ it('blocks sending but not writing while older messages load', async () => {
   await expect.element(await one('button', '历史对话')).toBeEnabled()
   await holds('消息', 'pending prompt')
   expect(runAgent).not.toHaveBeenCalled()
+})
+
+it('colors bubbles and names senders when a local conversation has several senders', async () => {
+  const base = {
+    sessionId: latest.session,
+    createdAt: latest.updatedAt,
+    turnId: crypto.randomUUID(),
+    status: 'completed',
+  }
+  const thread = [
+    { ...base, id: crypto.randomUUID(), senderId: 'self', content: 'my question' },
+    { ...base, id: crypto.randomUUID(), senderId: 'default', content: 'answer default' },
+    { ...base, id: crypto.randomUUID(), senderId: 'ivy', content: 'answer ivy' },
+  ]
+  await boot()
+  reply({ messages: thread })
+  await openRow('Friday')
+  await see('answer default')
+  await see('answer ivy')
+  await see('我')
+  await see('Friday')
+  await see('ivy')
+  const canvas = canvasOf('stage')
+  const ratio = canvas.width / canvas.clientWidth
+  const colorAt = (text: string) => {
+    const box = page.getByText(text, { exact: true }).element().getBoundingClientRect()
+    const { data } = canvas
+      .getContext('2d')!
+      .getImageData(
+        Math.round((box.left - 6) * ratio),
+        Math.round((box.top + box.height / 2) * ratio),
+        1,
+        1,
+      )
+    return '#' + [data[0], data[1], data[2]].map((v) => v!.toString(16).padStart(2, '0')).join('')
+  }
+  const light = sessionColors(['self', 'default', 'ivy'], 'light')
+  expect(colorAt('answer default')).toBe(light.get('default')!.toLowerCase())
+  expect(colorAt('answer ivy')).toBe(light.get('ivy')!.toLowerCase())
+  expect(colorAt('my question')).toBe(light.get('self')!.toLowerCase())
+  const night = sessionColors(['self', 'default', 'ivy'], 'dark')
+  dark.value = true
+  await expect.poll(() => colorAt('answer default')).toBe(night.get('default')!.toLowerCase())
+  dark.value = false
 })

@@ -65,15 +65,17 @@ it('lists, reads, stops and interjects through the generic session endpoint', as
   await expect(sessions.stop('local:default:s1')).resolves.toBe(true)
   await expect(sessions.stop('local:default:s2')).resolves.toBe(false)
   await expect(sessions.interject('local:default:s1', 'note')).resolves.toBe(true)
+  await expect(sessions.rename('local:default:s1', 'New title')).resolves.toBe(true)
   expect(requests.map(({ body }) => body)).toEqual([
     { op: 'list' },
     { op: 'read', session: 'local:default:s1' },
     { op: 'stop', session: 'local:default:s1' },
     { op: 'stop', session: 'local:default:s2' },
     { op: 'interject', session: 'local:default:s1', text: 'note' },
+    { op: 'rename', session: 'local:default:s1', title: 'New title' },
   ])
   expect(requests.every(({ url }) => url === '/local/v1/sessions')).toBe(true)
-  expect(fetchMock).toHaveBeenCalledTimes(5)
+  expect(fetchMock).toHaveBeenCalledTimes(6)
 })
 
 it('reports list failures without dropping previous items and validates responses', async () => {

@@ -247,6 +247,29 @@ it('never flattens a multi-recipient rumor into a private conversation', async (
   )
 })
 
+it('keeps a named-session fallback when an incoming session has no name', async () => {
+  const alice = device()
+  const bob = createIdentity().identity
+  const createdAt = Math.floor(Date.now() / 1000)
+  const topic = crypto.randomUUID()
+  const { wraps } = sealMessage(
+    bob,
+    [alice.identity.pubkey],
+    { text: 'unnamed session' },
+    { createdAt, session: { id: topic } },
+  )
+  for (const wrap of wraps) await records.save(wrap.event)
+  let state!: DirectState
+  await alice.start((next) => {
+    state = next
+  })
+  await vi.waitFor(() =>
+    expect(state.peers).toMatchObject([
+      { pubkey: bob.pubkey, messages: [{ text: 'unnamed session', sessionId: topic }] },
+    ]),
+  )
+})
+
 it('keeps a failed send pending until both encrypted copies are accepted on restart', async () => {
   const alice = device()
   const bob = device()
@@ -584,4 +607,8 @@ it('shares symmetric session ids and names across both peers, including rename a
   expect(() => bob.renameSession(alice.identity.pubkey, topic, '   ')).toThrow(
     'Name cannot be empty',
   )
+  const carol = device()
+  const fresh = crypto.randomUUID()
+  carol.renameSession(bob.identity.pubkey, fresh, ' 新的书 ')
+  expect(() => carol.renameSession(bob.identity.pubkey, fresh, '再次')).not.toThrow()
 })

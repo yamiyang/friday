@@ -50,14 +50,32 @@ test('session runtime prefers a namespace and otherwise calls runtime IPC operat
     { op: 'sessions.interject', name: 'Friday', session: 's', text: 'hi', to: 'a1' },
   ])
   const sessions = {
-    list: vi.fn(),
-    read: vi.fn(),
-    stop: vi.fn(),
-    interject: vi.fn(),
+    list: vi.fn(async () => ['one']),
+    read: vi.fn(async () => ['m']),
+    stop: vi.fn(async () => true),
+    interject: vi.fn(async () => false),
   }
   const namespace = runtimeSessionSource({ call, sessions })
-  await namespace.interject('Friday', 's', 'hi', 'a1')
+  await expect(namespace.list('Friday')).resolves.toEqual(['one'])
+  await expect(namespace.read('Friday', 's')).resolves.toEqual(['m'])
+  await expect(namespace.stop('Friday', 's')).resolves.toBe(true)
+  await expect(namespace.interject('Friday', 's', 'hi', 'a1')).resolves.toBe(false)
+  expect(sessions.list).toHaveBeenCalledWith('Friday')
+  expect(sessions.read).toHaveBeenCalledWith('Friday', 's')
+  expect(sessions.stop).toHaveBeenCalledWith('Friday', 's')
   expect(sessions.interject).toHaveBeenCalledWith('Friday', 's', 'hi', 'a1')
+  expect(runtimeSessionSource({ sessions }).rename).toBeUndefined()
+  const named = {
+    ...sessions,
+    rename: vi.fn(async () => false),
+  }
+  const withRename = runtimeSessionSource({ call, sessions: named })
+  await expect(withRename.rename!('Friday', 's', '新名字')).resolves.toBe(false)
+  expect(named.rename).toHaveBeenCalledWith('Friday', 's', '新名字')
+  const callRename = runtimeSessionSource({ call, sessions })
+  await callRename.rename!('Friday', 's', 'IPC')
+  expect(call).toHaveBeenLastCalledWith({ op: 'sessions.rename', name: 'Friday', session: 's', title: 'IPC' })
+  expect(runtimeSessionSource({}).rename).toBeUndefined()
 })
 
 test('normalizes runtime sessions with defaults, seconds and schedule fields', () => {

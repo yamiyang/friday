@@ -12,7 +12,7 @@ export interface ComposerProps {
   /** Resolve true after durable local acceptance or successful delivery. */
   onSend(text: string, parts?: Part[]): Promise<boolean>
   reply?: { name: string; text: string }
-  onCancelReply(): void
+  onCancelReply?(): void
   sendDisabled?: boolean
   maxLength?: number
   placeholder?: string
@@ -184,7 +184,7 @@ export const Composer = component<ComposerProps>(({ signal, onMount }) => {
             <Line flex={1} size="xs" color={c.muted}>
               {`回复 ${reply.name}：${reply.text}`}
             </Line>
-            <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply} />
+            <IconButton icon={X} size={14} label="取消回复" onClick={props.onCancelReply!} />
           </Row>
         )}
         {storageError.value && (

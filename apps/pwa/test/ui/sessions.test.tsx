@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
 import {
   absent,
+  canvasOf,
   click,
   count,
   fill,
   gone,
   holds,
+  one,
   press,
   see,
   shown,
 } from './canvas'
+import { sessionColors } from '../../src/lib/message-style'
+import { dark } from '../../src/theme'
 import {
   app,
   deferred,
@@ -124,6 +129,7 @@ beforeEach(() => {
 afterEach(() => {
   leave()
   leavePersonalMode()
+  dark.value = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -159,6 +165,17 @@ it('shows generic server sessions and lets the owner read, stop and interject', 
       op: 'interject',
       session: summary.id,
       text: '请继续',
+    }),
+  )
+  await see('来自 Ivy 的消息')
+  await fill('消息', ' 被拒绝 ')
+  http.mockResolvedValueOnce(Response.json({ ok: false }))
+  await press('{Enter}')
+  await vi.waitFor(() =>
+    expect(payloads()).toContainEqual({
+      op: 'interject',
+      session: summary.id,
+      text: '被拒绝',
     }),
   )
   await see('来自 Ivy 的消息')
@@ -473,4 +490,190 @@ it('collapses A2A child sessions by default and targets the parent actor for own
       to: 'ivy',
     }),
   )
+})
+
+it('paints deterministic pastel bubbles for each sender in a group session', async () => {
+  await bootPersonal()
+  http.mockResolvedValueOnce(Response.json({ messages }))
+  await click(/^项目房间，/)
+  await see('来自 Ivy 的消息')
+  await see('owner 的插话')
+  const colors = sessionColors(['self', 'Friday', 'Ivy', 'owner'], 'light')
+  const canvas = canvasOf('stage')
+  const ratio = canvas.width / canvas.clientWidth
+  const colorAt = (el: Element, dx: number) => {
+    const box = el.getBoundingClientRect()
+    const { data } = canvas
+      .getContext('2d')!
+      .getImageData(
+        Math.round((box.left + dx) * ratio),
+        Math.round((box.top + box.height / 2) * ratio),
+        1,
+        1,
+      )
+    return '#' + [data[0], data[1], data[2]].map((v) => v!.toString(16).padStart(2, '0')).join('')
+  }
+  const ivy = page.getByText('来自 Ivy 的消息', { exact: true }).element()
+  const owner = page.getByText('owner 的插话', { exact: true }).element()
+  expect(colorAt(ivy, -6)).toBe(colors.get('Ivy')!.toLowerCase())
+  expect(colorAt(owner, -6)).toBe(colors.get('owner')!.toLowerCase())
+  expect(colors.get('Ivy')).not.toBe(colors.get('owner'))
+  const night = sessionColors(['self', 'Friday', 'Ivy', 'owner'], 'dark')
+  dark.value = true
+  await expect.poll(() => colorAt(ivy, -6)).toBe(night.get('Ivy')!.toLowerCase())
+  await expect.poll(() => colorAt(owner, -6)).toBe(night.get('owner')!.toLowerCase())
+  dark.value = false
+})
+
+it('centers unread badge counts without clipping the digits', async () => {
+  const items = [1, 12, 120].map((unread, i) => ({
+    ...summary,
+    id: `badge-${i}`,
+    title: `房间${i}`,
+    unread,
+    status: 'idle',
+    nextCheckAt: undefined,
+    lastMessage: '消息',
+    goal: '',
+  }))
+  await bootPersonal(items)
+  const canvas = canvasOf('stage')
+  const ratio = canvas.width / canvas.clientWidth
+  const ctx = canvas.getContext('2d')!
+  for (const [index, label] of [
+    [0, '1'],
+    [1, '12'],
+    [2, '99+'],
+  ] as const) {
+    const row = (await one('button', new RegExp(`^房间${index}，`))).element().getBoundingClientRect()
+    const x0 = Math.round((row.right - 64) * ratio)
+    const y0 = Math.round(row.top * ratio)
+    const w = Math.round(64 * ratio)
+    const h = Math.round(row.height * ratio)
+    const { data } = ctx.getImageData(x0, y0, w, h)
+    const green: { x: number; y: number }[] = []
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        if (data[i + 1]! > data[i]! + 40 && data[i + 1]! > data[i + 2]! + 30)
+          green.push({ x, y })
+      }
+    expect(green.length, label).toBeGreaterThan(30)
+    const gx = green.map((p) => p.x)
+    const gy = green.map((p) => p.y)
+    const left = Math.min(...gx),
+      right = Math.max(...gx),
+      top = Math.min(...gy),
+      bottom = Math.max(...gy)
+    expect((bottom - top + 1) / ratio).toBeGreaterThanOrEqual(12)
+    expect(right).toBeLessThan(w - 1)
+    const white: { x: number; y: number }[] = []
+    for (let y = top + 2; y <= bottom - 2; y++)
+      for (let x = left + 3; x <= right - 3; x++) {
+        const i = (y * w + x) * 4
+        if (data[i]! > 200 && data[i + 1]! > 200 && data[i + 2]! > 200)
+          white.push({ x, y })
+      }
+    expect(white.length, label).toBeGreaterThan(5)
+    const wx = white.map((p) => p.x)
+    const wy = white.map((p) => p.y)
+    const wLeft = Math.min(...wx),
+      wRight = Math.max(...wx),
+      wTop = Math.min(...wy),
+      wBottom = Math.max(...wy)
+    expect(Math.abs((wLeft + wRight) / 2 - (left + right) / 2)).toBeLessThanOrEqual(2)
+    expect(Math.abs((wTop + wBottom) / 2 - (top + bottom) / 2)).toBeLessThanOrEqual(2)
+    expect(wLeft).toBeGreaterThan(left)
+    expect(wRight).toBeLessThan(right)
+  }
+})
+
+it('opens human and single-sender sessions without group colors or rename', async () => {
+  const emptyHuman = {
+    ...summary,
+    id: 'human-empty',
+    kind: 'human',
+    title: '',
+    goal: '',
+    participants: [],
+    members: [],
+    lastMessage: '',
+    unread: 0,
+    status: 'idle',
+    nextCheckAt: undefined,
+  }
+  const named = {
+    ...emptyHuman,
+    id: 'human-named',
+    title: '',
+    participants: [{ kind: 'human', id: 'p', name: 'P', principalId: 'p' }],
+    goal: '目标',
+  }
+  const silent = { ...emptyHuman, id: 'human-silent', status: 'running' }
+  await bootPersonal([emptyHuman, named, silent])
+  await shown('button', /^会话，空闲$/)
+  await shown('button', /^P，P，目标，空闲$/)
+  await shown('button', /^会话，进行中$/)
+  http.mockResolvedValueOnce(
+    Response.json({
+      messages: [
+        {
+          id: 'h1',
+          senderId: 'default',
+          senderName: 'Friday',
+          senderKind: 'agent',
+          role: 'assistant',
+          text: '单人消息',
+          at: now,
+        },
+      ],
+    }),
+  )
+  await click(/^会话，空闲$/)
+  await see('单人消息')
+  await absent('button', '重命名')
+  await shown('textbox', '消息')
+})
+
+it('renames a runtime session, keeps edits on failure and cancels', async () => {
+  await bootPersonal()
+  const thread = [
+    ...messages,
+    {
+      id: 'm3',
+      senderId: 'Ivy',
+      senderName: 'Ivy',
+      senderKind: 'agent',
+      role: 'assistant',
+      text: '来自 Ivy 的另一条',
+      to: 'ghost',
+      at: now + 2,
+    },
+  ]
+  http.mockResolvedValueOnce(Response.json({ messages: thread }))
+  await click(/^项目房间，/)
+  await see('来自 Ivy 的另一条')
+  await click('重命名')
+  await fill('会话名称', '新标题')
+  await click('取消')
+  await absent('button', '保存')
+  await click('重命名')
+  await fill('会话名称', '   ')
+  await expect.element(await shown('button', '保存')).toBeDisabled()
+  const pending = deferred<Response>()
+  http.mockReturnValueOnce(pending.promise)
+  await fill('会话名称', '新标题')
+  await click('保存')
+  await expect.element(await shown('button', '保存')).toBeDisabled()
+  http.mockResolvedValueOnce(Response.json({ items: [summary] }))
+  pending.resolve(Response.json({ ok: true }))
+  await see('已重命名')
+  await shown('heading', '新标题')
+  await click('重命名')
+  await fill('会话名称', '失败标题')
+  http.mockResolvedValueOnce(Response.json({ error: 'x' }, { status: 503 }))
+  await click('保存')
+  await see('重命名失败')
+  await click('取消')
+  await absent('button', '保存')
 })

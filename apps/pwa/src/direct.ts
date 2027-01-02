@@ -150,11 +150,11 @@ function decoratePeers(peers: Peer[], storage: Storage, owner: string): Peer[] {
       if (!session) {
         session = {
           id: sessionId,
-          title: sessionId === 'default' ? peer.name : received || '新会话',
+          title: received || '新会话',
           createdAt: message.time,
         }
         sessions.set(sessionId, session)
-        if (received) lastReceived.set(sessionId, received)
+        lastReceived.set(sessionId, received ?? session.title)
       } else if (sessionId !== 'default' && received) {
         const previous = lastReceived.get(sessionId)
         if (previous === undefined) lastReceived.set(sessionId, received)
